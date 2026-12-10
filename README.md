@@ -29,7 +29,7 @@ The root `index.html` is the site's front page (app guides and downloads). It li
 
 ## Data flow
 
-The table lists each data file that the build or a page reads, the script that produces it, and the workflow that runs that script. The workflow `.github/workflows/stock-recs.yml` runs the generators and commits the results every 6 hours and once daily at 23:30 UTC. The daily run also builds pools with the v2 builder and forces a pool refresh. Two files, `data/keyword_trends.csv` and `data/trend_log.json`, are tracked in git but have no generator in this repo.
+The table lists each data file that the build or a page reads, the script that produces it, and the workflow that runs that script. The workflow `.github/workflows/stock-recs.yml` runs the generators and commits the results every 6 hours and once daily at 23:30 UTC. The daily run also passes --refresh-pools to fetchStockInfo.js. Two files, `data/keyword_trends.csv` and `data/trend_log.json`, are tracked in git but have no generator in this repo.
 
 | Data file | Produced by | Workflow | Read by |
 | --- | --- | --- | --- |
@@ -43,7 +43,7 @@ The table lists each data file that the build or a page reads, the script that p
 | `stocks/fx_rates/fx_history*.json` | `node fetchFxRates.js` | `stock-recs.yml` | `stocks/fx_rates/index.html` |
 | `summary.json`, `summary.md` | `node summarize-news.js` | `stock-recs.yml` | `stocks/index.html` (`summary.json`) |
 | `data/articles/<TICKER>.json` | `node build-articles.js` | `stock-recs.yml` | `stocks/index.html` |
-| `pools.json` | `node tools/buildPoolsTrendy.js` (`stock-recs.yml`). On the daily run, `node tools/buildPoolsTrendy.v2.js` builds pools first, and then `buildPoolsTrendy.js` replaces them in the same run. | `stock-recs.yml` | `fetchStockInfo.js` |
+| `pools.json` | `node tools/buildPoolsTrendy.js` (`stock-recs.yml`) | `stock-recs.yml` | `fetchStockInfo.js` |
 | `pools-metrics.json` | `node tools/buildPoolsTrendy.js`, then `node fetchReturns.js` | `stock-recs.yml` | `stocks.html` (metric tooltips), `stocks/rationale.html` |
 | `data/finance_keywords.json` | `node stocks/generateFinanceKeywords.cjs`, then `node stocks/trimFinanceKeywords.cjs` | `stock-recs.yml` | `stocks/stockKeywords.cjs` |
 | `data/keyword_trends.csv` | No generator in this repo | None. `stock-recs.yml` stages it only if it already exists. | `stocks/keywords.html` |

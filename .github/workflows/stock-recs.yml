@@ -308,20 +308,6 @@ jobs:
             fi
           fi
 
-      # Daily run only. buildPoolsTrendy.v2 writes a run summary to pools-metrics.json,
-      # which is not the market-keyed score map that stocks.html reads. The v1 builder
-      # ("Build trend-aware pools", below) runs after this step in the same job and
-      # replaces these pools and pools-metrics.json, so the committed files come from v1.
-      - name: "Build pools (v2 additive)"
-        if: github.event.schedule == '30 23 * * *'
-        env:
-          FINNHUB_API_KEY: ${{ secrets.FINNHUB_API_KEY }}
-          TWELVEDATA_API_KEY: ${{ secrets.TWELVEDATA_API_KEY }}
-          MAX_CONCURRENCY: 4
-          MIN_INTERVAL_MS: 120
-        run: |
-          node tools/buildPoolsTrendy.v2.js || echo "::warning::buildPoolsTrendy.v2 failed; keeping last-good pools data"
-
       - name: Build trend-aware pools
         env:
           USE_PREBUILT_FEATURES: "1"              # ← read-only: reuse the files we just built
