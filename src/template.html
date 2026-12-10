@@ -758,7 +758,8 @@
       const sector = cleanText(item.sector);
       const sectorHtml = sector ? `<span class="sector">${escapeHtml(sector)}</span>` : '';
       const scoreParts = [];
-      if (item.score != null) scoreParts.push(escapeHtml(item.score));
+      // An item with no real score shows a dash instead of an invented or empty value.
+      scoreParts.push(typeof item.score === 'number' && Number.isFinite(item.score) ? escapeHtml(String(item.score)) : '—');
       scoreParts.push(`<span class="price">${escapeHtml(buildPriceText(item))}</span>`);
       return `<li data-metric-name="${escapeHtml(rawName)}">${nameHtml}${sectorHtml}<span class="score">${scoreParts.join(' / ')}</span></li>`;
     }
