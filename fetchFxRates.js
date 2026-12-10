@@ -10,6 +10,20 @@ try { setDefaultResultOrder('ipv4first'); } catch {}
 
 const execFileAsync = promisify(execFile);
 
+// Credentials travel in query strings (api_key, serviceKey, authkey). Mask them before any
+// request-related text is logged or thrown.
+const SECRET_QUERY_PARAM = /((?:api_key|apikey|servicekey|authkey|token)=)[^&\s"'<>]+/gi;
+function redactSecrets(text) {
+  return String(text ?? '').replace(SECRET_QUERY_PARAM, '$1***');
+}
+
+// Write to a temp file and rename it, so a crash mid-write never leaves half-written JSON.
+async function writeJsonAtomic(dest, value) {
+  const tmp = `${dest}.${process.pid}.tmp`;
+  await fs.writeFile(tmp, value);
+  await fs.rename(tmp, dest);
+}
+
 // Write under /stocks/fx_rates/ (dashboard + ticker will read from here)
 const OUT_DIR = path.resolve(process.cwd(), 'stocks', 'fx_rates');
 const OUT = path.join(OUT_DIR, 'fx_rates.json');
@@ -123,29 +137,33 @@ async function requestWithCurl(urlStr, { headers = {}, timeoutMs = 10000 } = {})
     const { stdout } = await execFileAsync('curl', args);
     return stdout;
   } catch (err) {
+    // err.message from execFile contains the whole command line, including credentials in the
+    // URL, so only the exit status and curl's own stderr are reported.
     const stderr = err?.stderr ? String(err.stderr).trim() : '';
-    const message = stderr ? `${err.message}: ${stderr}` : err.message;
-    throw new Error(message);
+    const status = err?.code !== undefined ? ` (code ${err.code})` : '';
+    throw new Error(redactSecrets(`curl failed${status}${stderr ? `: ${stderr}` : ''}`));
   }
 }
 
-async function fetchJsonNative(url, headers) {
+async function fetchJsonNative(url, headers, timeoutMs = 10000) {
   const res = await fetch(url, {
     headers: {
       'User-Agent': 'Mozilla/5.0',
       ...(headers || {}),
     },
+    signal: AbortSignal.timeout(timeoutMs),
   });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return await res.json();
 }
 
-async function fetchTextNative(url, headers) {
+async function fetchTextNative(url, headers, timeoutMs = 10000) {
   const res = await fetch(url, {
     headers: {
       'User-Agent': 'Mozilla/5.0',
       ...(headers || {}),
     },
+    signal: AbortSignal.timeout(timeoutMs),
   });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return await res.text();
@@ -154,7 +172,7 @@ async function fetchTextNative(url, headers) {
 async function fetchJsonEither(url, headers = {}, timeoutMs = 10000) {
   const baseHeaders = { 'Accept': 'application/json', ...(headers || {}) };
   try {
-    return await fetchJsonNative(url, baseHeaders);
+    return await fetchJsonNative(url, baseHeaders, timeoutMs);
   } catch (err) {
     if (shouldUseFallback(err)) {
       const text = await requestWithCurl(url, { headers: baseHeaders, timeoutMs });
@@ -167,7 +185,7 @@ async function fetchJsonEither(url, headers = {}, timeoutMs = 10000) {
 async function fetchTextEither(url, headers = {}, timeoutMs = 10000) {
   const baseHeaders = { ...(headers || {}) };
   try {
-    return await fetchTextNative(url, baseHeaders);
+    return await fetchTextNative(url, baseHeaders, timeoutMs);
   } catch (err) {
     if (shouldUseFallback(err)) {
       return await requestWithCurl(url, { headers: baseHeaders, timeoutMs });
@@ -672,6 +690,7 @@ async function fetchYahooDailySeries(symbol, startMs, endMs) {
   url.searchParams.set('events', 'history');
 
   let json = null;
+  let directError = null;
   try {
     json = await getJson(url.toString(), {
       headers: { 'Accept-Language': 'en-US,en;q=0.9', 'Referer': 'https://finance.yahoo.com/' },
@@ -679,14 +698,22 @@ async function fetchYahooDailySeries(symbol, startMs, endMs) {
       base: 600,
       timeoutMs: 12000,
     });
-  } catch {}
+  } catch (err) {
+    directError = err; // kept so a failed proxy attempt can report both failures
+  }
 
   if (!json?.chart?.result?.[0]) {
     const proxyUrl = `https://r.jina.ai/${url.toString()}`;
-    const proxyText = await getText(proxyUrl, {
-      headers: { 'Accept': 'application/json', 'Referer': 'https://finance.yahoo.com/' },
-      timeoutMs: 15000,
-    });
+    let proxyText;
+    try {
+      proxyText = await getText(proxyUrl, {
+        headers: { 'Accept': 'application/json', 'Referer': 'https://finance.yahoo.com/' },
+        timeoutMs: 15000,
+      });
+    } catch (err) {
+      const direct = directError ? `; direct request: ${directError.message}` : '';
+      throw new Error(`Yahoo data unavailable for ${symbol} (proxy: ${err.message}${direct})`);
+    }
     json = parseProxyJson(proxyText);
   }
 
@@ -1067,7 +1094,7 @@ async function fetchEximFor(dateStr, key) {
   url.searchParams.set('authkey', key);
   url.searchParams.set('searchdate', dateStr);
   url.searchParams.set('data', 'AP01');
-  const res = await fetch(url.toString(), { redirect: 'follow' });
+  const res = await fetch(url.toString(), { redirect: 'follow', signal: AbortSignal.timeout(10_000) });
   if (!res.ok) throw new Error(`EXIM HTTP ${res.status}`);
   return await res.json();
 }
@@ -1134,9 +1161,11 @@ async function eximProvider() {
   const latest = await getEximLatestWithin(key, 7);
   const map = {};
   for (const row of latest.data) {
-    const unit = row.cur_unit;
-    const rate = Number(row.deal_bas_r.replace(/,/g, ''));
-    if (!Number.isFinite(rate)) continue;
+    // A malformed row is skipped; one bad row must not discard the rest of the payload.
+    const unit = typeof row?.cur_unit === 'string' ? row.cur_unit.trim() : '';
+    const rateText = typeof row?.deal_bas_r === 'string' ? row.deal_bas_r.replace(/,/g, '').trim() : '';
+    const rate = rateText ? Number(rateText) : NaN;
+    if (!unit || !Number.isFinite(rate) || rate <= 0) continue;
     if (unit === 'USD') map.USD_KRW = rate;
     else if (unit.startsWith('JPY')) map.JPY100_KRW = rate;
     else if (unit === 'EUR') map.EUR_KRW = rate;
@@ -1216,7 +1245,7 @@ async function writeManifest(manifest) {
   const cleanYears = sanitizeYears(manifest.years);
   const files = cleanYears.map(year => `${HISTORY_PREFIX}${year}.json`);
   const out = { lastUpdated: manifest.lastUpdated ?? null, years: cleanYears, files };
-  await fs.writeFile(HISTORY_MANIFEST, JSON.stringify(out, null, 2));
+  await writeJsonAtomic(HISTORY_MANIFEST, JSON.stringify(out, null, 2));
   manifest.years = cleanYears;
   manifest.files = files;
   manifest.lastUpdated = out.lastUpdated;
@@ -1271,7 +1300,7 @@ async function writeLegacyHistoryFromManifest(manifest) {
     series: combined,
   };
 
-  await fs.writeFile(LEGACY_HISTORY, JSON.stringify(payload, null, 2));
+  await writeJsonAtomic(LEGACY_HISTORY, JSON.stringify(payload, null, 2));
   return payload;
 }
 
@@ -1282,18 +1311,28 @@ async function saveManifest(manifest) {
 }
 
 async function readYearHistory(year) {
+  const file = historyFileForYear(year);
+  let raw;
   try {
-    const raw = await fs.readFile(historyFileForYear(year), 'utf-8');
-    const parsed = JSON.parse(raw);
-    const series = blankSeries();
-    for (const key of SERIES_KEYS) {
-      const arr = Array.isArray(parsed.series?.[key]) ? parsed.series[key] : [];
-      series[key] = arr.filter(p => p && typeof p.t === 'string' && typeof p.v === 'number');
-    }
-    return { year, series, updatedAt: parsed.updatedAt ?? null };
-  } catch {
-    return { year, series: blankSeries(), updatedAt: null };
+    raw = await fs.readFile(file, 'utf-8');
+  } catch (err) {
+    if (err?.code === 'ENOENT') return { year, series: blankSeries(), updatedAt: null };
+    throw err;
   }
+  // A corrupt year file must not be read as empty: the next write would replace the year's whole
+  // stored history with only the newest points. Fail loudly so the file can be restored.
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (err) {
+    throw new Error(`Cannot parse ${path.basename(file)}: ${err.message}`);
+  }
+  const series = blankSeries();
+  for (const key of SERIES_KEYS) {
+    const arr = Array.isArray(parsed?.series?.[key]) ? parsed.series[key] : [];
+    series[key] = arr.filter(p => p && typeof p.t === 'string' && typeof p.v === 'number');
+  }
+  return { year, series, updatedAt: parsed?.updatedAt ?? null };
 }
 
 async function writeYearHistory(data) {
@@ -1307,7 +1346,7 @@ async function writeYearHistory(data) {
       return acc;
     }, {}),
   };
-  await fs.writeFile(historyFileForYear(year), JSON.stringify(payload, null, 2));
+  await writeJsonAtomic(historyFileForYear(year), JSON.stringify(payload, null, 2));
 }
 
 async function migrateLegacyHistory(legacy) {
@@ -1445,7 +1484,7 @@ async function updateHistory(snapshot, options = {}) {
 
   if (lastUpdated) {
     for (const it of items) {
-      if (!it || typeof it.krw !== 'number') continue;
+      if (!it || !Number.isFinite(it.krw)) continue;
       const key = keyFromItem(it);
       yearHistory.series[key] ??= [];
       upsertPoint(yearHistory.series[key], lastUpdated, it.krw);
@@ -1505,7 +1544,7 @@ async function main(){
   for (const p of providers) {
     try {
       items = await p();
-      if (items.some(x => typeof x.krw === 'number')) { 
+      if (items.some(x => Number.isFinite(x?.krw))) { 
         // Found at least one numeric value
         break;
       }
@@ -1587,7 +1626,7 @@ async function main(){
   }
 
   const out = { lastUpdated: nowKSTISO(), items };
-  await fs.writeFile(OUT, JSON.stringify(out, null, 2));
+  await writeJsonAtomic(OUT, JSON.stringify(out, null, 2));
   console.log(`FX: wrote ${OUT} at ${out.lastUpdated}`);
 
   // append/update rolling history
@@ -1611,4 +1650,4 @@ async function main(){
   });
 }
 
-main().catch(e => { console.error(e); process.exit(1); });
+main().catch(e => { console.error(redactSecrets(e?.stack || e)); process.exit(1); });

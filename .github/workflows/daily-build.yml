@@ -1,4 +1,4 @@
-name: Daily Stocks Build (optional)
+name: "Stocks: daily build"
 on:
   schedule:
     # 23:30 UTC ~= 08:30 KST next day; adjust as you like
@@ -7,6 +7,13 @@ on:
 
 permissions:
   contents: write
+
+# Shared publish lock with stock-recs.yml: both workflows commit to the same
+# branch and write stocks.html, recommendations.json and pools.json. Queue runs
+# instead of cancelling a publish that is already in progress.
+concurrency:
+  group: stocks-publish
+  cancel-in-progress: false
 
 jobs:
   build:
@@ -22,7 +29,7 @@ jobs:
           cache: 'npm'
       - name: Install
         run: |
-          npm ci || npm i
+          npm ci || { echo "::warning::npm ci failed; falling back to npm install"; npm i; }
       - name: Build pools (v2 additive)
         env:
           FINNHUB_API_KEY: ${{ secrets.FINNHUB_API_KEY }}
@@ -30,17 +37,23 @@ jobs:
           MAX_CONCURRENCY: 4
           MIN_INTERVAL_MS: 120
         run: |
-          node tools/buildPoolsTrendy.v2.js || echo "v2 builder failed — continuing"
+          node tools/buildPoolsTrendy.v2.js || echo "::warning::buildPoolsTrendy.v2 failed; keeping last-good pools data"
       - name: Refresh stock info (enhanced path)
         env:
           FINNHUB_API_KEY: ${{ secrets.FINNHUB_API_KEY }}
           TWELVEDATA_API_KEY: ${{ secrets.TWELVEDATA_API_KEY }}
           RECO_TTL_HOURS: 6
         run: |
-          node fetchStockInfo.js --force --refresh-pools || true
-      - name: Rebuild stocks page (if applicable)
+          node fetchStockInfo.js --force --refresh-pools || echo "::warning::fetchStockInfo failed; keeping last-good data"
+      - name: Fetch market indexes
+        # Optional data refresh: a failure is annotated and the last-good file is kept.
+        continue-on-error: true
         run: |
-          node src/build.js || true
+          node fetchMarketIndexes.js || { echo "::warning::fetchMarketIndexes failed; keeping last-good data/market-indexes.json"; exit 1; }
+      - name: Rebuild stocks page
+        # Hard failure: a broken page build must not be published silently.
+        run: |
+          node src/build.js
       - name: Commit changes
         uses: stefanzweifel/git-auto-commit-action@v7
         with:
@@ -50,4 +63,5 @@ jobs:
             pools-metrics.json
             recommendations.json
             data/market-news.json
+            data/market-indexes.json
             stocks.html

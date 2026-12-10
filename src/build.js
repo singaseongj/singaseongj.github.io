@@ -1,35 +1,269 @@
 // src/build.js
-import fs from 'fs/promises';
-import { writeKeywordSnapshot } from './keywordCloud.js';
+// Generates stocks.html, the main stock report page, from src/template.html.
+//
+// Usage
+//   node src/build.js              normal build
+//   OFFLINE=1 node src/build.js    offline build (see prepareKeywordSnapshot)
+//
+// Exit codes: 0 on success, 1 on failure.
+// Importing this module has no side effects. main() runs only when this file
+// is executed directly.
+import fs from 'node:fs/promises';
+import { realpathSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { writeKeywordSnapshot } from './keywordCloud.js';
 
 const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const ROOT = path.resolve(__dirname, '..');
+const ROOT = path.resolve(path.dirname(__filename), '..');
 const TEMPLATE = path.join(ROOT, 'src', 'template.html');
 const OUT_HTML = path.join(ROOT, 'stocks.html');
+const TAGS_JSON = path.join(ROOT, 'data', 'tags.json');
+const KEYWORD_JSON = path.join(ROOT, 'keyword.json');
+const DATE_PLACEHOLDER = '{{CURRENT_DATE}}';
+// The page is written for Korean readers. Pin the date to Seoul time so a
+// build on a UTC CI runner does not print yesterday's date before 09:00 KST.
+const DATE_TIME_ZONE = 'Asia/Seoul';
 
-function log(...a){ console.log('[build]', ...a); }
-function fail(msg, err){
-  console.error('[build:error]', msg);
-  if (err) console.error(err.stack || err.message || err);
-  process.exit(1);
+const MARKET_KEYS = ['KOSPI', 'KOSDAQ', 'S&P 500', 'NASDAQ 100'];
+
+// Data files the page loads at runtime. The build does not embed them. It only
+// checks them, so a broken or missing file shows up in the build log.
+// All of them are optional: a problem is a warning, not a build failure.
+const SOURCES = [
+  { file: 'recommendations.json', validate: validateRecommendations },
+  { file: 'aiselected.json', validate: validateAiSelected },
+  { file: 'data/market-news.json', validate: validateItemsFile },
+  { file: 'data/market-indexes.json', validate: validateItemsFile },
+  { file: 'stocks/fx_rates/fx_rates.json', validate: validateItemsFile },
+];
+
+// Failures that are expected and worth a clear message (no stack trace needed).
+class BuildError extends Error {
+  constructor(message, options) {
+    super(message, options);
+    this.name = 'BuildError';
+  }
 }
 
-async function main(){
-  log('Start build');
-  await writeKeywordSnapshot(ROOT);
-
-  const tpl = await fs.readFile(TEMPLATE, 'utf8').catch(e=>fail(`Cannot read template: ${TEMPLATE}`, e));
-
-  const dateStr = new Date().toLocaleDateString('ko-KR', { year:'numeric', month:'long', day:'numeric' });
-  const html = tpl.replace('{{CURRENT_DATE}}', dateStr);
-
-  await fs.writeFile(OUT_HTML, html, 'utf8').catch(e=>fail(`Cannot write ${OUT_HTML}`, e));
-
-  log('Build complete →', OUT_HTML);
+function relativeToRoot(file) {
+  return path.relative(ROOT, file).split(path.sep).join('/');
 }
 
-main().catch(e=>fail('Unhandled error in build', e));
+function isPlainObject(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
 
+// ---------------------------------------------------------------------------
+// Template rendering (pure, so it can be tested without touching the disk)
+// ---------------------------------------------------------------------------
+
+// Render the template. Every {{CURRENT_DATE}} is replaced with `date`.
+// Throws if the placeholder is missing, or if any other {{...}} placeholder
+// (or an unclosed "{{") is left in the output.
+export function renderTemplate(template, { date } = {}) {
+  if (typeof template !== 'string') {
+    throw new TypeError('renderTemplate: template must be a string');
+  }
+  if (typeof date !== 'string' || date.trim() === '') {
+    throw new TypeError('renderTemplate: date must be a non-empty string');
+  }
+  if (!template.includes(DATE_PLACEHOLDER)) {
+    throw new Error(`Template is missing the ${DATE_PLACEHOLDER} placeholder`);
+  }
+  // split/join is used instead of replace() so that "$" sequences in the date are inserted literally.
+  const rendered = template.split(DATE_PLACEHOLDER).join(date);
+  if (rendered.includes('{{')) {
+    const leftovers = [...new Set(rendered.match(/\{\{[^{}]*\}\}/g) || [])];
+    const detail = leftovers.length ? leftovers.join(', ') : 'an unclosed "{{"';
+    throw new Error(`Template has unrendered placeholder(s): ${detail}`);
+  }
+  return rendered;
+}
+
+// Korean long date, e.g. "2026년 12월 10일", in Seoul time.
+export function formatBuildDate(now = new Date()) {
+  return now.toLocaleDateString('ko-KR', {
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+    timeZone: DATE_TIME_ZONE,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Input checks
+// ---------------------------------------------------------------------------
+
+// Each validator returns { error } for an unusable file, or { detail } for a summary.
+function validateRecommendations(data) {
+  if (!isPlainObject(data)) return { error: 'expected a JSON object' };
+  const markets = MARKET_KEYS.filter(key => isPlainObject(data[key])
+    && (Array.isArray(data[key].safe) || Array.isArray(data[key].aggressive)));
+  if (!markets.length) return { error: 'no market with safe/aggressive arrays' };
+  const items = markets.reduce((total, key) => total
+    + ['safe', 'aggressive'].reduce((sum, bucket) => sum + (Array.isArray(data[key][bucket]) ? data[key][bucket].length : 0), 0), 0);
+  return { detail: `${markets.length}/${MARKET_KEYS.length} markets, ${items} items` };
+}
+
+function validateAiSelected(data) {
+  if (!isPlainObject(data)) return { error: 'expected a JSON object' };
+  const keys = ['korean_market', 'new_york_market'];
+  const counts = keys.map(key => (Array.isArray(data[key]) ? data[key].length : null));
+  if (counts.every(count => count === null)) return { error: 'missing korean_market and new_york_market arrays' };
+  return { detail: keys.map((key, i) => `${key} ${counts[i] ?? 'missing'}`).join(', ') };
+}
+
+function validateItemsFile(data) {
+  if (!isPlainObject(data) || !Array.isArray(data.items)) return { error: 'expected an object with an items array' };
+  return { detail: `${data.items.length} items` };
+}
+
+function validateKeywordSnapshot(data) {
+  if (!isPlainObject(data)) return { error: 'expected a JSON object' };
+  if (data.language !== 'ko') return { error: 'language must be "ko"' };
+  if (!Array.isArray(data.keywords) || data.keywords.length === 0) {
+    return { error: 'keywords must be a non-empty array' };
+  }
+  return { detail: `${data.keywords.length} keywords` };
+}
+
+async function exists(file) {
+  try {
+    await fs.access(file);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// Read and validate one JSON source. Returns { file, status, detail }
+// with status 'ok', 'missing' or 'invalid'.
+async function inspectSource(relFile, validate) {
+  const file = path.join(ROOT, relFile);
+  let text;
+  try {
+    text = await fs.readFile(file, 'utf8');
+  } catch (err) {
+    if (err.code === 'ENOENT') return { file: relFile, status: 'missing', detail: 'file not found' };
+    return { file: relFile, status: 'invalid', detail: `cannot read (${err.code || err.message})` };
+  }
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch (err) {
+    return { file: relFile, status: 'invalid', detail: `not valid JSON (${err.message})` };
+  }
+  const result = validate(data);
+  if (result.error) return { file: relFile, status: 'invalid', detail: result.error };
+  return { file: relFile, status: 'ok', detail: result.detail };
+}
+
+// Print one summary line per source. Missing or invalid sources are warnings.
+function reportSource(item) {
+  const line = `${item.file}: ${item.status} - ${item.detail}`;
+  if (item.status === 'missing' || item.status === 'invalid') {
+    console.warn(`[build] warning: ${line}`);
+  } else {
+    console.log(`[build] ${line}`);
+  }
+}
+
+// Keyword snapshot (keyword.json). Generated from data/tags.json.
+// OFFLINE=1 changes one case only: when data/tags.json is missing, the existing
+// keyword.json is reused with a warning, so an offline build still works from a
+// checkout that has no tags. Every other failure (broken tags, or any failure
+// without OFFLINE=1) is fatal.
+async function prepareKeywordSnapshot(offline) {
+  if (await exists(TAGS_JSON)) {
+    let snapshot;
+    try {
+      snapshot = await writeKeywordSnapshot(ROOT);
+    } catch (err) {
+      throw new BuildError(`keyword.json could not be generated from data/tags.json: ${err.message}`, { cause: err });
+    }
+    return { file: 'keyword.json', status: 'used', detail: `${snapshot.keywords.length} keywords generated from data/tags.json` };
+  }
+  if (!offline) {
+    throw new BuildError(
+      'data/tags.json is missing, so keyword.json cannot be generated. '
+      + 'Generate the tags first, or run OFFLINE=1 node src/build.js to reuse the existing keyword.json.'
+    );
+  }
+  console.warn('[build] warning: data/tags.json is missing; OFFLINE=1 is set, so the existing keyword.json is reused.');
+  const item = await inspectSource(relativeToRoot(KEYWORD_JSON), validateKeywordSnapshot);
+  if (item.status === 'ok') item.status = 'used';
+  return item;
+}
+
+// ---------------------------------------------------------------------------
+// Output
+// ---------------------------------------------------------------------------
+
+// Write to a temporary file, then rename it over the target, so a failed
+// build never leaves a truncated stocks.html.
+async function writeFileAtomic(file, contents) {
+  const tmp = `${file}.tmp`;
+  try {
+    await fs.writeFile(tmp, contents, 'utf8');
+    await fs.rename(tmp, file);
+  } catch (err) {
+    await fs.rm(tmp, { force: true }).catch(() => {});
+    throw new BuildError(`Cannot write ${relativeToRoot(file)}: ${err.message}`, { cause: err });
+  }
+}
+
+async function main() {
+  const offline = process.env.OFFLINE === '1';
+  console.log(`[build] Start build${offline ? ' (OFFLINE=1)' : ''}`);
+
+  // Keyword snapshot first, as before. A failure here is fatal unless OFFLINE=1 and tags are absent.
+  reportSource(await prepareKeywordSnapshot(offline));
+
+  let template;
+  try {
+    template = await fs.readFile(TEMPLATE, 'utf8');
+  } catch (err) {
+    throw new BuildError(`Cannot read template ${relativeToRoot(TEMPLATE)}: ${err.message}`, { cause: err });
+  }
+
+  for (const source of SOURCES) {
+    reportSource(await inspectSource(source.file, source.validate));
+  }
+
+  let html;
+  try {
+    html = renderTemplate(template, { date: formatBuildDate(new Date()) });
+  } catch (err) {
+    throw new BuildError(`Cannot render ${relativeToRoot(TEMPLATE)}: ${err.message}`, { cause: err });
+  }
+  await writeFileAtomic(OUT_HTML, html);
+  console.log('[build] Build complete →', relativeToRoot(OUT_HTML));
+}
+
+function isDirectRun() {
+  const entry = process.argv[1];
+  if (!entry) return false;
+  try {
+    return realpathSync(path.resolve(entry)) === realpathSync(__filename);
+  } catch {
+    return path.resolve(entry) === __filename;
+  }
+}
+
+if (isDirectRun()) {
+  main().then(
+    () => {
+      process.exitCode = 0;
+    },
+    (err) => {
+      if (err instanceof BuildError) {
+        console.error('[build:error]', err.message);
+      } else {
+        console.error('[build:error] Unexpected failure in build');
+        console.error(err?.stack || err);
+      }
+      process.exitCode = 1;
+    }
+  );
+}

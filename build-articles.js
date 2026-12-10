@@ -28,8 +28,12 @@ async function main() {
   for (const t of tickers) {
     try {
       const arts = await getTickerArticles(t); // uses your cached/news providers
+      if (!Array.isArray(arts)) throw new Error('getTickerArticles did not return an array');
       const file = path.join(OUTDIR, `${safeFile(t)}.json`);
-      await fsp.writeFile(file, JSON.stringify(arts, null, 2), 'utf8');
+      // Temp file + rename, so a crash never leaves a half-written article file.
+      const tmp = `${file}.${process.pid}.tmp`;
+      await fsp.writeFile(tmp, JSON.stringify(arts, null, 2), 'utf8');
+      await fsp.rename(tmp, file);
       done++;
       console.log(`[ok] ${t} -> ${file}`);
     } catch (e) {

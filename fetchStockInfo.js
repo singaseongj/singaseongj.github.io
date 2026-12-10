@@ -39,7 +39,11 @@ export async function enhancedBuildStockInfo() {
     console.warn('[enhancedStockInfo] No symbols in symbolNames.json — skipping enhanced path');
     return;
   }
-  const outFile = './recommendations.json';
+  // This quote snapshot has the shape { lastUpdated, items }, which is NOT the page
+  // contract (market keys with safe/aggressive arrays). It is written to its own file so
+  // it can never overwrite recommendations.json.
+  const outFile = path.resolve(process.cwd(), 'data', 'quotes-enhanced.json');
+  await fs.mkdir(path.dirname(outFile), { recursive: true });
   const current = await readJSON(outFile, null);
   const TTL_MS = Number(process.env.RECO_TTL_HOURS || 6) * 3600_000;
   const force = process.argv.includes('--force');
@@ -55,8 +59,8 @@ export async function enhancedBuildStockInfo() {
     ...(by[t] || {})
   }));
   const payload = { lastUpdated: new Date().toISOString(), items };
-  await fs.writeFile(outFile, JSON.stringify(payload, null, 2));
-  console.log(`[enhancedStockInfo] wrote ${items.length} items`);
+  await writeAtomically(outFile, JSON.stringify(payload, null, 2));
+  console.log(`[enhancedStockInfo] wrote ${items.length} items to ${outFile}`);
 }
 
 if (process.argv.includes('--enhanced')) {
@@ -95,12 +99,6 @@ const POOLS_CACHE = path.resolve(process.cwd(), 'pools-cache.json');
 const POOLS_TTL_MS = Number(process.env.POOLS_TTL_MS || 24 * 60 * 60 * 1000); // default 24h
 const POOLS_URL = process.env.POOLS_URL || ''; // optional remote JSON endpoint
 const REFRESH_POOLS = ARGS.has('--refresh-pools');
-
-// Naver News API (presence check only; we link to SERP)
-const NAVER_CLIENT_ID = process.env.NAVER_CLIENT_ID || process.env.NAVER_ID || '';
-const NAVER_CLIENT_SECRET = process.env.NAVER_CLIENT_SECRET || process.env.NAVER_SECRET || '';
-const NAVER_NEWS_ENDPOINT = 'https://openapi.naver.com/v1/search/news.json';
-const NAVER_ENABLED = Boolean(NAVER_CLIENT_ID && NAVER_CLIENT_SECRET);
 
 // Cache TTLs
 const NEWS_TTL_MS = Number(process.env.NEWS_TTL_MS || 12 * 60 * 60 * 1000);
@@ -171,16 +169,25 @@ function nextDelay() {
   return base + jitter + penalty;
 }
 
+// Per-request timeout so one hung connection cannot stall the whole run.
+const FETCH_TIMEOUT_MS = 20_000;
+const RETRYABLE_HTTP_STATUS = new Set([429, 500, 502, 503, 504]);
+
 async function fetchWithRetry(url, options = {}, { retries = 3, base = 800, jitter = true } = {}) {
   let lastErr;
   for (let attempt = 0; attempt <= retries; attempt++) {
+    let res;
     try {
-      const res = await fetch(url, options);
-      if (res.ok) return res;
-      if (![429, 500, 502, 503, 504].includes(res.status)) throw new Error(`HTTP ${res.status}`);
-      lastErr = new Error(`HTTP ${res.status}`);
+      res = await fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS), ...options });
     } catch (e) {
-      lastErr = e;
+      lastErr = e; // network error or timeout: retryable
+    }
+    if (res) {
+      if (res.ok) return res;
+      lastErr = new Error(`HTTP ${res.status}`);
+      await res.body?.cancel().catch(() => {}); // release the connection before retrying
+      // Permanent client errors (404, 400, ...) fail at once instead of being retried.
+      if (!RETRYABLE_HTTP_STATUS.has(res.status)) throw lastErr;
     }
     if (attempt < retries) {
       const backoff = base * Math.pow(2, attempt) + (jitter ? Math.floor(Math.random() * base) : 0);
@@ -1034,12 +1041,6 @@ function normalizeSentiment(sentiment, posHits, negHits) {
   return sentimentScore;
 }
 
-function normalizeWikiViews(views) {
-  if (!Number.isFinite(views) || views === 0) return 0.1;
-  const logViews = Math.log10(views + 1);
-  return clamp((logViews - 1) / 3.7, 0, 1);
-}
-
 function recalculateAttractivenessScoreByRegion(market = '', ticker = '', metrics = {}, seedKey = '') {
   if (!metrics || typeof metrics !== 'object') {
     const rnd = seededRandom(String(seedKey || 'default'));
@@ -1323,8 +1324,6 @@ const HEADERS_JSON = {
   'Connection': 'keep-alive'
 };
 
-const normalizeForYahoo = s => s.replace(/\./g, '-'); // if you decide to use it later
-
 // Extended static ticker mapping including KOSDAQ
 const BASE_TICKER_MAP = {
   // KOSPI
@@ -1536,7 +1535,7 @@ async function loadCache() {
 
 async function saveCache(cache) {
   try {
-    await fs.writeFile(CACHE_FILE, JSON.stringify(cache, null, 2));
+    await writeAtomically(CACHE_FILE, JSON.stringify(cache, null, 2));
   } catch (e) {
     console.warn('[CACHE] Failed to save:', e.message);
   }
@@ -1587,7 +1586,7 @@ const looksKorean = s => /[가-힣]/.test(s);
 
 // Improved Naver scraping with multiple patterns
 async function naverSectorKR(symbol) {
-  const m = String(symbol).match(/^(\d{6}).K[QS]$/);
+  const m = String(symbol).match(/^(\d{6})\.K[QS]$/);
   if (!m) return null;
 
   const code = m[1];
@@ -1620,35 +1619,6 @@ async function naverSectorKR(symbol) {
     return null;
   }
 }
-
-async function naverNewsSearchPresence(query) {
-  if (!NAVER_ENABLED) return false;
-  const params = new URLSearchParams({
-    query,
-    display: '1',
-    start: '1',
-    sort: 'date'
-  });
-  try {
-    const res = await fetchWithRetry(`${NAVER_NEWS_ENDPOINT}?${params}`, {
-      headers: {
-        'X-Naver-Client-Id': NAVER_CLIENT_ID,
-        'X-Naver-Client-Secret': NAVER_CLIENT_SECRET,
-        'Accept': 'application/json'
-      }
-    });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const json = await res.json();
-    return Array.isArray(json?.items) && json.items.length > 0;
-  } catch (e) {
-    console.warn(`[NAVER_NEWS_PRESENCE] ${query}: ${e.message}`);
-    noteStatus(e);
-    return false;
-  }
-}
-
-const buildNaverNewsSERP = q =>
-  `https://search.naver.com/search.naver?where=news&sm=tab_jum&query=${encodeURIComponent(q)}`;
 
 const buildGoogleSERP = q =>
   `https://www.google.com/search?q=${encodeURIComponent(q)}`;
@@ -1692,7 +1662,7 @@ function pickSymbol(name, searchJson) {
 
   // For Korean stocks, prioritize KRX
   if (looksKorean(name)) {
-    const krx = quotes.find(q => /.K[QS]$/.test(q.symbol));
+    const krx = quotes.find(q => /\.K[QS]$/.test(q.symbol));
     if (krx) return krx.symbol;
   }
 
@@ -1765,7 +1735,7 @@ async function fetchSectorByTicker(ticker, cache) {
   }
 
   // 2) NAVER for KR
-  if (/.K[QS]$/.test(sym)) {
+  if (/\.K[QS]$/.test(sym)) {
     const sector = await naverSectorKR(sym).catch(() => null);
     if (sector) {
       cachePutSector(cache, sym, sector);
@@ -1825,11 +1795,11 @@ function sortData(data) {
   return out;
 }
 
+// Throw (instead of exiting) so main() can still run the rotation fallback.
 function ensureNonEmpty(out) {
   const n = totalCount(out);
   if (n === 0) {
-    console.error('[ERROR] No recommendations produced (all markets empty)');
-    process.exit(1);
+    throw new Error('No recommendations produced (all markets empty)');
   }
 }
 
@@ -2263,34 +2233,7 @@ main().catch(err => {
   process.exit(1);
 });
 
-/* === ADDITIVE: enhanced multi-source update path (keeps your existing logic intact) === */
-if (import.meta.url === `file://${process.argv[1]}` && process.env.ENHANCED_STOCKINFO !== '0') {
-  (async () => {
-    try {
-      const { readJSON, writeJSONAtomic, isFresh } = await import('./utils/cache.js');
-      const { fetchByTickers } = await import('./src/data/quotes.js');
-      const symMap = await readJSON('./symbolNames.json', {});
-      const tickers = Object.keys(symMap || {});
-      if (!tickers.length) {
-        console.warn('[fetchStockInfo] No symbols found in symbolNames.json — skipping enhanced path');
-        return;
-      }
-      const outFile = './recommendations.json';
-      const current = await readJSON(outFile, null);
-      const TTL_MS = Number(process.env.RECO_TTL_HOURS || 6) * 3600_000;
-      const force = process.argv.includes('--force');
-      if (current && isFresh(current, TTL_MS) && !force) {
-        console.log('[fetchStockInfo] cache is fresh; skip (enhanced)');
-        return;
-      }
-      const quotes = await fetchByTickers(tickers);
-      const bySymbol = Object.fromEntries(quotes.map(q => [q.symbol, q]));
-      const items = tickers.map(t => ({ symbol: t, name: symMap[t], ...(bySymbol[t] || {}) }));
-      const payload = { lastUpdated: new Date().toISOString(), items };
-      await writeJSONAtomic(outFile, payload);
-      console.log(`[fetchStockInfo] wrote ${items.length} items (enhanced)`);
-    } catch (e) {
-      console.error('[fetchStockInfo] enhanced path failed:', e.message || e);
-    }
-  })();
-}
+// The enhanced quote path is only started by the explicit --enhanced flag (see
+// enhancedBuildStockInfo above). A former unconditional copy of that path ran on
+// every direct invocation and wrote its { lastUpdated, items } payload into
+// recommendations.json, racing main() and breaking the page contract, so it was removed.

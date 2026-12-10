@@ -1,38 +1,157 @@
+// Validates the shape of recommendations.json.
+//
+// Usage: node tools/validate-recs.js <file>
+//
+// validateRecommendations() is a pure function (no file or network access),
+// so tests can call it directly. The CLI runs only when this file is executed
+// directly, not when it is imported.
 import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
 
-const file = process.argv[2];
-if (!file) {
-  console.error('Usage: node tools/validate-recs.js <file>');
-  process.exit(1);
+const META_KEYS = new Set(['lastUpdated', 'mode']);
+const BUCKETS = ['safe', 'aggressive'];
+const MIN_TOTAL_ITEMS = 6;
+
+function isPlainObject(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-try {
-  const data = JSON.parse(fs.readFileSync(file, 'utf8'));
-  if (typeof data.lastUpdated !== 'string') throw new Error('lastUpdated missing');
-  const markets = ['KOSPI','KOSDAQ','NASDAQ'];
-  let total = 0;
-  let hasMarket = false;
-  for (const m of markets) {
-    if (!data[m]) continue;
-    hasMarket = true;
-    for (const bucket of ['safe','aggressive']) {
-      const arr = data[m][bucket];
-      if (!Array.isArray(arr) || arr.length < 1 || arr.length > 5) throw new Error(`${m}.${bucket} length invalid`);
-      const names = new Set();
-      for (const item of arr) {
-        if (typeof item.name !== 'string') throw new Error(`${m}.${bucket} item missing name`);
-        if (names.has(item.name)) throw new Error(`${m}.${bucket} duplicate name`);
-        names.add(item.name);
-        if (item.sector !== undefined && item.sector !== null && typeof item.sector !== 'string') throw new Error(`${m}.${bucket} sector invalid`);
-        total++;
-      }
+/**
+ * Validate a parsed recommendations object.
+ *
+ * Rules:
+ * - lastUpdated must be a string that parses as a date.
+ * - Every top-level key except lastUpdated and mode whose value is an object
+ *   is a market. Each market needs "safe" and "aggressive" arrays.
+ * - A bucket that is empty is an error when the market has no non-empty
+ *   bucket, and a warning when the other bucket has items.
+ * - Each item needs a non-empty string name and a string ticker. sector, when
+ *   present, must be a string or null. score, when present, must be a finite
+ *   number.
+ * - Names must not repeat within one bucket.
+ * - There must be at least MIN_TOTAL_ITEMS items in total.
+ *
+ * @param {unknown} obj Parsed JSON value.
+ * @returns {{errors: string[], warnings: string[], summary: string}}
+ */
+export function validateRecommendations(obj) {
+  const errors = [];
+  const warnings = [];
+
+  if (!isPlainObject(obj)) {
+    errors.push('top-level value must be a JSON object');
+    return { errors, warnings, summary: 'not an object' };
+  }
+
+  if (typeof obj.lastUpdated !== 'string') {
+    errors.push('lastUpdated missing or not a string');
+  } else if (Number.isNaN(Date.parse(obj.lastUpdated))) {
+    errors.push(`lastUpdated is not a valid date: "${obj.lastUpdated}"`);
+  }
+
+  const markets = [];
+  for (const key of Object.keys(obj)) {
+    if (META_KEYS.has(key)) continue;
+    if (isPlainObject(obj[key])) {
+      markets.push(key);
+    } else {
+      warnings.push(`top-level key "${key}" is not a market object and is ignored`);
     }
   }
-  if (!hasMarket) throw new Error('no market present');
-  if (total < 6) throw new Error('not enough total items');
-  console.log('recommendations.json valid');
-  process.exit(0);
-} catch (e) {
-  console.error('Validation failed:', e.message);
-  process.exit(1);
+  if (markets.length === 0) errors.push('no market sections found');
+
+  let totalItems = 0;
+  for (const market of markets) {
+    const section = obj[market];
+    const hasNonEmptyBucket = BUCKETS.some(b => Array.isArray(section[b]) && section[b].length > 0);
+
+    for (const bucket of BUCKETS) {
+      const arr = section[bucket];
+      const where = `${market}.${bucket}`;
+
+      if (!Array.isArray(arr)) {
+        errors.push(`${where} must be an array`);
+        continue;
+      }
+
+      if (arr.length === 0) {
+        if (hasNonEmptyBucket) {
+          warnings.push(`${where} is empty`);
+        } else {
+          errors.push(`${where} is empty and no bucket in ${market} has items`);
+        }
+      }
+
+      const seenNames = new Set();
+      arr.forEach((item, i) => {
+        totalItems++;
+        const itemWhere = `${where}[${i}]`;
+
+        if (!isPlainObject(item)) {
+          errors.push(`${itemWhere} is not an object`);
+          return;
+        }
+        if (typeof item.name !== 'string' || item.name.trim() === '') {
+          errors.push(`${itemWhere} name must be a non-empty string`);
+        } else if (seenNames.has(item.name)) {
+          errors.push(`${where} has duplicate name "${item.name}"`);
+        } else {
+          seenNames.add(item.name);
+        }
+        if (typeof item.ticker !== 'string') {
+          errors.push(`${itemWhere} ticker must be a string`);
+        }
+        if (item.sector != null && typeof item.sector !== 'string') {
+          errors.push(`${itemWhere} sector must be a string or null`);
+        }
+        if (item.score != null && !Number.isFinite(item.score)) {
+          errors.push(`${itemWhere} score must be a finite number when present`);
+        }
+      });
+    }
+  }
+
+  if (totalItems < MIN_TOTAL_ITEMS) {
+    errors.push(`only ${totalItems} items in total, at least ${MIN_TOTAL_ITEMS} required`);
+  }
+
+  const lastUpdated = typeof obj.lastUpdated === 'string' ? obj.lastUpdated : 'missing';
+  const summary = `${markets.length} market(s), ${totalItems} item(s), lastUpdated ${lastUpdated}`;
+  return { errors, warnings, summary };
+}
+
+function main(argv) {
+  const file = argv[2];
+  if (!file) {
+    console.error('Usage: node tools/validate-recs.js <file>');
+    return 1;
+  }
+
+  let data;
+  try {
+    data = JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch (e) {
+    console.error(`Validation failed: cannot read or parse ${file}: ${e.message}`);
+    return 1;
+  }
+
+  const { errors, warnings, summary } = validateRecommendations(data);
+  for (const w of warnings) console.warn(`warning: ${w}`);
+
+  if (errors.length > 0) {
+    console.error(`Validation failed for ${file}: ${errors.length} error(s)`);
+    for (const e of errors) console.error(`  - ${e}`);
+    return 1;
+  }
+
+  console.log(`${file} valid: ${summary}`);
+  return 0;
+}
+
+const IS_DIRECT_RUN = Boolean(process.argv[1]) &&
+  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+
+if (IS_DIRECT_RUN) {
+  process.exitCode = main(process.argv);
 }

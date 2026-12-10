@@ -1,0 +1,195 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+import { validateRecommendations } from '../tools/validate-recs.js';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const VALIDATE_RECS_CLI = path.join(ROOT, 'tools', 'validate-recs.js');
+const VALIDATE_STRUCTURE_CLI = path.join(ROOT, 'tools', 'validate-structure.js');
+
+function item(name, overrides = {}) {
+  return {
+    name,
+    sector: 'Technology',
+    ticker: `T-${name}`,
+    score: 1.5,
+    reasons: [],
+    ...overrides
+  };
+}
+
+// A minimal valid object: two markets, six items in total.
+function validFixture() {
+  return {
+    lastUpdated: '2026-12-10T05:01:09+09:00',
+    KOSPI: {
+      safe: [item('Alpha'), item('Bravo')],
+      aggressive: [item('Charlie'), item('Delta')]
+    },
+    'S&P 500': {
+      safe: [item('Echo')],
+      aggressive: [item('Foxtrot')]
+    }
+  };
+}
+
+function withTempDir(fn) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'validate-recs-test-'));
+  try {
+    return fn(dir);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test('a valid fixture passes', () => {
+  const result = validateRecommendations(validFixture());
+  assert.deepEqual(result.errors, []);
+  assert.deepEqual(result.warnings, []);
+  assert.match(result.summary, /2 market\(s\), 6 item\(s\)/);
+});
+
+test('duplicate names within one bucket fail', () => {
+  const fixture = validFixture();
+  fixture.KOSPI.safe.push(item('Alpha'));
+  const result = validateRecommendations(fixture);
+  assert.ok(
+    result.errors.some(e => e.includes('KOSPI.safe') && e.includes('duplicate name "Alpha"')),
+    `expected a duplicate-name error, got: ${JSON.stringify(result.errors)}`
+  );
+});
+
+test('the same name in the safe and aggressive buckets is allowed', () => {
+  const fixture = validFixture();
+  fixture.KOSPI.aggressive.push(item('Alpha'));
+  const result = validateRecommendations(fixture);
+  assert.deepEqual(result.errors, []);
+});
+
+test('a missing lastUpdated fails', () => {
+  const fixture = validFixture();
+  delete fixture.lastUpdated;
+  const result = validateRecommendations(fixture);
+  assert.ok(result.errors.some(e => e.includes('lastUpdated')), JSON.stringify(result.errors));
+});
+
+test('a lastUpdated that is not a date fails', () => {
+  const fixture = validFixture();
+  fixture.lastUpdated = 'not a date';
+  const result = validateRecommendations(fixture);
+  assert.ok(result.errors.some(e => e.includes('not a valid date')), JSON.stringify(result.errors));
+});
+
+test('an empty bucket is a warning when the other bucket has items', () => {
+  const fixture = validFixture();
+  fixture.KOSPI.aggressive = [];
+  fixture.KOSPI.safe.push(item('Golf'), item('Hotel'));
+  const result = validateRecommendations(fixture);
+  assert.deepEqual(result.errors, []);
+  assert.ok(result.warnings.some(w => w.includes('KOSPI.aggressive is empty')), JSON.stringify(result.warnings));
+});
+
+test('a market with both buckets empty fails', () => {
+  const fixture = validFixture();
+  fixture['S&P 500'] = { safe: [], aggressive: [] };
+  const result = validateRecommendations(fixture);
+  assert.ok(result.errors.some(e => e.includes('S&P 500.safe is empty')), JSON.stringify(result.errors));
+  assert.ok(result.errors.some(e => e.includes('S&P 500.aggressive is empty')), JSON.stringify(result.errors));
+});
+
+test('fewer than six items in total fails', () => {
+  const fixture = validFixture();
+  fixture['S&P 500'] = { safe: [item('Echo')], aggressive: [item('Foxtrot')] };
+  fixture.KOSPI = { safe: [item('Alpha')], aggressive: [item('Charlie')] };
+  const result = validateRecommendations(fixture);
+  assert.ok(result.errors.some(e => e.includes('only 4 items in total')), JSON.stringify(result.errors));
+});
+
+test('an item without a string name or ticker fails', () => {
+  const fixture = validFixture();
+  fixture.KOSPI.safe.push({ ticker: 'X1', score: 1 });
+  fixture.KOSPI.safe.push(item('Hotel', { ticker: 42 }));
+  const result = validateRecommendations(fixture);
+  assert.ok(result.errors.some(e => e.includes('name must be a non-empty string')), JSON.stringify(result.errors));
+  assert.ok(result.errors.some(e => e.includes('ticker must be a string')), JSON.stringify(result.errors));
+});
+
+test('a score that is present but not a finite number fails', () => {
+  const fixture = validFixture();
+  fixture.KOSPI.safe[0].score = '12';
+  fixture.KOSPI.safe[1].score = Infinity;
+  const result = validateRecommendations(fixture);
+  const scoreErrors = result.errors.filter(e => e.includes('score must be a finite number'));
+  assert.equal(scoreErrors.length, 2, JSON.stringify(result.errors));
+});
+
+test('a missing score is allowed', () => {
+  const fixture = validFixture();
+  delete fixture.KOSPI.safe[0].score;
+  const result = validateRecommendations(fixture);
+  assert.deepEqual(result.errors, []);
+});
+
+test('a non-object top-level value is reported as a warning, not a market', () => {
+  const fixture = validFixture();
+  fixture.notes = 'free text';
+  const result = validateRecommendations(fixture);
+  assert.deepEqual(result.errors, []);
+  assert.ok(result.warnings.some(w => w.includes('"notes"')), JSON.stringify(result.warnings));
+});
+
+test('the real recommendations.json passes', () => {
+  const real = JSON.parse(fs.readFileSync(path.join(ROOT, 'recommendations.json'), 'utf8'));
+  const result = validateRecommendations(real);
+  assert.deepEqual(result.errors, [], `recommendations.json errors: ${JSON.stringify(result.errors)}`);
+});
+
+test('the CLI exits 1 for a bad file and 0 for a valid one', () => {
+  withTempDir(dir => {
+    const badFile = path.join(dir, 'bad.json');
+    const badFixture = validFixture();
+    badFixture.KOSPI.safe.push(item('Alpha'));
+    fs.writeFileSync(badFile, JSON.stringify(badFixture));
+
+    const bad = spawnSync(process.execPath, [VALIDATE_RECS_CLI, badFile], { encoding: 'utf8' });
+    assert.equal(bad.status, 1, bad.stderr);
+    assert.match(bad.stderr, /duplicate name "Alpha"/);
+
+    const goodFile = path.join(dir, 'good.json');
+    fs.writeFileSync(goodFile, JSON.stringify(validFixture()));
+
+    const good = spawnSync(process.execPath, [VALIDATE_RECS_CLI, goodFile], { encoding: 'utf8' });
+    assert.equal(good.status, 0, good.stderr);
+    assert.match(good.stdout, /valid: 2 market\(s\), 6 item\(s\)/);
+  });
+});
+
+test('importing src/index.js does not run the pipeline or write recommendations.json', () => {
+  // Run the import with a temporary working directory: the pipeline writes its
+  // output relative to the working directory, so a regression would show up as a
+  // file in the temp directory and leave the repository untouched.
+  withTempDir(dir => {
+    const indexUrl = pathToFileURL(path.join(ROOT, 'src', 'index.js')).href;
+    const run = spawnSync(
+      process.execPath,
+      ['--input-type=module', '-e', `await import(${JSON.stringify(indexUrl)});`],
+      { cwd: dir, encoding: 'utf8', timeout: 60_000 }
+    );
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal(fs.existsSync(path.join(dir, 'recommendations.json')), false);
+    assert.deepEqual(fs.readdirSync(dir), []);
+  });
+});
+
+test('validate-structure passes and writes no files', () => {
+  withTempDir(dir => {
+    const run = spawnSync(process.execPath, [VALIDATE_STRUCTURE_CLI], { cwd: dir, encoding: 'utf8', timeout: 60_000 });
+    assert.equal(run.status, 0, run.stderr || run.stdout);
+    assert.deepEqual(fs.readdirSync(dir), []);
+  });
+});

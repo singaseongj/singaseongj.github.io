@@ -1,3 +1,5 @@
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { CONFIG, PATHS } from './config.js';
 import { nowKSTISO } from './util.js';
 import { setDeadline, testConnectivity } from './net.js';
@@ -31,6 +33,15 @@ async function main() {
   }
 }
 
-main().catch(async () => {
-  await writeSmartFallback('unhandled', PATHS);
-});
+// Run the pipeline only when this file is executed directly
+// (npm run build:recs, or node src/index.js). Importing this module from
+// another file, such as tools/validate-structure.js, must not fetch data
+// or overwrite recommendations.json.
+const IS_DIRECT_RUN = Boolean(process.argv[1]) &&
+  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+
+if (IS_DIRECT_RUN) {
+  main().catch(async () => {
+    await writeSmartFallback('unhandled', PATHS);
+  });
+}

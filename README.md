@@ -1,21 +1,61 @@
-# singaseongj.github.io
+# stocks
 
-This repository contains files used for the Singaseong website.
+`stocks` is a daily Korean stock report. Scheduled scripts collect stock recommendations, market indexes, news, FX rates and keyword data. `src/build.js` renders them into `stocks.html`, the main page. The page reads its JSON data files from the same site and sends one request to an external endpoint, the visit counter.
 
-The build script collects market index data from Naver for the Korean indices
-(KOSPI, KOSDAQ) and from Investing.com for the S&P 500 and NASDAQ 100. It now
-parses the previous closing value for KOSPI and KOSDAQ so the generated
-`stocks.html` page can display those figures alongside the current index value.
-The page also shows a "latest market news" section. A helper script pulls
-headlines from Yahoo Finance and several Korean sources every six hours and
-writes them to `data/market-news.json`. When the page loads it reads this file,
-falling back to `data/sample_market_news.json` if needed.
+The GitHub repository is still named `singaseongj.github.io`. The project is called `stocks`.
 
-The S&P 500 tracks 500 large companies listed on U.S. exchanges, while the
-NASDAQ 100 focuses on major non‑financial companies trading on the Nasdaq
-exchange. Many technology giants such as Apple and Microsoft are members of
-both indices, so an individual stock may appear in each section of the
-recommendations.
+## What the page shows
+
+`stocks.html` shows these sections, in page order:
+
+- **주요 지수** (market indexes): KOSPI, KOSDAQ, S&P 500 and NASDAQ 100, from `data/market-indexes.json`.
+- **최신 마켓 뉴스** (latest market news), from `data/market-news.json`.
+- **오늘의 키워드** (today's keywords): a Korean keyword cloud, from `keyword.json`.
+- **포트폴리오 추천** (portfolio recommendations): for each market, the top 10 by score in **안전주** (safe) and **공격주** (aggressive), from `recommendations.json`.
+- **AI 선정 트렌드 추천** (AI-selected trend picks), from `aiselected.json`.
+- A **환율** (FX) ticker, from `stocks/fx_rates/fx_rates.json`.
+
+## Page map
+
+| Page | Korean title | Notes |
+| --- | --- | --- |
+| `stocks.html` | 데일리 주식 리포트 자동화 | Main page. Generated from `src/template.html`. Do not edit by hand. |
+| `stocks/rationale.html` | 매력점수 계산식 | Formula for the attractiveness score (매력점수). |
+| `stocks/index.html` | 주식 시장 요약 대시보드 | Summary dashboard for the markets. |
+| `stocks/fx_rates/index.html` | 환율 대시보드 | FX rate detail. |
+| `stocks/keywords.html` | 키워드 트렌드 | Keyword trend page. `stock-recs.yml` creates it if missing and commits it. `stocks.html` does not link to it. |
+
+The root `index.html` is a separate site and is not part of the stock report.
+
+## Data flow
+
+Each data file is produced by the scripts in the table below. The workflows `.github/workflows/stock-recs.yml` (every 6 hours) and `.github/workflows/daily-build.yml` (daily at 23:30 UTC) run the generators and commit the results.
+
+| Data file | Produced by | Workflow | Read by |
+| --- | --- | --- | --- |
+| `recommendations.json` | `node fetchStockInfo.js` | `stock-recs.yml`, `daily-build.yml` | `stocks.html` |
+| `aiselected.json` | `node airecommendations.js` (uses `GPT_API`) | `stock-recs.yml` | `stocks.html` |
+| `data/tags.json` | `node src/news/fetchByTicker.js --build-keywords` (uses `GPT_API`) | `stock-recs.yml` | `src/build.js` |
+| `keyword.json` | `node src/build.js`, from `data/tags.json` | `stock-recs.yml`, `daily-build.yml` | `stocks.html` |
+| `data/market-news.json` | `node fetchNews.js` | `stock-recs.yml` | `stocks.html` |
+| `data/market-indexes.json` | `node fetchMarketIndexes.js` | `stock-recs.yml`, `daily-build.yml` | `stocks.html` |
+| `stocks/fx_rates/fx_rates.json` | `node fetchFxRates.js` | `stock-recs.yml` | `stocks.html` |
+| `pools-metrics.json` | `node tools/buildPoolsTrendy.js`, then `node fetchReturns.js` | `stock-recs.yml` | `stocks.html` (metric tooltips) |
+| `stocks.html` | `node src/build.js`, from `src/template.html` | `stock-recs.yml`, `daily-build.yml` | the published site |
+
+## Common commands
+
+```bash
+npm ci                                            # install dependencies (Node.js 18 or newer)
+npm test                                          # run every test in tests/
+npm run build                                     # regenerate stocks.html (no network calls)
+OFFLINE=1 node src/build.js                       # same build; reuses keyword.json if data/tags.json is missing
+node fetchMarketIndexes.js                        # refresh data/market-indexes.json
+node fetchMarketIndexes.js --offline              # sample index values, for layout checks only
+node fetchStockInfo.js                            # refresh recommendations.json
+node fetchNews.js                                 # refresh data/market-news.json
+node tools/validate-recs.js recommendations.json  # check the shape of recommendations.json
+```
 
 ## Voice to Keys Demo / 음성으로 단축키 데모
 
@@ -35,63 +75,49 @@ Shortcuts default to Windows mappings, with macOS overrides when the OS selector
 
 ## Running tests
 
-The repository includes a simple Node.js script that verifies the `apple-app-site-association` file. Make sure Node.js is installed and run.
-Node.js 18 or newer is required to run the update and build scripts.
-
 ```bash
-node tests/apple_association.test.js
+npm ci
+npm test
 ```
 
-If the file is valid you will see `All tests passed`.
+`npm test` runs `node --test tests/*.test.js`, so it runs every test file in `tests/`. The suite covers the build, the market index fetcher, the committed data-file contracts, the recommendations validator, the keyword cloud, and the Apple app-site-association file. `tests/apple_association.test.js` prints `All tests passed` when that file is valid. `npm test` exits with a non-zero code if any test fails.
+
+Node.js 18 or newer is required (see `engines` in `package.json`). CI uses Node 24.
 
 ## Updating recommendation data
 
-`fetchStockInfo.js` fetches sector and previous close information from the Yahoo Finance API and stores the result in `recommendations.json`.
-The script now checks the file's `lastUpdated` timestamp and only refreshes the data when it is more than six hours old.
-
-Run the script with:
+`fetchStockInfo.js` writes `recommendations.json` in the repository root. It reads prices from the Yahoo Finance chart API, and from the Korea Investment & Securities (KIS) API when its credentials are set. Sectors come from static maps, index constituent lists and Naver.
 
 ```bash
-node fetchStockInfo.js
+node fetchStockInfo.js                 # rebuild recommendations.json
+node fetchStockInfo.js --force         # rebuild now
+node fetchStockInfo.js --skip-fresh    # exit early if the file was modified less than 6 hours ago
 ```
 
-`src/build.js` now uses `recommendations.json` as a cache. It first checks if the file was
-updated within the last 24 hours and, if so, uses the cached data. Otherwise it attempts to
-fetch fresh data through a Google Apps Script and writes the result back to the JSON file.
-If the fetch fails it will still fall back to the local file
-([link](https://drive.google.com/file/d/1OE6OGkhextQCBRG_jG3TC05LdV6RKRHZ/view?usp=drive_link)).
-This prevents unnecessary network requests during daily builds.
+Without `--skip-fresh`, the script rebuilds on every run. The scheduled workflows depend on their cron schedule, not on this check.
+
+`npm run build:recs` runs `src/index.js`, which also writes `recommendations.json`. The scheduled workflows use `fetchStockInfo.js` instead.
 
 ## Trend-Aware Pools & Learning
 
-Ticker pools are now stored in `pools.json`. The loader checks for a remote
-endpoint first (`POOLS_URL`) with a configurable TTL (default 24 h, override via
-`--pools-ttl=HOURS` or force with `--refresh-pools`). If remote fetch fails or
-TTL is not met it falls back to `pools-cache.json`, then the versioned
-`pools.json`, and finally an embedded list.
+Ticker pools are stored in `pools.json`. When `POOLS_URL` is set, `fetchStockInfo.js` downloads the remote pools and caches them in `pools-cache.json`. The cache stays fresh for `POOLS_TTL_MS` (default 24 hours). `--refresh-pools` forces a new download. If the download fails or no usable cache exists, the loader falls back to the cached copy, then to `pools.json`, and finally to a small embedded list.
 
-`tools/buildPoolsTrendy.js` can refresh pools daily using lightweight signals.
-It writes diagnostics to `pools-metrics.json` and updates `feedback.json` which
-stores user feedback with gradual decay. Missing APIs are tolerated—the script
-logs a warning and leaves existing pools untouched. The builder tallies
-headlines from Google News, Yahoo Finance, Investing.com, and Hanwha to give
-popular large‑cap names higher scores. Each candidate receives an integer score
-from 0 to 100 (capped), with a tiny deterministic jitter to tease apart close
-matches. Pools are then sorted by this score so top companies surface first.
+`tools/buildPoolsTrendy.js` refreshes the pools using lightweight signals. It writes diagnostics to `pools-metrics.json`. It counts headlines from Google News, Yahoo Finance, Investing.com, Hanwha and FMP to give popular large-cap names higher scores. Each candidate gets an integer score from 0 to 100 (capped), with a small deterministic jitter so close matches sort apart. Pools are sorted by this score. Missing API keys or failed endpoints are logged as warnings, and the existing pools are left unchanged.
 
 Key files:
 
 - `pools.json` – current editable pools
 - `pools-cache.json` – last successful remote download
 - `pools-metrics.json` – scoring diagnostics from the generator
-- `feedback.json` – learning memory; weights are applied during pool scoring to nudge future selections; adjust with `node tools/feedback.js --market=KOSPI --name=삼성전자 --delta=0.05`
+- `feedback.json` – learned weights. The builder applies them during pool scoring and decays them with a 14-day half-life by default. Adjust one by hand with `node tools/feedback.js --market=KOSPI --name=삼성전자 --delta=0.05`
 
-Optional environment variables:
+Environment variables:
 
-- `POOLS_URL` – remote JSON endpoint for pools
-- `NEWS_API_URL` / `NEWS_API_KEY`
-- `QUOTES_API_URL` / `QUOTES_API_KEY`
-- `EARNINGS_API_URL` / `EARNINGS_API_KEY`
+- `POOLS_URL` – remote JSON endpoint for pools (read by `fetchStockInfo.js`)
+- `POOLS_TTL_MS` – how long a cached remote download stays fresh (default 24 hours)
+- `FINNHUB_API_KEY`, `TWELVEDATA_API_KEY`, `FMP_KEY` (or `FMP_API_KEY`) – optional market data keys for `buildPoolsTrendy.js`
+- `GLOBAL_BUDGET_MS`, `MAX_CONCURRENCY` – time budget and parallelism for `buildPoolsTrendy.js` (config defaults: 90000 ms and 3)
+- `OFFLINE=1` or `--offline` – make no network calls
 
 Run the generator manually:
 
@@ -112,7 +138,7 @@ FINNHUB_API_KEY=demo TWELVEDATA_API_KEY=demo GLOBAL_BUDGET_MS=60000 MAX_CONCURRE
 node tools/buildPoolsTrendy.js --offline
 ```
 
-Then rebuild recommendations with remote refresh:
+Then rebuild recommendations with a remote pools refresh:
 
 ```bash
 node fetchStockInfo.js --refresh-pools --force
@@ -120,62 +146,70 @@ node fetchStockInfo.js --refresh-pools --force
 
 ## Updating market news
 
-`fetchNews.js` gathers the latest headlines from several RSS feeds. It collects
-five US market items from Yahoo Finance and one headline from each of three
-Korean Google News queries, then writes them to `data/market-news.json`. The
-file is only refreshed when the previous update is older than six hours.
+`fetchNews.js` writes `data/market-news.json` with up to 12 headlines, normally six US and six Korean. It tries sources in this order:
 
-Run it manually whenever you want to refresh the news:
+1. The Naver news search API, which needs `NAVER_CLIENT_ID` and `NAVER_CLIENT_SECRET`. It runs two US queries (`NASDAQ`, `"S&P 500"`) and two Korean queries (`한국 금리`, `한국 증시 전망`).
+2. If Naver fails or returns fewer than 8 items, RSS feeds: MarketWatch, WSJ Markets and Investing.com for US news, and two Google News Korean queries (`증시`, `코스피`).
+
+The script fails if it gets fewer than `MIN_NEWS` items (default 8), unless `ALLOW_EMPTY_NEWS=1` is set. `SKIP_NAVER=1` skips the Naver step.
+
+The script has no freshness check of its own. `stock-recs.yml` runs it every six hours.
 
 ```bash
 node fetchNews.js
 ```
 
-## Building `stocks.html`
+## Market indexes
 
-Generate the stock report page using the build script:
+`fetchMarketIndexes.js` writes `data/market-indexes.json` for KOSPI, KOSDAQ, S&P 500 and NASDAQ 100. It reads the Yahoo Finance chart API. For KOSPI and KOSDAQ it falls back to Naver's realtime API.
+
+Values are never invented. A symbol with no live value keeps its last good value, marked `stale: true` and `source: "cache"`. A symbol with no good value is written with `null` numbers and `source: "none"`.
+
+```bash
+node fetchMarketIndexes.js            # live fetch
+node fetchMarketIndexes.js --offline  # sample values, for layout checks only
+```
+
+`--offline` reads `data/sample_market_data.json`, and every item is marked `source: "sample"`. Set `MARKET_INDEXES_OUT` to a scratch path so the real file is not overwritten.
+
+The S&P 500 tracks 500 large companies listed on U.S. exchanges, while the NASDAQ 100 focuses on major non‑financial companies trading on the Nasdaq exchange. Many technology giants such as Apple and Microsoft are members of both indices, so an individual stock may appear in each section of the recommendations.
+
+## Building `stocks.html`
 
 ```bash
 node src/build.js
 ```
 
-When network access isn't available, enable offline mode to use
-`data/sample_market_data.json`:
+The build makes no network requests. It reads and checks the data files, reports missing or invalid files as warnings, renders `src/template.html`, and writes `stocks.html`. Do not edit `stocks.html` by hand. Edit the template and rebuild.
+
+For an offline build:
 
 ```bash
 OFFLINE=1 node src/build.js
 ```
+
+`OFFLINE=1` changes one case only. If `data/tags.json` is missing, the build reuses the existing `keyword.json` with a warning. Every other failure still exits with code 1. To get sample index values offline, run `node fetchMarketIndexes.js --offline` instead (see "Market indexes").
+
 The HTML layout is defined in `src/template.html`. This template represents our preferred design for `stocks.html`. Update the template and rebuild if you wish to change the page.
 
+## Keyword cloud
+
+The stock page shows a Korean keyword cloud. Each word opens the same Korean Google News search (or the supplied `search.ko` link) in a new tab. The page uses Korean without a language selector. `node src/build.js` writes `keyword.json` from `data/tags.json`, and `node src/keywordCloud.js` regenerates only that snapshot.
+
+`stock-recs.yml` generates the tags with its `GPT_API` secret before the build, then commits `keyword.json` and `stocks.html`. Local builds reuse the cached Korean tags and make no GPT request. The snapshot includes up to 30 distinct Korean keywords. Sizes use positive weights, scores, or counts when available. Otherwise they follow source order, rather than claiming measured frequencies. Verify snapshot generation and clickable word rendering with `node tests/keyword_cloud.test.js`.
 
 ## Visit counting
 
-Page visits are tracked via a Google Apps Script. Send a request with the
-`page` parameter to update and retrieve the visit totals:
+Page visits are tracked by a Google Apps Script endpoint. `stocks.html` calls it with `?page=stocks`, and the root `index.html` with `?page=index`. Every request counts as a visit, so call it only on purpose. The response JSON contains `daily` and `total` fields.
 
 ```bash
-# Visit index.html
-
-# Visit stocks.html
-
-
-The script responds with JSON containing the `daily` and `total` fields.
+# <exec-url> is the /exec URL in VISIT_COUNT_URL (src/template.html), without its ?page= part
+curl -s "<exec-url>?page=stocks"
+curl -s "<exec-url>?page=index"
+```
 
 ## Ideas for improvement
 
 - Add a dark mode toggle for better readability at night
 - Provide filters to sort recommendations by sector
 - Show small charts next to each index for quick visual trends
-
-The stock page shows a Korean keyword cloud. Each word opens the same Korean
-Google News search (or supplied `search.ko` link) in a new tab. The page uses Korean
-without a language selector. `node src/build.js` also writes `keyword.json` from
-`data/tags.json`; `node src/keywordCloud.js` refreshes only that snapshot.
-
-`stock-recs.yml` generates the tags with its existing `GPT_API` secret before
-building and committing `keyword.json` and `stocks.html`. Local builds reuse the
-cached Korean tags and do not need another GPT request. The cloud includes up to
-30 distinct Korean keywords. Sizes use positive weights, scores, or counts when
-available; otherwise they follow source order, rather than claiming measured
-frequencies. Verify snapshot generation and clickable word rendering with
-`node tests/keyword_cloud.test.js`.

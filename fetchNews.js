@@ -37,6 +37,28 @@ const KR_FEEDS = [
 const parser = new XMLParser({ ignoreAttributes: false });
 const MIN_NEWS = Number(process.env.MIN_NEWS || 8);
 const execFileP = promisify(execFile);
+const FETCH_TIMEOUT_MS = 15_000; // per request, so a hung feed cannot stall the run
+
+// Write to a temp file and rename it, so a crash mid-write never leaves half-written JSON.
+async function writeJsonAtomic(dest, value) {
+  const tmp = `${dest}.${process.pid}.tmp`;
+  await fs.writeFile(tmp, value);
+  await fs.rename(tmp, dest);
+}
+
+const NAMED_ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
+// Naver's JSON API returns titles with HTML entities (for example &quot;) that would otherwise
+// be shown literally on the page. RSS titles are already decoded by the XML parser.
+function decodeEntities(text) {
+  return text.replace(/&(#[xX][0-9a-fA-F]+|#\d+|[a-zA-Z]+);/g, (match, body) => {
+    if (body[0] === '#') {
+      const hex = body[1] === 'x' || body[1] === 'X';
+      const code = parseInt(hex ? body.slice(2) : body.slice(1), hex ? 16 : 10);
+      return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : match;
+    }
+    return NAMED_ENTITIES[body.toLowerCase()] ?? match;
+  });
+}
 
 function extract(item) {
   const title = item.title?.['#text'] || item.title;
@@ -50,7 +72,7 @@ function extract(item) {
 
 async function fetchFeed(url) {
   try {
-    const res = await fetch(url, { headers: HEADERS });
+    const res = await fetch(url, { headers: HEADERS, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const xml = await res.text();
     const data = parser.parse(xml);
@@ -61,7 +83,7 @@ async function fetchFeed(url) {
   } catch (err) {
     console.warn('Fetch failed, fallback to curl for', url, err.message);
     try {
-      const { stdout } = await execFileP('curl', ['-sL', '-H', `User-Agent: ${HEADERS['User-Agent']}`, url]);
+      const { stdout } = await execFileP('curl', ['-sL', '--max-time', '20', '-H', `User-Agent: ${HEADERS['User-Agent']}`, url]);
       const data = parser.parse(stdout);
       let items = [];
       if (data.rss?.channel?.item) items = data.rss.channel.item;
@@ -98,11 +120,11 @@ function pickMixed(us, kr, total = 12, capPerSide = 6) {
 
 async function naverSearch(query, headers, display = 20) {
   const url = `${NAVER_ENDPOINT}?query=${encodeURIComponent(query)}&display=${display}&sort=date`;
-  const res = await fetch(url, { headers });
+  const res = await fetch(url, { headers, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
   if (!res.ok) throw new Error(`Naver HTTP ${res.status}`);
   const data = await res.json();
   return (data.items || []).map(it => {
-    const title = it.title ? it.title.replace(/<[^>]*>/g, '').trim() : '';
+    const title = it.title ? decodeEntities(it.title.replace(/<[^>]*>/g, '')).trim() : '';
     const link = (it.link || it.originallink || '').trim();
     return title && link ? { title, link } : null;
   }).filter(Boolean);
@@ -183,14 +205,14 @@ async function main() {
   if (items.length < MIN_NEWS) {
     if (process.env.ALLOW_EMPTY_NEWS === '1') {
       const out = { lastUpdated: nowKSTISO(), items };
-      await fs.writeFile(OUT_FILE, JSON.stringify(out, null, 2));
+      await writeJsonAtomic(OUT_FILE, JSON.stringify(out, null, 2));
       console.warn(`Only ${items.length} items; ALLOW_EMPTY_NEWS=1 so not failing.`);
       return;
     }
     throw new Error(`No news items after filtering (got ${items.length}, need >= ${MIN_NEWS})`);
   }
   const out = { lastUpdated: nowKSTISO(), items };
-  await fs.writeFile(OUT_FILE, JSON.stringify(out, null, 2));
+  await writeJsonAtomic(OUT_FILE, JSON.stringify(out, null, 2));
   console.log(`Wrote ${items.length} items to ${OUT_FILE}`);
 }
 

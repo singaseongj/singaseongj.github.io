@@ -1,6 +1,6 @@
 # yamllint disable rule:line-length rule:truthy
 ---
-name: Build & Publish Stock Recommendations
+name: "Stocks: build and publish recommendations"
 
 on:
   workflow_dispatch:
@@ -8,15 +8,20 @@ on:
     # Every 6 hours (cron is UTC; runs 4 times daily)
     - cron: '0 */6 * * *'
 
+# Shared publish lock with daily-build.yml: both workflows commit to the same
+# branch and write stocks.html, recommendations.json and pools.json. Queue runs
+# instead of cancelling a publish that is already in progress.
+concurrency:
+  group: stocks-publish
+  cancel-in-progress: false
+
 jobs:
   build-publish:
     runs-on: ubuntu-latest
+    # Hard cap so a hung step cannot hold the shared publish lock indefinitely.
+    timeout-minutes: 60
     permissions:
       contents: write
-
-    concurrency:
-      group: daily-stock-report
-      cancel-in-progress: true
 
     env:
       TZ: Asia/Seoul
@@ -189,14 +194,11 @@ jobs:
           echo "npm ci failed after retries."
           exit 1
 
-      - name: Ensure cheerio dependency
-        run: npm install cheerio@^1.0.0 --no-save
-
-      - name: Run ESM smoke tests (non-blocking)
+      - name: Run unit tests
         shell: bash
         run: |
           node --version
-          node --test tests/*.test.js
+          npm test
 
       - name: Update data index JSON files
         shell: bash
@@ -232,7 +234,7 @@ jobs:
           NEWSDATA_SIZE: ${{ env.NEWSDATA_SIZE }}
           NEWSAPI_KEY: ${{ secrets.NEWSAPI_KEY }}
           POLYGON_API_KEY: ${{ secrets.POLYGON_API_KEY }}
-          DEEPS_API_KEY: ${{ secrets.DEEPSEARCH_API_KEY }}
+          DEEPS_API_KEY: ${{ secrets.DEEPS_API_KEY }}
         run: |
           set -euo pipefail
           export SKIP_NAVER=${SKIP_NAVER:-0}
@@ -287,7 +289,7 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          curl -4sS -I https://api-v2.deepsearch.com | head -n 1
+          curl -4sS -o /dev/null -w 'HTTP %{http_code}\n' -I https://api-v2.deepsearch.com
           curl -4sS --get 'https://api-v2.deepsearch.com/v1/global-articles' \
             -H "Authorization: Bearer ${DEEPS_API_KEY}" \
             --data-urlencode 'page_size=1' \
@@ -344,9 +346,17 @@ jobs:
           else
             echo "Rebuilding recommendations (pools already built this run)..."
             # Prefer the enhanced path first (multi-source quotes); fall back to legacy
-            node fetchStockInfo.js --force --enhanced || node fetchStockInfo.js --force
+            # --enhanced now writes data/quotes-enhanced.json (a quote snapshot, not the page contract),
+            # so the page's recommendations.json is always produced by the main path.
+            node fetchStockInfo.js --force
             validate_json
           fi
+
+      - name: Validate recommendations
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          node tools/validate-recs.js recommendations.json
 
       - name: Fetch price returns
         run: node fetchReturns.js
@@ -361,8 +371,8 @@ jobs:
           getent hosts api.gdeltproject.org || true
 
           echo "HTTP head checks:"
-          curl -4sS -I https://serpapi.com | head -n 1
-          if ! curl -4sS -I https://api.gdeltproject.org | head -n 1; then
+          curl -4sS -o /dev/null -w 'HTTP %{http_code}\n' -I https://serpapi.com
+          if ! curl -4sS -o /dev/null -w 'HTTP %{http_code}\n' -I https://api.gdeltproject.org; then
             echo "GDELT head check failed; setting SKIP_GDELT=1"
             echo "SKIP_GDELT=1" >> "$GITHUB_ENV"
           fi
@@ -382,7 +392,7 @@ jobs:
           NEWSDATA_API_KEY: ${{ secrets.NEWSDATA_API_KEY }}
         run: |
           set -Eeuo pipefail
-          curl -4sS -I https://newsdata.io | head -n 1
+          curl -4sS -o /dev/null -w 'HTTP %{http_code}\n' -I https://newsdata.io
           curl -4sS --get 'https://newsdata.io/api/1/latest' \
             --data-urlencode "apikey=${NEWSDATA_API_KEY}" \
             --data-urlencode "q=tesla" \
@@ -462,6 +472,13 @@ jobs:
           jq -e '.keywords | type == "array" and length > 0' data/tags.json
           jq -e '.discovered_keywords | type == "array" and length > 0' data/tags.json
 
+      # Market indexes (KOSPI, KOSDAQ, S&P 500, NASDAQ 100). fetchMarketIndexes.js
+      # keeps the last-good values on failure, so this step never blocks publishing.
+      - name: Fetch market indexes
+        continue-on-error: true
+        run: |
+          node fetchMarketIndexes.js || { echo "::warning::fetchMarketIndexes failed; keeping last-good data/market-indexes.json"; exit 1; }
+
       # Reuse GPT_API-generated Korean tags; no additional model request is needed.
       - name: Build Korean keyword cloud and stock page
         shell: bash
@@ -521,6 +538,7 @@ jobs:
           set -Eeuo pipefail
           paths=(
             data/market-news.json
+            data/market-indexes.json
             data/news-features.json
             data/naver-trends.json
             summary.json

@@ -1,6 +1,6 @@
 # Daily pull request merging
 
-The `Daily pull request merge` workflow runs around 09:00 Asia/Seoul daily
+The `Stocks: daily PR merge` workflow runs around 09:00 Asia/Seoul daily
 (00:00 UTC). GitHub may delay scheduled runs. It checks all open PRs targeting
 `main` and merges eligible PRs on the repository owner's behalf.
 

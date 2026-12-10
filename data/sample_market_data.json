@@ -1,6 +1,10 @@
 {
-  "KOSPI": {"price": "2400.00", "prevClose": "2390.00", "changePct": "+0.5%"},
-  "KOSDAQ": {"price": "700.00", "prevClose": "702.10", "changePct": "-0.3%"},
-  "S&P500": {"price": "4500.00", "prevClose": "4490.00", "changePct": "+0.22%"},
-  "NASDAQ100": {"price": "15000.00", "prevClose": "14900.00", "changePct": "+0.67%"}
+  "sample": true,
+  "lastUpdated": "2026-01-02T15:30:00+09:00",
+  "items": [
+    { "key": "KOSPI", "label": "KOSPI", "symbol": "^KS11", "price": 2500.12, "prevClose": 2480.5, "change": 19.62, "changePct": 0.79, "unit": "pt", "asOf": null, "stale": false, "source": "sample" },
+    { "key": "KOSDAQ", "label": "KOSDAQ", "symbol": "^KQ11", "price": 790.45, "prevClose": 785.2, "change": 5.25, "changePct": 0.67, "unit": "pt", "asOf": null, "stale": false, "source": "sample" },
+    { "key": "S&P 500", "label": "S&P 500", "symbol": "^GSPC", "price": 5800.0, "prevClose": 5790.0, "change": 10.0, "changePct": 0.17, "unit": "pt", "asOf": null, "stale": false, "source": "sample" },
+    { "key": "NASDAQ 100", "label": "NASDAQ 100", "symbol": "^NDX", "price": 21000.0, "prevClose": 20950.0, "change": 50.0, "changePct": 0.24, "unit": "pt", "asOf": null, "stale": false, "source": "sample" }
+  ]
 }

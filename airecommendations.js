@@ -1,4 +1,4 @@
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile, writeFile, rename } from 'node:fs/promises';
 
 const OUTPUT_FILE = 'aiselected.json';
 const API_KEY = process.env.GPT_API;
@@ -134,17 +134,37 @@ function mergeMarketSelections(freshItems, existingItems) {
 }
 
 function mergeSelections(freshSelection, existingSelection) {
-  if (!existingSelection) return freshSelection;
-
-  return {
-    korean_market: mergeMarketSelections(freshSelection.korean_market, existingSelection.korean_market),
-    new_york_market: mergeMarketSelections(freshSelection.new_york_market, existingSelection.new_york_market),
+  const existing = existingSelection ?? { korean_market: [], new_york_market: [] };
+  const selection = {
+    korean_market: mergeMarketSelections(freshSelection.korean_market, existing.korean_market),
+    new_york_market: mergeMarketSelections(freshSelection.new_york_market, existing.new_york_market),
   };
+
+  // The page and its tests expect exactly 10 unique companies per market. Refuse to write a
+  // short or duplicated list so the previous aiselected.json stays in place.
+  for (const market of ['korean_market', 'new_york_market']) {
+    if (selection[market].length !== 10) {
+      throw new Error(`${market} has ${selection[market].length} unique companies after merging; need 10`);
+    }
+  }
+  return selection;
+}
+
+// Write to a temp file and rename it, so a crash mid-write never leaves half-written JSON.
+async function writeJsonAtomic(dest, text) {
+  const tmp = `${dest}.${process.pid}.tmp`;
+  await writeFile(tmp, text, 'utf8');
+  await rename(tmp, dest);
 }
 
 async function requestAiSelection(existingSelection) {
+  // The API key is sent as a bearer token, so only an encrypted endpoint is accepted.
+  if (!/^https:\/\//i.test(ENDPOINT)) {
+    throw new Error('GPT_API_ENDPOINT must be an https:// URL');
+  }
   const response = await fetch(ENDPOINT, {
     method: 'POST',
+    signal: AbortSignal.timeout(120_000),
     headers: {
       Authorization: `Bearer ${API_KEY}`,
       'Content-Type': 'application/json',
@@ -182,7 +202,7 @@ async function main() {
   const existingSelection = await readExistingSelection();
   const freshSelection = await requestAiSelection(existingSelection);
   const selection = mergeSelections(freshSelection, existingSelection);
-  await writeFile(OUTPUT_FILE, `${JSON.stringify(selection, null, 2)}\n`, 'utf8');
+  await writeJsonAtomic(OUTPUT_FILE, `${JSON.stringify(selection, null, 2)}\n`);
   console.log(`Wrote ${OUTPUT_FILE} with ${selection.korean_market.length + selection.new_york_market.length} AI-selected companies.`);
 }
 

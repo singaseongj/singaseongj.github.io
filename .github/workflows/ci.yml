@@ -1,10 +1,16 @@
-name: CI
+name: "Stocks: CI"
 on:
   push:
   pull_request:
   workflow_dispatch:
 
+# CI only builds and tests. It never writes to the repository.
+permissions:
+  contents: read
+
 jobs:
+  # The job id "node-ci" is a required status check for the daily PR merge
+  # (see .github/DAILY_PR_MERGE.md). Keep the id unchanged.
   node-ci:
     runs-on: ubuntu-latest
     steps:
@@ -17,11 +23,23 @@ jobs:
           cache: 'npm'
       - name: Install
         run: |
-          npm ci || npm i
-      - name: Lint (optional, skip if no config)
+          npm ci
+      - name: Lint
         run: |
-          npm run lint || echo "No linter configured — skipping"
+          # Lint runs only when package.json defines a "lint" script.
+          # A missing script is reported as a warning, never a silent pass.
+          if node -e "const s = require('./package.json').scripts || {}; process.exit(s.lint ? 0 : 1)"; then
+            npm run lint
+          else
+            echo "::warning::No \"lint\" script in package.json; lint skipped"
+          fi
       - name: Run tests
         run: |
           node --version
-          node --test tests/*.test.js
+          npm test
+      - name: Build smoke test
+        run: |
+          node src/build.js
+      - name: Validate recommendations
+        run: |
+          node tools/validate-recs.js recommendations.json

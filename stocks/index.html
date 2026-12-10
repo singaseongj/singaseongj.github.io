@@ -7,7 +7,7 @@
   <link rel="icon" type="image/png" sizes="16x16" href="../src/favicon-16x16.png">
   <link rel="apple-touch-icon" sizes="180x180" href="../src/apple-touch-icon.png">
   <link rel="manifest" href="../src/site.webmanifest">
-  <title>Stock News Summary </title>
+  <title>주식 시장 요약 대시보드 | 데일리 주식 리포트</title>
   <!-- Tailwind via CDN -->
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
@@ -18,53 +18,60 @@
 <body class="bg-slate-50 text-slate-800">
   <nav class="px-4 py-3">
     <div class="max-w-7xl mx-auto flex items-center gap-3">
-      <a href="../stocks.html" aria-label="Back to stocks overview" class="inline-flex items-center justify-center w-10 h-10 rounded-full border border-slate-200 bg-white text-slate-600 shadow-sm hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-slate-400 focus:ring-offset-2 focus:ring-offset-slate-50">
-        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="w-5 h-5">
+      <a href="../stocks.html" class="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-600 shadow-sm hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-slate-400 focus:ring-offset-2 focus:ring-offset-slate-50">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="w-4 h-4">
           <path d="M15 6l-6 6 6 6"></path>
           <path d="M9 12h12"></path>
         </svg>
+        <span>주식 리포트 메인</span>
       </a>
     </div>
   </nav>
   <div class="max-w-7xl mx-auto p-4 md:p-6">
     <header class="mb-6">
-      <h1 class="text-2xl md:text-3xl font-bold tracking-tight">Stock News Summary</h1>
-      <p class="text-sm text-slate-500 mt-1">Reads <code>summary.json</code> generated from pipeline, and shows compact, filterable summaries. Click a row to see headlines (loaded on demand from <code>data/articles/&lt;TICKER&gt;.json</code> if present).</p>
+      <h1 class="text-2xl md:text-3xl font-bold tracking-tight">주식 시장 요약 대시보드</h1>
+      <p class="text-sm text-slate-500 mt-1">KOSPI, KOSDAQ, S&amp;P 500, NASDAQ 100 추천 종목의 뉴스 건수, 감성, 최근 수익률과 변동성을 한눈에 정리합니다. 행을 클릭하면 요약과 저장된 최신 헤드라인을 볼 수 있습니다.</p>
+      <p id="generatedAt" class="text-xs text-slate-500 mt-1">생성 시각 확인 중…</p>
     </header>
 
+    <noscript><p class="mb-4 text-sm text-slate-500">이 페이지는 자바스크립트가 켜져 있어야 종목 목록을 표시합니다.</p></noscript>
+
     <!-- Controls -->
-    <section class="grid gap-3 md:grid-cols-3 mb-4 md:mb-6">
+    <section id="controls" class="grid gap-3 md:grid-cols-3 mb-4 md:mb-6">
       <label class="flex items-center gap-2 bg-white shadow-sm rounded-xl px-3 py-2 border border-slate-200">
-        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-slate-400"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
-        <input id="q" type="search" placeholder="Search company / ticker…" class="w-full bg-transparent outline-none placeholder:text-slate-400" />
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-slate-400" aria-hidden="true"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+        <input id="q" type="search" aria-label="종목 검색" placeholder="종목명 / 티커 / 업종 검색" class="w-full bg-transparent outline-none placeholder:text-slate-400" />
       </label>
 
       <div class="flex gap-2 bg-white shadow-sm rounded-xl px-3 py-2 border border-slate-200 items-center">
-        <span class="text-sm text-slate-500">Bucket</span>
-        <label class="flex items-center gap-1"><input type="checkbox" id="chkSafe" class="accent-slate-700" checked><span class="text-sm">SAFE</span></label>
-        <label class="flex items-center gap-1"><input type="checkbox" id="chkAgg" class="accent-slate-700" checked><span class="text-sm">AGGR</span></label>
+        <span class="text-sm text-slate-500">구분</span>
+        <label class="flex items-center gap-1"><input type="checkbox" id="chkSafe" class="accent-slate-700" checked><span class="text-sm">안전주</span></label>
+        <label class="flex items-center gap-1"><input type="checkbox" id="chkAgg" class="accent-slate-700" checked><span class="text-sm">공격주</span></label>
         <div class="flex-1"></div>
+        <label class="sr-only" for="sortBy">정렬 기준</label>
         <select id="sortBy" class="text-sm bg-slate-100 rounded-md px-2 py-1">
-          <option value="-news">Top news</option>
-          <option value="-ret5">5d return</option>
-          <option value="-ret20">20d return</option>
-          <option value="-sent">Sentiment</option>
-          <option value="name">Name</option>
+          <option value="-news">뉴스 많은 순</option>
+          <option value="-ret5">5일 수익률 순</option>
+          <option value="-ret20">20일 수익률 순</option>
+          <option value="-sent">감성 점수 순</option>
+          <option value="name">이름순</option>
         </select>
       </div>
 
       <div class="flex gap-2 bg-white shadow-sm rounded-xl px-3 py-2 border border-slate-200 items-center">
-        <span class="text-sm text-slate-500">Market</span>
+        <label for="market" class="text-sm text-slate-500">시장</label>
         <select id="market" class="text-sm bg-slate-100 rounded-md px-2 py-1 min-w-[10rem]"></select>
         <div class="flex-1"></div>
-        <button id="viewCompact" class="text-sm px-2 py-1 rounded-md bg-slate-800 text-white">Compact</button>
-        <button id="viewDetailed" class="text-sm px-2 py-1 rounded-md bg-slate-200">Detailed</button>
+        <button id="viewCompact" type="button" aria-pressed="true" class="text-sm px-2 py-1 rounded-md bg-slate-800 text-white">간단히</button>
+        <button id="viewDetailed" type="button" aria-pressed="false" class="text-sm px-2 py-1 rounded-md bg-slate-200">자세히</button>
       </div>
     </section>
 
+    <p id="resultCount" class="text-xs text-slate-500 mb-2" aria-live="polite"></p>
+
     <!-- Highlights -->
     <section id="highlights" class="mb-4 hidden">
-      <h2 class="text-lg font-semibold mb-2">Highlights</h2>
+      <h2 class="text-lg font-semibold mb-2">주요 지표 상위 종목</h2>
       <div id="highlightGrid" class="grid md:grid-cols-3 gap-3"></div>
     </section>
 
@@ -74,48 +81,51 @@
         <table class="min-w-full text-sm">
           <thead class="bg-slate-100 text-slate-600">
             <tr>
-              <th class="text-left px-4 py-2">Company</th>
-              <th class="text-left px-4 py-2">Ticker</th>
-              <th class="text-left px-4 py-2">Bucket</th>
-              <th class="text-left px-4 py-2">News (7d)</th>
-              <th class="text-left px-4 py-2">Sentiment</th>
-              <th class="text-left px-4 py-2">5d</th>
-              <th class="text-left px-4 py-2">20d</th>
-              <th class="text-left px-4 py-2">Vol</th>
+              <th class="text-left px-4 py-2">종목</th>
+              <th class="text-left px-4 py-2">티커</th>
+              <th class="text-left px-4 py-2">구분</th>
+              <th class="text-left px-4 py-2">뉴스 (7일)</th>
+              <th class="text-left px-4 py-2">감성</th>
+              <th class="text-left px-4 py-2">5일</th>
+              <th class="text-left px-4 py-2">20일</th>
+              <th class="text-left px-4 py-2">변동성</th>
             </tr>
           </thead>
-          <tbody id="rows"></tbody>
+          <tbody id="rows">
+            <tr><td colspan="8" class="px-4 py-6 text-center text-slate-500">불러오는 중…</td></tr>
+          </tbody>
         </table>
       </div>
     </section>
 
-    <footer class="text-xs text-slate-500 mt-6">Generated from pipeline’s <code>summary.json</code>. Click a row to expand. Put per‑ticker cached headlines in <code>data/articles/TICKER.json</code> to see titles.</footer>
+    <footer class="text-xs text-slate-500 mt-6 space-y-1">
+      <p>데이터 출처: 저장소의 <code>summary.json</code> (추천 종목 기준 요약). 행을 클릭하면 요약을 펼치고, 헤드라인은 <code>data/articles/티커.json</code>에 저장된 경우에만 표시됩니다.</p>
+      <p>투자 참고용 자료이며 투자 판단의 근거로 단독 사용하지 마세요.</p>
+    </footer>
   </div>
 
   <template id="rowTmpl">
-    <tr class="border-t border-slate-100 hover:bg-slate-50 cursor-pointer align-top">
+    <tr class="main-row border-t border-slate-100 hover:bg-slate-50 cursor-pointer align-top focus:outline-none focus:bg-slate-100" tabindex="0" aria-expanded="false">
       <td class="px-4 py-2 font-medium text-slate-800 name"></td>
       <td class="px-4 py-2 ticker"></td>
-      <td class="px-4 py-2"><span class="px-2 py-0.5 rounded-full text-xs font-semibold bucketChip"></span></td>
+      <td class="px-4 py-2"><span class="bucketChip px-2 py-0.5 rounded-full text-xs font-semibold"></span></td>
       <td class="px-4 py-2 news"></td>
       <td class="px-4 py-2 sent"></td>
-      <td class="px-4 py-2 ret5"></td>
-      <td class="px-4 py-2 ret20"></td>
+      <td class="px-4 py-2 ret5 tabular-nums"></td>
+      <td class="px-4 py-2 ret20 tabular-nums"></td>
       <td class="px-4 py-2 vol"></td>
     </tr>
     <tr class="detail hidden">
       <td colspan="8" class="px-6 pb-4 bg-slate-50">
         <div class="grid md:grid-cols-3 gap-4">
           <div class="md:col-span-2">
-            <div class="text-sm font-semibold mb-1">Summary</div>
+            <div class="text-sm font-semibold mb-1">요약</div>
             <ul class="list-disc list-inside text-sm text-slate-700 bullets"></ul>
           </div>
           <div>
-            <div class="text-sm font-semibold mb-1">Latest headlines</div>
-            <div class="text-xs text-slate-500 mb-1">(from cached <code>data/articles/&lt;TICKER&gt;.json</code>)</div>
-            <div class="headlines text-sm space-y-1">
-              <div class="text-slate-400 flex items-center gap-2"><span class="spinner"></span> <span>Loading…</span></div>
-            </div>
+            <div class="text-sm font-semibold mb-1">최신 헤드라인</div>
+            <div class="text-xs text-slate-500 mb-1">(저장된 <code>data/articles/티커.json</code> 기준)</div>
+            <div class="headlines text-sm space-y-1"></div>
           </div>
         </div>
       </td>
@@ -123,185 +133,441 @@
   </template>
 
   <script>
-    const $ = (s, el=document) => el.querySelector(s);
-    const $$ = (s, el=document) => Array.from(el.querySelectorAll(s));
+    (function () {
+      'use strict';
 
-    /** Utils **/
-    function fmtPct(n){ return (n==null||!isFinite(n)) ? 'n/a' : (n>=0?'+':'') + n.toFixed(1) + '%'; }
-    function labelVol(v){ if(v==null||!isFinite(v)) return 'unknown'; if(v>=0.66) return 'high'; if(v>=0.33) return 'medium'; return 'low'; }
-    function labelSent(s){ if(s==null||!isFinite(s)) return 'unknown'; if(s>=0.25) return `positive (+${s.toFixed(2)})`; if(s<=-0.25) return `negative (${s.toFixed(2)})`; return `slightly ${s>=0?'positive':'negative'} (${s.toFixed(2)})`; }
-    function bucketBadge(bucket){ const c = bucket==='safe' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'; return `<span class="${c} px-2 py-0.5 rounded-full text-xs font-semibold">${bucket.toUpperCase()}</span>`; }
+      /* ---------- Constants ---------- */
+      const SUMMARY_URL = '../summary.json';       // pipeline output, relative to stocks/
+      const ARTICLES_DIR = '../data/articles/';    // optional per-ticker headline cache
+      const MAX_HEADLINES = 5;
+      const TOP_N = 3;
+      const COLSPAN = 8;
+      const NO_DATA = '데이터 없음';
+      const MARKET_ORDER = ['KOSPI', 'KOSDAQ', 'S&P 500', 'NASDAQ 100'];
+      const BUCKET_META = {
+        safe: { label: '안전주', cls: 'bg-emerald-100 text-emerald-700' },
+        aggressive: { label: '공격주', cls: 'bg-amber-100 text-amber-700' },
+      };
+      const VOL_LABEL = { high: '높음', medium: '보통', low: '낮음' };
+      const BTN_ACTIVE = 'text-sm px-2 py-1 rounded-md bg-slate-800 text-white';
+      const BTN_IDLE = 'text-sm px-2 py-1 rounded-md bg-slate-200';
 
-    /** State **/
-    let data = null; // summary.json
-    let view = 'compact'; // or 'detailed'
+      /* ---------- Small helpers ---------- */
+      const $ = (sel, root = document) => root.querySelector(sel);
+      const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+      const setText = (root, sel, value) => { const node = $(sel, root); if (node) node.textContent = value; };
 
-    async function loadSummary(){
-      const res = await fetch('../summary.json');
-      if(!res.ok) throw new Error('summary.json not found');
-      const j = await res.json();
-      return j;
-    }
+      /** Finite number or null. Strings and NaN are treated as missing. */
+      const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+      /** Trimmed non-empty string, or the fallback. */
+      const str = (v, fallback = '') => (typeof v === 'string' && v.trim() ? v.trim() : fallback);
+      const nameOf = (c) => str(c.name) || str(c.ticker) || '(이름 없음)';
 
-    function marketsFrom(j){
-      const set = new Set(j.companies.map(c=>c.market));
-      return ['ALL', ...Array.from(set).sort()];
-    }
+      /** summary.json values are already percentages (e.g. 5.2 means +5.2%). */
+      function fmtPct(v) {
+        const n = num(v);
+        if (n == null) return NO_DATA;
+        return `${n > 0 ? '+' : ''}${n.toFixed(1)}%`;
+      }
 
-    function applyFilters(){
-      const q = $('#q').value.trim().toLowerCase();
-      const wantSafe = $('#chkSafe').checked;
-      const wantAgg = $('#chkAgg').checked;
-      const mkt = $('#market').value;
+      function labelSentiment(v) {
+        const s = num(v);
+        if (s == null) return NO_DATA;
+        const score = `${s > 0 ? '+' : ''}${s.toFixed(2)}`;
+        if (s >= 0.25) return `긍정 (${score})`;
+        if (s <= -0.25) return `부정 (${score})`;
+        if (s > 0) return `약한 긍정 (${score})`;
+        if (s < 0) return `약한 부정 (${score})`;
+        return '중립 (0.00)';
+      }
 
-      const filtered = data.companies.filter(c => {
-        if (mkt !== 'ALL' && c.market !== mkt) return false;
-        if (!wantSafe && c.bucket === 'safe') return false;
-        if (!wantAgg && c.bucket === 'aggressive') return false;
+      function labelVolatility(band) {
+        return VOL_LABEL[band] || NO_DATA;
+      }
+
+      /** Removes the **bold** markers used in the pipeline's markdown-style bullets. */
+      function cleanBullet(raw) {
+        return String(raw).replace(/\*\*/g, '').replace(/\s+/g, ' ').trim();
+      }
+
+      /** Only http(s) links are allowed; anything else is shown as plain text. */
+      function safeHttpUrl(raw) {
+        if (typeof raw !== 'string') return null;
+        try {
+          const u = new URL(raw.trim());
+          return u.protocol === 'https:' || u.protocol === 'http:' ? u.href : null;
+        } catch (_err) {
+          return null;
+        }
+      }
+
+      /** Same sanitizing rule the build-articles.js writer uses for file names. */
+      function safeFile(ticker) {
+        return String(ticker).replace(/[^A-Za-z0-9_.-]/g, '_');
+      }
+
+      function note(message, extraClass = '') {
+        const div = document.createElement('div');
+        div.className = `text-slate-400 ${extraClass}`.trim();
+        div.textContent = message;
+        return div;
+      }
+
+      function loadingNode() {
+        const wrap = document.createElement('div');
+        wrap.className = 'text-slate-400 flex items-center gap-2';
+        const spin = document.createElement('span');
+        spin.className = 'spinner';
+        const label = document.createElement('span');
+        label.textContent = '불러오는 중…';
+        wrap.append(spin, label);
+        return wrap;
+      }
+
+      function messageRow(message) {
+        const tr = document.createElement('tr');
+        const td = document.createElement('td');
+        td.colSpan = COLSPAN;
+        td.className = 'px-4 py-6 text-center text-slate-500';
+        td.textContent = message;
+        tr.append(td);
+        return tr;
+      }
+
+      /* ---------- State ---------- */
+      let companies = [];
+      let view = 'compact';             // 'compact' (one row open at a time) or 'detailed' (all summaries open)
+      const headlineCache = new Map();  // ticker -> Promise<array | null>
+
+      /* ---------- Data loading ---------- */
+      async function loadSummary() {
+        const res = await fetch(SUMMARY_URL, { cache: 'no-cache' });
+        if (!res.ok) throw new Error(`summary.json HTTP ${res.status}`);
+        const json = await res.json();
+        if (!json || !Array.isArray(json.companies)) {
+          throw new Error('summary.json has no companies array');
+        }
+        return json;
+      }
+
+      function fetchHeadlines(ticker) {
+        if (!headlineCache.has(ticker)) {
+          const request = fetch(`${ARTICLES_DIR}${safeFile(ticker)}.json`, { cache: 'no-cache' })
+            .then((res) => (res.ok ? res.json() : null))
+            .then((arr) => (Array.isArray(arr) ? arr : null))
+            .catch(() => null);
+          headlineCache.set(ticker, request);
+        }
+        return headlineCache.get(ticker);
+      }
+
+      /* ---------- Filtering and sorting ---------- */
+      const VALUE_OF = {
+        news: (c) => num(c.news?.count),
+        ret5: (c) => num(c.metrics?.ret5),
+        ret20: (c) => num(c.metrics?.ret20),
+        sent: (c) => num(c.news?.sentiment),
+      };
+
+      function matchesFilters(c) {
+        const market = $('#market').value;
+        if (market !== 'ALL' && c.market !== market) return false;
+        if (!$('#chkSafe').checked && c.bucket === 'safe') return false;
+        if (!$('#chkAgg').checked && c.bucket === 'aggressive') return false;
+        const q = $('#q').value.trim().toLowerCase();
         if (q) {
-          const hay = `${c.name} ${c.ticker||''} ${c.sector||''}`.toLowerCase();
+          const hay = [nameOf(c), str(c.ticker), str(c.sector)].join(' ').toLowerCase();
           if (!hay.includes(q)) return false;
         }
         return true;
-      });
+      }
 
-      // sort
-      const s = $('#sortBy').value;
-      const key = s.replace(/^[+-]/,'');
-      const desc = s.startsWith('-');
-      const scoreOf = (c) => {
-        if(key==='news') return c.news?.count ?? -1;
-        if(key==='ret5') return c.metrics?.ret5 ?? -9999;
-        if(key==='ret20') return c.metrics?.ret20 ?? -9999;
-        if(key==='sent') return c.news?.sentiment ?? -99;
-        if(key==='name') return c.name;
-        return 0;
-      };
-      filtered.sort((a,b)=>{
-        const av = scoreOf(a), bv = scoreOf(b);
-        if(typeof av === 'string' || typeof bv === 'string') return String(av).localeCompare(String(bv)) * (desc?-1:1);
-        return (desc ? (bv - av) : (av - bv));
-      });
-
-      renderTable(filtered);
-      renderHighlights(filtered);
-    }
-
-    function renderHighlights(list){
-      const el = $('#highlights');
-      const grid = $('#highlightGrid');
-      if(!list.length){ el.classList.add('hidden'); grid.innerHTML=''; return; }
-      // top by news, by ret5, by ret20
-      const byNews = [...list].sort((a,b)=> (b.news?.count||0) - (a.news?.count||0)).slice(0,3);
-      const byR5 = [...list].sort((a,b)=> (b.metrics?.ret5||-9999) - (a.metrics?.ret5||-9999)).slice(0,3);
-      const byR20 = [...list].sort((a,b)=> (b.metrics?.ret20||-9999) - (a.metrics?.ret20||-9999)).slice(0,3);
-      const cards = [
-        { title: 'Most news (7d)', rows: byNews, stat: (c)=>`${c.news?.count||0}` },
-        { title: 'Top 5d return', rows: byR5, stat: (c)=>fmtPct(c.metrics?.ret5) },
-        { title: 'Top 20d return', rows: byR20, stat: (c)=>fmtPct(c.metrics?.ret20) },
-      ];
-      grid.innerHTML = cards.map(card => `
-        <div class="border border-slate-200 rounded-xl p-3 bg-white shadow-sm">
-          <div class="text-sm font-semibold mb-2">${card.title}</div>
-          <ul class="text-sm space-y-1">
-            ${card.rows.map(c=>`<li class="flex justify-between"><span class="truncate pr-2">${c.name} ${c.ticker?`<span class='text-slate-400'>(${c.ticker})</span>`:''}</span><span class="tabular-nums">${card.stat(c)}</span></li>`).join('')}
-          </ul>
-        </div>`).join('');
-      el.classList.remove('hidden');
-    }
-
-    function renderTable(list){
-      const body = $('#rows');
-      body.innerHTML = '';
-      const tmpl = $('#rowTmpl');
-      for(const c of list){
-        const frag = tmpl.content.cloneNode(true);
-        const tr = $('.border-t', frag);
-        const det = $('.detail', frag);
-        $('.name', frag).textContent = c.name;
-        $('.ticker', frag).textContent = c.ticker || '';
-        $('.bucketChip', frag).outerHTML = bucketBadge(c.bucket);
-        $('.news', frag).textContent = `${c.news?.count ?? 0}${c.news?.blogs?` (blog ${c.news.blogs})`:''}`;
-        $('.sent', frag).textContent = labelSent(c.news?.sentiment);
-        $('.ret5', frag).textContent = fmtPct(c.metrics?.ret5);
-        $('.ret20', frag).textContent = fmtPct(c.metrics?.ret20);
-        $('.vol', frag).textContent = labelVol(c.metrics?.volBand === 'unknown' ? null : (c.metrics?.volBand === 'high' ? 0.9 : c.metrics?.volBand === 'medium' ? 0.5 : 0.1));
-
-        // details
-        const bullets = $('.bullets', det);
-        (c.bullets||[]).forEach(b=>{
-          const li = document.createElement('li'); li.textContent = b.replace(/\s+/g,' ').trim(); bullets.appendChild(li);
+      /** Missing values always sort last, whatever the direction. */
+      function sortInPlace(list, sortValue) {
+        const desc = sortValue.startsWith('-');
+        const key = sortValue.replace(/^-/, '');
+        if (key === 'name') {
+          return list.sort((a, b) => {
+            const cmp = nameOf(a).localeCompare(nameOf(b), 'ko');
+            return desc ? -cmp : cmp;
+          });
+        }
+        const valueOf = VALUE_OF[key];
+        if (!valueOf) return list;
+        return list.sort((a, b) => {
+          const av = valueOf(a);
+          const bv = valueOf(b);
+          if (av == null && bv == null) return 0;
+          if (av == null) return 1;
+          if (bv == null) return -1;
+          return desc ? bv - av : av - bv;
         });
+      }
 
-        // expand/collapse
-        tr.addEventListener('click', async ()=>{
-          const isHidden = det.classList.contains('hidden');
-          $$('#rows .detail').forEach(x=>x.classList.add('hidden'));
-          if (isHidden) {
-            det.classList.remove('hidden');
-            // lazy-load headlines
-            if (c.ticker) await loadHeadlines(det, c.ticker);
+      function applyFilters() {
+        const list = sortInPlace(companies.filter(matchesFilters), $('#sortBy').value);
+        renderHighlights(list);
+        renderTable(list);
+        $('#resultCount').textContent = `${list.length}개 종목 표시 (전체 ${companies.length}개)`;
+      }
+
+      /* ---------- Highlights ---------- */
+      function buildHighlightCard(card, ranked) {
+        const box = document.createElement('div');
+        box.className = 'border border-slate-200 rounded-xl p-3 bg-white shadow-sm';
+
+        const heading = document.createElement('div');
+        heading.className = 'text-sm font-semibold mb-2';
+        heading.textContent = card.title;
+        box.append(heading);
+
+        const ul = document.createElement('ul');
+        ul.className = 'text-sm space-y-1';
+        if (!ranked.length) {
+          const li = document.createElement('li');
+          li.className = 'text-slate-400';
+          li.textContent = card.emptyText;
+          ul.append(li);
+        }
+        for (const { c, v } of ranked) {
+          const li = document.createElement('li');
+          li.className = 'flex justify-between';
+          const name = document.createElement('span');
+          name.className = 'truncate pr-2';
+          name.textContent = nameOf(c);
+          if (str(c.ticker)) {
+            const tk = document.createElement('span');
+            tk.className = 'text-slate-400';
+            tk.textContent = ` (${str(c.ticker)})`;
+            name.append(tk);
+          }
+          const value = document.createElement('span');
+          value.className = 'tabular-nums';
+          value.textContent = card.fmt(v);
+          li.append(name, value);
+          ul.append(li);
+        }
+        box.append(ul);
+        return box;
+      }
+
+      function renderHighlights(list) {
+        const section = $('#highlights');
+        const grid = $('#highlightGrid');
+        grid.replaceChildren();
+        if (!list.length) {
+          section.classList.add('hidden');
+          return;
+        }
+        const cards = [
+          { title: '뉴스 많은 종목 (7일)', valueOf: VALUE_OF.news, fmt: (v) => `${v}건`, minValue: 1, emptyText: '뉴스가 있는 종목 없음' },
+          { title: '5일 수익률 상위', valueOf: VALUE_OF.ret5, fmt: fmtPct, minValue: -Infinity, emptyText: NO_DATA },
+          { title: '20일 수익률 상위', valueOf: VALUE_OF.ret20, fmt: fmtPct, minValue: -Infinity, emptyText: NO_DATA },
+        ];
+        for (const card of cards) {
+          const ranked = list
+            .map((c) => ({ c, v: card.valueOf(c) }))
+            .filter((x) => x.v != null && x.v >= card.minValue)
+            .sort((a, b) => b.v - a.v)
+            .slice(0, TOP_N);
+          grid.append(buildHighlightCard(card, ranked));
+        }
+        section.classList.remove('hidden');
+      }
+
+      /* ---------- Table rows ---------- */
+      function setRowOpen(mainRow, detailRow, open) {
+        detailRow.classList.toggle('hidden', !open);
+        mainRow.setAttribute('aria-expanded', String(open));
+      }
+
+      function renderHeadlines(box, items) {
+        box.replaceChildren();
+        const list = (Array.isArray(items) ? items : [])
+          .map(normalizeHeadline)
+          .filter(Boolean)
+          .slice(0, MAX_HEADLINES);
+        if (!list.length) {
+          box.append(note('저장된 헤드라인이 없습니다.'));
+          return;
+        }
+        for (const h of list) {
+          const row = document.createElement('div');
+          row.append('• ');
+          if (h.url) {
+            const a = document.createElement('a');
+            a.href = h.url;
+            a.target = '_blank';
+            a.rel = 'noopener noreferrer';
+            a.className = 'text-sky-700 hover:underline';
+            a.textContent = h.title;
+            row.append(a);
+          } else {
+            row.append(h.title);
+          }
+          if (h.source) {
+            const src = document.createElement('span');
+            src.className = 'text-xs text-slate-400 ml-1';
+            src.textContent = h.source;
+            row.append(src);
+          }
+          box.append(row);
+        }
+      }
+
+      function normalizeHeadline(a) {
+        if (!a || typeof a !== 'object') return null;
+        const title = str(a.title) || str(a.headline);
+        if (!title) return null;
+        return { title, url: safeHttpUrl(a.url || a.link), source: str(a.source) };
+      }
+
+      async function loadHeadlines(detailRow, ticker) {
+        const box = $('.headlines', detailRow);
+        if (!box) return;
+        box.dataset.ticker = ticker;
+        box.replaceChildren(loadingNode());
+        const items = await fetchHeadlines(ticker);
+        // Ignore a late answer if this box has since been reused for another ticker.
+        if (box.dataset.ticker !== ticker) return;
+        renderHeadlines(box, items);
+      }
+
+      function fillRow(frag, c) {
+        const mainRow = $('.main-row', frag);
+        const detailRow = $('.detail', frag);
+
+        setText(frag, '.name', nameOf(c));
+        setText(frag, '.ticker', str(c.ticker, '-'));
+
+        const chip = $('.bucketChip', frag);
+        const meta = BUCKET_META[c.bucket];
+        chip.textContent = meta ? meta.label : '기타';
+        chip.classList.add(...(meta ? meta.cls.split(' ') : ['bg-slate-100', 'text-slate-600']));
+
+        const count = num(c.news?.count);
+        const blogs = num(c.news?.blogs);
+        setText(frag, '.news', count == null ? NO_DATA : `${count}건${blogs ? ` (블로그 ${blogs}건)` : ''}`);
+        setText(frag, '.sent', labelSentiment(c.news?.sentiment));
+        setText(frag, '.ret5', fmtPct(c.metrics?.ret5));
+        setText(frag, '.ret20', fmtPct(c.metrics?.ret20));
+        setText(frag, '.vol', labelVolatility(c.metrics?.volBand));
+
+        const bullets = $('.bullets', detailRow);
+        for (const b of Array.isArray(c.bullets) ? c.bullets : []) {
+          const li = document.createElement('li');
+          li.textContent = cleanBullet(b);
+          bullets.append(li);
+        }
+
+        const ticker = str(c.ticker);
+        const toggle = () => {
+          const willOpen = detailRow.classList.contains('hidden');
+          if (willOpen && view === 'compact') {
+            $$('#rows .main-row').forEach((row) => {
+              if (row !== mainRow) setRowOpen(row, row.nextElementSibling, false);
+            });
+          }
+          setRowOpen(mainRow, detailRow, willOpen);
+          if (willOpen && ticker) loadHeadlines(detailRow, ticker);
+        };
+        mainRow.addEventListener('click', toggle);
+        mainRow.addEventListener('keydown', (ev) => {
+          if (ev.key === 'Enter' || ev.key === ' ') {
+            ev.preventDefault();
+            toggle();
           }
         });
 
-        body.appendChild(frag);
+        const startOpen = view === 'detailed';
+        setRowOpen(mainRow, detailRow, startOpen);
+        if (startOpen && ticker) loadHeadlines(detailRow, ticker);
+        return frag;
       }
-    }
 
-    function safeFile(ticker){ return String(ticker).replace(/[^A-Za-z0-9_.-]/g,'_'); }
-
-    async function loadHeadlines(detailRow, ticker){
-      const box = $('.headlines', detailRow);
-      try {
-        const res = await fetch(`../data/articles/${safeFile(ticker)}.json`);
-        if(!res.ok) throw new Error('no cached headlines');
-        const arr = await res.json();
-        if (!Array.isArray(arr) || arr.length === 0) throw new Error('empty');
-        box.innerHTML = arr.slice(0,5).map(a=>{
-          const t = a.title || a.headline || '(untitled)';
-          const u = a.url || a.link || '#';
-          const src = a.source || '';
-          return `<div>• <a class="text-sky-700 hover:underline" href="${u}" target="_blank" rel="noopener">${t}</a> <span class="text-xs text-slate-400">${src}</span></div>`;
-        }).join('');
-      } catch(e){
-        box.innerHTML = `<div class="text-slate-400">No cached headlines. Generate with build‑articles.js.</div>`;
+      function renderTable(list) {
+        const body = $('#rows');
+        body.replaceChildren();
+        if (!list.length) {
+          body.append(messageRow(companies.length ? '조건에 맞는 종목이 없습니다.' : '표시할 종목이 없습니다.'));
+          return;
+        }
+        const tmpl = $('#rowTmpl');
+        for (const c of list) {
+          body.append(fillRow(tmpl.content.cloneNode(true), c));
+        }
       }
-    }
 
-    function initSelectors(j){
-      // markets
-      const m = $('#market');
-      m.innerHTML = marketsFrom(j).map(x=>`<option value="${x}">${x}</option>`).join('');
-      m.value = 'ALL';
+      /* ---------- Controls ---------- */
+      function populateMarkets(list) {
+        const select = $('#market');
+        const found = [...new Set(list.map((c) => str(c.market)).filter(Boolean))];
+        const rank = (m) => {
+          const i = MARKET_ORDER.indexOf(m);
+          return i === -1 ? MARKET_ORDER.length : i;
+        };
+        found.sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
+        select.replaceChildren(new Option('전체', 'ALL'), ...found.map((m) => new Option(m, m)));
+        select.value = 'ALL';
+      }
 
-      // events
-      ['q','chkSafe','chkAgg','market','sortBy'].forEach(id=>{
-        $('#'+id).addEventListener('input', applyFilters);
-        $('#'+id).addEventListener('change', applyFilters);
-      });
-
-      $('#viewCompact').addEventListener('click', ()=>{
-        view='compact';
-        $('#viewCompact').className='text-sm px-2 py-1 rounded-md bg-slate-800 text-white';
-        $('#viewDetailed').className='text-sm px-2 py-1 rounded-md bg-slate-200';
-        document.body.classList.remove('detailed');
-      });
-      $('#viewDetailed').addEventListener('click', ()=>{
-        view='detailed';
-        $('#viewDetailed').className='text-sm px-2 py-1 rounded-md bg-slate-800 text-white';
-        $('#viewCompact').className='text-sm px-2 py-1 rounded-md bg-slate-200';
-        document.body.classList.add('detailed');
-      });
-    }
-
-    (async function main(){
-      try {
-        data = await loadSummary();
-        initSelectors(data);
+      function setView(next) {
+        view = next;
+        const compact = $('#viewCompact');
+        const detailed = $('#viewDetailed');
+        compact.className = next === 'compact' ? BTN_ACTIVE : BTN_IDLE;
+        detailed.className = next === 'detailed' ? BTN_ACTIVE : BTN_IDLE;
+        compact.setAttribute('aria-pressed', String(next === 'compact'));
+        detailed.setAttribute('aria-pressed', String(next === 'detailed'));
         applyFilters();
-      } catch(e){
-        $('#rows').innerHTML = `<tr><td colspan="8" class="px-4 py-6 text-center text-slate-500">${e.message}</td></tr>`;
       }
+
+      function bindControls() {
+        $('#q').addEventListener('input', applyFilters);
+        ['chkSafe', 'chkAgg', 'market', 'sortBy'].forEach((id) => {
+          $('#' + id).addEventListener('change', applyFilters);
+        });
+        $('#viewCompact').addEventListener('click', () => setView('compact'));
+        $('#viewDetailed').addEventListener('click', () => setView('detailed'));
+      }
+
+      function setControlsDisabled(disabled) {
+        $$('#controls input, #controls select, #controls button').forEach((node) => {
+          node.disabled = disabled;
+        });
+      }
+
+      function setGeneratedAt(raw) {
+        const d = new Date(raw);
+        const label = typeof raw === 'string' && !Number.isNaN(d.getTime())
+          ? `생성 시각: ${d.toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' })}`
+          : '생성 시각 정보 없음';
+        setText(document, '#generatedAt', label);
+      }
+
+      function showStatus(message) {
+        $('#highlights').classList.add('hidden');
+        $('#resultCount').textContent = '';
+        $('#rows').replaceChildren(messageRow(message));
+      }
+
+      /* ---------- Start ---------- */
+      async function main() {
+        try {
+          const summary = await loadSummary();
+          companies = summary.companies.filter((c) => c && typeof c === 'object');
+          setGeneratedAt(summary.generatedAtKST);
+          populateMarkets(companies);
+          bindControls();
+          setView('compact');
+        } catch (err) {
+          console.error('[stocks/index] summary load failed:', err);
+          setControlsDisabled(true);
+          showStatus('요약 데이터를 불러오지 못했습니다. (summary.json)');
+        }
+      }
+
+      main();
     })();
   </script>
 <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-3360521146359419" crossorigin="anonymous"></script>
