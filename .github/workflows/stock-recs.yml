@@ -59,6 +59,9 @@ jobs:
       FMP_KEY: ${{ secrets.FMP_KEY }}
       ALPHA_VANTAGE_KEY: ${{ secrets.ALPHA_VANTAGE_KEY }}
       FINNHUB_API_KEY: ${{ secrets.FINNHUB_API_KEY }}
+      # Finnhub requests allowed per run for market-cap lookups (fetchStockInfo.js).
+      # The default is 300, which takes too long for the step timeouts in CI.
+      MARKET_CAP_MAX_REQUESTS: "150"
       TWELVEDATA_API_KEY: ${{ secrets.TWELVEDATA_API_KEY }}
       NEWSDATA_API_KEY: ${{ secrets.NEWSDATA_API_KEY }}
       NEWSDATA_DATE_WINDOW_DAYS: 7
@@ -150,13 +153,17 @@ jobs:
 
       # removed redundant npm directory cache (setup-node already handles caching)
 
+      # actions/cache saves an entry only when its key is new. The run_id suffix makes
+      # each run's key new, so every run saves its data/cache/market-caps.json. restore-keys
+      # restores the newest earlier entry with the same prefix.
       - name: Cache pools data
         uses: actions/cache@v6
         with:
           path: |
             cache
             data/cache
-          key: pools-cache-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          key: pools-cache-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-${{ github.run_id }}
+          restore-keys: pools-cache-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-
 
       - name: Tune npm for CI
         run: |
@@ -343,11 +350,13 @@ jobs:
           if [ -f fetchStockInfo.js ]; then
             # No --refresh-pools here, because we already ran buildPoolsTrendy.js
             # fetchStockInfo has internal provider budgets/retries and can exceed 60s in CI.
-            # Give it enough headroom to finish without being killed by `timeout` (exit 124).
-            timeout 240 node fetchStockInfo.js --force --delay=120
+            # The Finnhub market-cap lookup is paced (--delay) and budgeted (MARKET_CAP_MAX_REQUESTS
+            # in the job env), so this step can take longer than before. The 420s timeout gives
+            # it room to finish without being killed by `timeout` (exit 124).
+            timeout 420 node fetchStockInfo.js --force --delay=120
           elif [ -f src/index.js ]; then
             echo "Running modular entry (src/index.js)"
-            timeout 240 node src/index.js --force
+            timeout 420 node src/index.js --force
           else
             echo "No entrypoint found"; exit 1
           fi
