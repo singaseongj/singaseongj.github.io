@@ -29,31 +29,29 @@ The root `index.html` is the site's front page (app guides and downloads). It li
 
 ## Data flow
 
-The table lists each data file that the build or a page reads, the script that produces it, and the workflow that runs that script. The workflows `.github/workflows/stock-recs.yml` (every 6 hours) and `.github/workflows/daily-build.yml` (daily at 23:30 UTC) run the generators and commit the results. Two files, `data/keyword_trends.csv` and `data/trend_log.json`, are tracked in git but have no generator in this repo.
+The table lists each data file that the build or a page reads, the script that produces it, and the workflow that runs that script. The workflow `.github/workflows/stock-recs.yml` runs the generators and commits the results every 6 hours and once daily at 23:30 UTC. The daily run also builds pools with the v2 builder and forces a pool refresh. Two files, `data/keyword_trends.csv` and `data/trend_log.json`, are tracked in git but have no generator in this repo.
 
 | Data file | Produced by | Workflow | Read by |
 | --- | --- | --- | --- |
-| `recommendations.json` | `node fetchStockInfo.js` | `stock-recs.yml`, `daily-build.yml` | `stocks.html`, `stocks/rationale.html` |
+| `recommendations.json` | `node fetchStockInfo.js` | `stock-recs.yml` | `stocks.html`, `stocks/rationale.html` |
 | `aiselected.json` | `node airecommendations.js` (uses `GPT_API`) | `stock-recs.yml` | `stocks.html` |
 | `data/tags.json` | `node src/news/fetchByTicker.js --build-keywords` (uses `GPT_API`) | `stock-recs.yml` | `src/build.js` |
 | `keyword.json` | `node src/build.js`, from `data/tags.json` | `stock-recs.yml` | `stocks.html` |
 | `data/market-news.json` | `node fetchNews.js` | `stock-recs.yml` | `stocks.html` |
-| `data/market-indexes.json` | `node fetchMarketIndexes.js` | `stock-recs.yml`, `daily-build.yml` | `stocks.html` |
+| `data/market-indexes.json` | `node fetchMarketIndexes.js` | `stock-recs.yml` | `stocks.html` |
 | `stocks/fx_rates/fx_rates.json` | `node fetchFxRates.js` | `stock-recs.yml` | `stocks.html` |
 | `stocks/fx_rates/fx_history*.json` | `node fetchFxRates.js` | `stock-recs.yml` | `stocks/fx_rates/index.html` |
 | `summary.json`, `summary.md` | `node summarize-news.js` | `stock-recs.yml` | `stocks/index.html` (`summary.json`) |
 | `data/articles/<TICKER>.json` | `node build-articles.js` | `stock-recs.yml` | `stocks/index.html` |
-| `pools.json` | `node tools/buildPoolsTrendy.js` (`stock-recs.yml`), or `node tools/buildPoolsTrendy.v2.js` (`daily-build.yml`) | `stock-recs.yml`, `daily-build.yml` | `fetchStockInfo.js` |
+| `pools.json` | `node tools/buildPoolsTrendy.js` (`stock-recs.yml`). On the daily run, `node tools/buildPoolsTrendy.v2.js` builds pools first, and then `buildPoolsTrendy.js` replaces them in the same run. | `stock-recs.yml` | `fetchStockInfo.js` |
 | `pools-metrics.json` | `node tools/buildPoolsTrendy.js`, then `node fetchReturns.js` | `stock-recs.yml` | `stocks.html` (metric tooltips), `stocks/rationale.html` |
 | `data/finance_keywords.json` | `node stocks/generateFinanceKeywords.cjs`, then `node stocks/trimFinanceKeywords.cjs` | `stock-recs.yml` | `stocks/stockKeywords.cjs` |
 | `data/keyword_trends.csv` | No generator in this repo | None. `stock-recs.yml` stages it only if it already exists. | `stocks/keywords.html` |
 | `data/trend_log.json` | No generator in this repo | None | `stocks/keywords.html`, `stocks/stockKeywords.cjs` |
-| `stocks.html` | `node src/build.js`, from `src/template.html` | `stock-recs.yml`, `daily-build.yml` | the published site |
+| `stocks.html` | `node src/build.js`, from `src/template.html` | `stock-recs.yml` | the published site |
 
 Notes:
 
-- `daily-build.yml` runs `src/build.js` but does not commit `keyword.json`. It also does not commit `pools-metrics.json`, so `stock-recs.yml` is the only workflow that commits that file.
-- `daily-build.yml` commits `data/market-news.json` without running `fetchNews.js`, so it commits the copy in the checkout.
 - `stock-recs.yml` also commits cache and helper files that are not listed here: `cache/`, `ticker-cache.json`, `pools-cache.json`, `data/news-features.json`, `data/naver-trends.json` and `src/maps.indexes.json`.
 
 ## Common commands

@@ -7,8 +7,12 @@ on:
   schedule:
     # Every 6 hours (cron is UTC; runs 4 times daily)
     - cron: '0 */6 * * *'
+    # Daily run at 23:30 UTC (~08:30 KST next day). Daily-only steps tell it apart
+    # from the 6-hourly runs with: github.event.schedule == '30 23 * * *'.
+    # Keep that expression in sync with this cron line.
+    - cron: '30 23 * * *'
 
-# Shared publish lock with daily-build.yml: both workflows commit to the same
+# Publish lock: the 6-hourly and daily runs of this workflow commit to the same
 # branch and write stocks.html, recommendations.json and pools.json. Queue runs
 # instead of cancelling a publish that is already in progress.
 concurrency:
@@ -304,6 +308,20 @@ jobs:
             fi
           fi
 
+      # Daily run only. buildPoolsTrendy.v2 writes a run summary to pools-metrics.json,
+      # which is not the market-keyed score map that stocks.html reads. The v1 builder
+      # ("Build trend-aware pools", below) runs after this step in the same job and
+      # replaces these pools and pools-metrics.json, so the committed files come from v1.
+      - name: "Build pools (v2 additive)"
+        if: github.event.schedule == '30 23 * * *'
+        env:
+          FINNHUB_API_KEY: ${{ secrets.FINNHUB_API_KEY }}
+          TWELVEDATA_API_KEY: ${{ secrets.TWELVEDATA_API_KEY }}
+          MAX_CONCURRENCY: 4
+          MIN_INTERVAL_MS: 120
+        run: |
+          node tools/buildPoolsTrendy.v2.js || echo "::warning::buildPoolsTrendy.v2 failed; keeping last-good pools data"
+
       - name: Build trend-aware pools
         env:
           USE_PREBUILT_FEATURES: "1"              # ← read-only: reuse the files we just built
@@ -328,6 +346,9 @@ jobs:
           node tools/buildPoolsTrendy.js
 
       - name: Build recommendations (no pool refresh here)
+        # Normal runs only. The daily run uses the refresh step below instead, so
+        # fetchStockInfo.js runs once there.
+        if: github.event.schedule != '30 23 * * *'
         shell: bash
         env:
           GNEWS_API: ${{ secrets.GNEWS_API }}
@@ -344,6 +365,17 @@ jobs:
           else
             echo "No entrypoint found"; exit 1
           fi
+
+      # Daily run only. Replaces the normal build step above and forces the pool refresh
+      # that only the daily run performs. Pools were already built earlier in this run.
+      - name: "Refresh stock info and recommendations (daily)"
+        if: github.event.schedule == '30 23 * * *'
+        env:
+          FINNHUB_API_KEY: ${{ secrets.FINNHUB_API_KEY }}
+          TWELVEDATA_API_KEY: ${{ secrets.TWELVEDATA_API_KEY }}
+          RECO_TTL_HOURS: 6
+        run: |
+          node fetchStockInfo.js --force --refresh-pools || echo "::warning::fetchStockInfo failed; keeping last-good data"
 
       - name: Ensure recommendations.json
         shell: bash
@@ -368,7 +400,7 @@ jobs:
       - name: Fetch price returns
         run: node fetchReturns.js
 
-      # ⬇️ Added from daily-build.yml
+      # ⬇️ Runs on every publish (6-hourly and daily)
       - name: "Preflight: outbound connectivity (SerpApi/GDELT)"
         shell: bash
         run: |
