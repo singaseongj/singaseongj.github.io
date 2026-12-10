@@ -13,6 +13,7 @@ import { realpathSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { writeKeywordSnapshot } from './keywordCloud.js';
+import { validateRecommendations as validateRecommendationRules } from '../tools/validate-recs.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const ROOT = path.resolve(path.dirname(__filename), '..');
@@ -34,7 +35,7 @@ const SOURCES = [
   { file: 'recommendations.json', validate: validateRecommendations },
   { file: 'aiselected.json', validate: validateAiSelected },
   { file: 'data/market-news.json', validate: validateItemsFile },
-  { file: 'data/market-indexes.json', validate: validateItemsFile },
+  { file: 'data/market-indexes.json', validate: validateMarketIndexes },
   { file: 'stocks/fx_rates/fx_rates.json', validate: validateItemsFile },
 ];
 
@@ -96,14 +97,32 @@ export function formatBuildDate(now = new Date()) {
 // ---------------------------------------------------------------------------
 
 // Each validator returns { error } for an unusable file, or { detail } for a summary.
+
+// Join the first few problems into one line for the build log.
+function summarizeProblems(problems, max = 3) {
+  const shown = problems.slice(0, max).join('; ');
+  return problems.length > max ? `${shown}; and ${problems.length - max} more` : shown;
+}
+
+function isString(value) {
+  return typeof value === 'string';
+}
+
+function isNumberOrNull(value) {
+  return value === null || (typeof value === 'number' && Number.isFinite(value));
+}
+
+function isParsableDate(value) {
+  return typeof value === 'string' && Number.isFinite(Date.parse(value));
+}
+
+// Same rules as `npm run check:recs` (tools/validate-recs.js), so the build and
+// the validator decide together. Validator errors make the file invalid.
+// Its warnings only show up in the summary.
 function validateRecommendations(data) {
-  if (!isPlainObject(data)) return { error: 'expected a JSON object' };
-  const markets = MARKET_KEYS.filter(key => isPlainObject(data[key])
-    && (Array.isArray(data[key].safe) || Array.isArray(data[key].aggressive)));
-  if (!markets.length) return { error: 'no market with safe/aggressive arrays' };
-  const items = markets.reduce((total, key) => total
-    + ['safe', 'aggressive'].reduce((sum, bucket) => sum + (Array.isArray(data[key][bucket]) ? data[key][bucket].length : 0), 0), 0);
-  return { detail: `${markets.length}/${MARKET_KEYS.length} markets, ${items} items` };
+  const { errors, warnings, summary } = validateRecommendationRules(data);
+  if (errors.length) return { error: summarizeProblems(errors) };
+  return { detail: warnings.length ? `${summary}; ${warnings.length} warning(s)` : summary };
 }
 
 function validateAiSelected(data) {
@@ -116,6 +135,61 @@ function validateAiSelected(data) {
 
 function validateItemsFile(data) {
   if (!isPlainObject(data) || !Array.isArray(data.items)) return { error: 'expected an object with an items array' };
+  return { detail: `${data.items.length} items` };
+}
+
+// Contract for data/market-indexes.json (see buildIndexItem in fetchMarketIndexes.js).
+// Each item must have exactly these fields, with these types.
+const MARKET_INDEX_FIELDS = {
+  key: [isString, 'a string'],
+  label: [isString, 'a string'],
+  symbol: [isString, 'a string'],
+  price: [isNumberOrNull, 'a finite number or null'],
+  prevClose: [isNumberOrNull, 'a finite number or null'],
+  change: [isNumberOrNull, 'a finite number or null'],
+  changePct: [isNumberOrNull, 'a finite number or null'],
+  unit: [isString, 'a string'],
+  asOf: [value => value === null || isParsableDate(value), 'a date string or null'],
+  stale: [value => typeof value === 'boolean', 'true or false'],
+  source: [isString, 'a string'],
+};
+
+// lastUpdated must parse as a date. items must hold exactly MARKET_KEYS, in that order.
+function validateMarketIndexes(data) {
+  if (!isPlainObject(data)) return { error: 'expected a JSON object' };
+  const problems = [];
+  if (!isParsableDate(data.lastUpdated)) {
+    problems.push(`lastUpdated must parse as a date, got ${JSON.stringify(data.lastUpdated)}`);
+  }
+  if (!Array.isArray(data.items)) {
+    problems.push('items must be an array');
+    return { error: summarizeProblems(problems) };
+  }
+  if (data.items.length !== MARKET_KEYS.length) {
+    problems.push(`items must list ${MARKET_KEYS.length} markets, found ${data.items.length}`);
+  }
+  MARKET_KEYS.forEach((key, i) => {
+    const where = `items[${i}]`;
+    const item = data.items[i];
+    if (!isPlainObject(item)) {
+      problems.push(`${where} must be an object (expected ${key})`);
+      return;
+    }
+    if (Object.hasOwn(item, 'key') && item.key !== key) {
+      problems.push(`${where}.key must be "${key}", got ${JSON.stringify(item.key)}`);
+    }
+    for (const [field, [check, expected]] of Object.entries(MARKET_INDEX_FIELDS)) {
+      if (!Object.hasOwn(item, field)) {
+        problems.push(`${where}.${field} is missing`);
+      } else if (!check(item[field])) {
+        problems.push(`${where}.${field} must be ${expected}, got ${JSON.stringify(item[field])}`);
+      }
+    }
+    for (const field of Object.keys(item)) {
+      if (!Object.hasOwn(MARKET_INDEX_FIELDS, field)) problems.push(`${where}.${field} is not a contract field`);
+    }
+  });
+  if (problems.length) return { error: summarizeProblems(problems) };
   return { detail: `${data.items.length} items` };
 }
 
@@ -190,10 +264,17 @@ async function prepareKeywordSnapshot(offline) {
       + 'Generate the tags first, or run OFFLINE=1 node src/build.js to reuse the existing keyword.json.'
     );
   }
-  console.warn('[build] warning: data/tags.json is missing; OFFLINE=1 is set, so the existing keyword.json is reused.');
+  // OFFLINE=1 reuses keyword.json only when it validates. The warning and the
+  // "reused" status are printed after validation, never before.
   const item = await inspectSource(relativeToRoot(KEYWORD_JSON), validateKeywordSnapshot);
-  if (item.status === 'ok') item.status = 'used';
-  return item;
+  if (item.status !== 'ok') {
+    throw new BuildError(
+      `data/tags.json is missing, and the existing keyword.json cannot be reused: `
+      + `keyword.json is ${item.status} (${item.detail}). Generate the tags first, or restore a valid keyword.json.`
+    );
+  }
+  console.warn('[build] warning: data/tags.json is missing; OFFLINE=1 is set, so the existing keyword.json is reused.');
+  return { ...item, status: 'reused' };
 }
 
 // ---------------------------------------------------------------------------

@@ -16,6 +16,10 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7.0.1
+        with:
+          # fetch-depth 2 keeps HEAD~1 for tests/pools_rotation.test.js (git show HEAD~1:pools.json).
+          # With depth 1 that test returns early and passes without checking anything.
+          fetch-depth: 2
       - name: Setup Node
         uses: actions/setup-node@v7
         with:

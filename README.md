@@ -1,6 +1,6 @@
 # stocks
 
-`stocks` is a daily Korean stock report. Scheduled scripts collect stock recommendations, market indexes, news, FX rates and keyword data. `src/build.js` renders them into `stocks.html`, the main page. The page reads its JSON data files from the same site and sends one request to an external endpoint, the visit counter.
+`stocks` is a daily Korean stock report. Scheduled scripts collect stock recommendations, market indexes, news, FX rates and keyword data. `src/build.js` renders them into `stocks.html`, the main page. The page reads its JSON data files from the same site. Each page load makes one request to the visit counter and loads the AdSense script.
 
 The GitHub repository is still named `singaseongj.github.io`. The project is called `stocks`.
 
@@ -29,19 +29,32 @@ The root `index.html` is the site's front page (app guides and downloads). It li
 
 ## Data flow
 
-Each data file is produced by the scripts in the table below. The workflows `.github/workflows/stock-recs.yml` (every 6 hours) and `.github/workflows/daily-build.yml` (daily at 23:30 UTC) run the generators and commit the results.
+The table lists each data file that the build or a page reads, the script that produces it, and the workflow that runs that script. The workflows `.github/workflows/stock-recs.yml` (every 6 hours) and `.github/workflows/daily-build.yml` (daily at 23:30 UTC) run the generators and commit the results. Two files, `data/keyword_trends.csv` and `data/trend_log.json`, are tracked in git but have no generator in this repo.
 
 | Data file | Produced by | Workflow | Read by |
 | --- | --- | --- | --- |
-| `recommendations.json` | `node fetchStockInfo.js` | `stock-recs.yml`, `daily-build.yml` | `stocks.html` |
+| `recommendations.json` | `node fetchStockInfo.js` | `stock-recs.yml`, `daily-build.yml` | `stocks.html`, `stocks/rationale.html` |
 | `aiselected.json` | `node airecommendations.js` (uses `GPT_API`) | `stock-recs.yml` | `stocks.html` |
 | `data/tags.json` | `node src/news/fetchByTicker.js --build-keywords` (uses `GPT_API`) | `stock-recs.yml` | `src/build.js` |
-| `keyword.json` | `node src/build.js`, from `data/tags.json` | `stock-recs.yml`, `daily-build.yml` | `stocks.html` |
+| `keyword.json` | `node src/build.js`, from `data/tags.json` | `stock-recs.yml` | `stocks.html` |
 | `data/market-news.json` | `node fetchNews.js` | `stock-recs.yml` | `stocks.html` |
 | `data/market-indexes.json` | `node fetchMarketIndexes.js` | `stock-recs.yml`, `daily-build.yml` | `stocks.html` |
 | `stocks/fx_rates/fx_rates.json` | `node fetchFxRates.js` | `stock-recs.yml` | `stocks.html` |
-| `pools-metrics.json` | `node tools/buildPoolsTrendy.js`, then `node fetchReturns.js` | `stock-recs.yml` | `stocks.html` (metric tooltips) |
+| `stocks/fx_rates/fx_history*.json` | `node fetchFxRates.js` | `stock-recs.yml` | `stocks/fx_rates/index.html` |
+| `summary.json`, `summary.md` | `node summarize-news.js` | `stock-recs.yml` | `stocks/index.html` (`summary.json`) |
+| `data/articles/<TICKER>.json` | `node build-articles.js` | `stock-recs.yml` | `stocks/index.html` |
+| `pools.json` | `node tools/buildPoolsTrendy.js` (`stock-recs.yml`), or `node tools/buildPoolsTrendy.v2.js` (`daily-build.yml`) | `stock-recs.yml`, `daily-build.yml` | `fetchStockInfo.js` |
+| `pools-metrics.json` | `node tools/buildPoolsTrendy.js`, then `node fetchReturns.js` | `stock-recs.yml` | `stocks.html` (metric tooltips), `stocks/rationale.html` |
+| `data/finance_keywords.json` | `node stocks/generateFinanceKeywords.cjs`, then `node stocks/trimFinanceKeywords.cjs` | `stock-recs.yml` | `stocks/stockKeywords.cjs` |
+| `data/keyword_trends.csv` | No generator in this repo | None. `stock-recs.yml` stages it only if it already exists. | `stocks/keywords.html` |
+| `data/trend_log.json` | No generator in this repo | None | `stocks/keywords.html`, `stocks/stockKeywords.cjs` |
 | `stocks.html` | `node src/build.js`, from `src/template.html` | `stock-recs.yml`, `daily-build.yml` | the published site |
+
+Notes:
+
+- `daily-build.yml` runs `src/build.js` but does not commit `keyword.json`. It also does not commit `pools-metrics.json`, so `stock-recs.yml` is the only workflow that commits that file.
+- `daily-build.yml` commits `data/market-news.json` without running `fetchNews.js`, so it commits the copy in the checkout.
+- `stock-recs.yml` also commits cache and helper files that are not listed here: `cache/`, `ticker-cache.json`, `pools-cache.json`, `data/news-features.json`, `data/naver-trends.json` and `src/maps.indexes.json`.
 
 ## Common commands
 
@@ -51,7 +64,7 @@ npm test                                          # run every test in tests/
 npm run build                                     # regenerate stocks.html (no network calls)
 OFFLINE=1 node src/build.js                       # same build; reuses keyword.json if data/tags.json is missing
 node fetchMarketIndexes.js                        # refresh data/market-indexes.json
-node fetchMarketIndexes.js --offline              # sample index values, for layout checks only
+MARKET_INDEXES_OUT=/tmp/market-indexes.sample.json node fetchMarketIndexes.js --offline   # sample values, for layout checks only
 node fetchStockInfo.js                            # refresh recommendations.json
 node fetchNews.js                                 # refresh data/market-news.json
 node tools/validate-recs.js recommendations.json  # check the shape of recommendations.json
@@ -167,7 +180,7 @@ Values are never invented. A symbol with no live value keeps its last good value
 
 ```bash
 node fetchMarketIndexes.js            # live fetch
-node fetchMarketIndexes.js --offline  # sample values, for layout checks only
+MARKET_INDEXES_OUT=/tmp/market-indexes.sample.json node fetchMarketIndexes.js --offline  # sample values, for layout checks only
 ```
 
 `--offline` reads `data/sample_market_data.json`, and every item is marked `source: "sample"`. Set `MARKET_INDEXES_OUT` to a scratch path so the real file is not overwritten.
@@ -180,7 +193,7 @@ The S&P 500 tracks 500 large companies listed on U.S. exchanges, while the NASDA
 node src/build.js
 ```
 
-The build makes no network requests. It reads and checks the data files, reports missing or invalid files as warnings, renders `src/template.html`, and writes `stocks.html`. Do not edit `stocks.html` by hand. Edit the template and rebuild.
+The build makes no network requests. It reads and checks the data files, renders `src/template.html`, and writes `stocks.html`. A missing or invalid optional data file produces a warning. A missing `data/tags.json` fails the build unless `OFFLINE=1` is set, and a broken `data/tags.json` always fails it. Do not edit `stocks.html` by hand. Edit the template and rebuild.
 
 For an offline build:
 
@@ -188,7 +201,7 @@ For an offline build:
 OFFLINE=1 node src/build.js
 ```
 
-`OFFLINE=1` changes one case only. If `data/tags.json` is missing, the build reuses the existing `keyword.json` with a warning. Every other failure still exits with code 1. To get sample index values offline, run `node fetchMarketIndexes.js --offline` instead (see "Market indexes").
+`OFFLINE=1` changes one case only. If `data/tags.json` is missing, the build reuses the existing `keyword.json` with a warning. Every other failure still exits with code 1. To get sample index values offline, run `MARKET_INDEXES_OUT=<scratch path> node fetchMarketIndexes.js --offline` instead (see "Market indexes").
 
 The HTML layout is defined in `src/template.html`. This template represents our preferred design for `stocks.html`. Update the template and rebuild if you wish to change the page.
 

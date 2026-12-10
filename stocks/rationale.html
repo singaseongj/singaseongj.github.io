@@ -352,7 +352,8 @@ US composite = 0.50×네이버 + 0.35×금융 + 0.15×뉴스
           const parts = [];
           if ((num(v.newsScore) ?? 0) > 0.5) parts.push('뉴스 강도 높음');
           if ((num(v.naverPopularity) ?? 0) > 0.4) parts.push('검색/관심도 높음');
-          if ((num(v.marketCap) ?? 0) > 0) parts.push('시총 점수 반영');
+          // components.size01 is the market-cap score. The metrics record has no marketCap field.
+          if ((num(v.components?.size01) ?? 0) > 0) parts.push('시총 점수 반영');
           if ((num(v.posHits) ?? 0) > (num(v.negHits) ?? 0)) parts.push('긍정 키워드 우세');
           if (!parts.length) parts.push('복합 지표 보정으로 상위권');
           return parts.join(', ');

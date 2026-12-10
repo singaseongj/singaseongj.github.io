@@ -59,8 +59,9 @@ test('recommendations.json: lastUpdated parses and each market has safe and aggr
         const where = `${market}.${bucket}[${i}]`;
         if (typeof item?.name !== 'string') v.push(`${where}.name must be a string, got ${JSON.stringify(item?.name)}`);
         if (typeof item?.ticker !== 'string') v.push(`${where}.ticker must be a string, got ${JSON.stringify(item?.ticker)}`);
-        if (item?.score !== undefined && typeof item.score !== 'number') {
-          v.push(`${where}.score must be a number when present, got ${JSON.stringify(item.score)}`);
+        // Same rule as tools/validate-recs.js: a missing or null score is allowed.
+        if (item?.score != null && !Number.isFinite(item.score)) {
+          v.push(`${where}.score must be a finite number or null when present, got ${JSON.stringify(item.score)}`);
         }
         if (item?.searchUrl !== undefined && typeof item.searchUrl !== 'string') {
           v.push(`${where}.searchUrl must be a string when present, got ${JSON.stringify(item.searchUrl)}`);
@@ -153,4 +154,57 @@ test('pools-metrics.json: has KOSPI and KOSDAQ objects', () => {
     if (!isPlainObject(pools[market])) v.push(`${market} must be an object`);
   }
   assertNoViolations('pools-metrics.json', v);
+});
+
+// Keys in page order. Same list as INDEX_DEFS in fetchMarketIndexes.js.
+const MARKET_INDEX_KEYS = ['KOSPI', 'KOSDAQ', 'S&P 500', 'NASDAQ 100'];
+const MARKET_INDEX_SOURCES = ['yahoo', 'naver', 'cache', 'none', 'sample'];
+const isNumberOrNull = value => value === null || (typeof value === 'number' && Number.isFinite(value));
+// Field name -> [type check, description for the failure message]. Same fields as the build contract in src/build.js.
+const MARKET_INDEX_FIELDS = {
+  key: [value => typeof value === 'string', 'a string'],
+  label: [value => typeof value === 'string', 'a string'],
+  symbol: [value => typeof value === 'string', 'a string'],
+  price: [isNumberOrNull, 'a number or null'],
+  prevClose: [isNumberOrNull, 'a number or null'],
+  change: [isNumberOrNull, 'a number or null'],
+  changePct: [isNumberOrNull, 'a number or null'],
+  unit: [value => typeof value === 'string', 'a string'],
+  asOf: [value => value === null || typeof value === 'string', 'a string or null'],
+  stale: [value => typeof value === 'boolean', 'true or false'],
+  source: [value => MARKET_INDEX_SOURCES.includes(value), `one of ${MARKET_INDEX_SOURCES.join(', ')}`],
+};
+
+test('data/market-indexes.json: lastUpdated parses, items are the four keys in order, each with the contract fields and types', () => {
+  const mi = readJson('data/market-indexes.json');
+  const v = [];
+  if (!isParsableDate(mi.lastUpdated)) {
+    v.push(`lastUpdated must parse as a date, got ${JSON.stringify(mi.lastUpdated)}`);
+  }
+  if (!Array.isArray(mi.items)) {
+    v.push('items must be an array');
+  } else {
+    const keys = mi.items.map(item => item?.key);
+    if (JSON.stringify(keys) !== JSON.stringify(MARKET_INDEX_KEYS)) {
+      v.push(`items must have the keys ${JSON.stringify(MARKET_INDEX_KEYS)} in that order, got ${JSON.stringify(keys)}`);
+    }
+  }
+  (Array.isArray(mi.items) ? mi.items : []).forEach((item, i) => {
+    const where = `items[${i}]`;
+    if (!isPlainObject(item)) {
+      v.push(`${where} must be an object`);
+      return;
+    }
+    for (const [field, [check, expected]] of Object.entries(MARKET_INDEX_FIELDS)) {
+      if (!Object.hasOwn(item, field)) {
+        v.push(`${where}.${field} is missing`);
+      } else if (!check(item[field])) {
+        v.push(`${where}.${field} must be ${expected}, got ${JSON.stringify(item[field])}`);
+      }
+    }
+    for (const field of Object.keys(item)) {
+      if (!Object.hasOwn(MARKET_INDEX_FIELDS, field)) v.push(`${where}.${field} is not a contract field`);
+    }
+  });
+  assertNoViolations('data/market-indexes.json', v);
 });

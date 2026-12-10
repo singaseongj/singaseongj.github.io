@@ -86,7 +86,7 @@
   </style>
 </head>
 <body>
-  <nav><a href="index.html">&#x21A9; Home</a></nav>
+  <nav><a href="index.html" aria-label="Home">&#x21A9; Home</a></nav>
   <h1 data-i18n="title">데일리 주식 리포트 자동화</h1>
   <p class="dashboard-link"><a href="stocks/rationale.html">매력점수 계산식</a></p>
   <p class="dashboard-link"><a data-i18n="dashboardLink" href="stocks/index.html">👉 주식 시장 요약 대시보드</a></p>
@@ -238,6 +238,7 @@
     let keywordLoadFailed = false;
     let metricsPromise = null;
     let isRefreshing = false;
+    let aiReasonPopoverSeq = 0;
 
     // ---------- Helpers: escaping, validation, formatting ----------
 
@@ -265,6 +266,11 @@
       return value !== null && typeof value === 'object' && !Array.isArray(value);
     }
 
+    // Trimmed text for a string field. Any other type becomes '' instead of being coerced to text.
+    function cleanText(value) {
+      return typeof value === 'string' ? value.trim() : '';
+    }
+
     function formatTemplate(template, values) {
       return template.replace(/\{(\w+)\}/g, (match, key) =>
         Object.prototype.hasOwnProperty.call(values, key) ? String(values[key]) : match);
@@ -279,7 +285,8 @@
     // Signed percentage with two decimals, e.g. "+1.23%". Input is a percent value.
     function formatSignedPercent(value, locale) {
       if (typeof value !== 'number' || !Number.isFinite(value)) return null;
-      const rounded = Math.round(value * 100) / 100;
+      // "|| 0" turns -0 (a small negative change rounded to zero) into 0, so it never shows as "-0.00%".
+      const rounded = Math.round(value * 100) / 100 || 0;
       const text = formatFixed(rounded, locale, 2);
       return rounded > 0 ? `+${text}%` : `${text}%`;
     }
@@ -493,7 +500,7 @@
       return source
         .map(entry => {
           if (typeof entry === 'string') return { title: decodeEntities(entry).trim(), link: '' };
-          if (isPlainObject(entry)) return { title: decodeEntities(String(entry.title ?? '')).trim(), link: entry.link };
+          if (isPlainObject(entry)) return { title: decodeEntities(cleanText(entry.title)).trim(), link: entry.link };
           return null;
         })
         .filter(item => item && item.title);
@@ -628,15 +635,17 @@
     function buildAiReasonButton(reason, label) {
       const name = String(label || '').trim();
       const text = formatTemplate(copy.reasonToggle, { name });
-      return `<button type="button" class="ai-reason-toggle" aria-label="${escapeHtml(text)}" aria-expanded="false" data-reason="${escapeHtml(reason)}">?</button>`;
+      // The button names its popover by id; toggleAiReasonPopover creates the popover with that same id.
+      const popoverId = `ai-reason-popover-${++aiReasonPopoverSeq}`;
+      return `<button type="button" class="ai-reason-toggle" aria-label="${escapeHtml(text)}" aria-expanded="false" aria-controls="${popoverId}" data-reason="${escapeHtml(reason)}">?</button>`;
     }
 
     function buildAiSelectedItem(item, index) {
       const rankValue = Number(item.rank);
       const rank = Number.isInteger(rankValue) && rankValue > 0 ? rankValue : index + 1;
-      const company = String(item.company_name ?? '').trim();
+      const company = cleanText(item.company_name);
       const ticker = String(item.ticker ?? '').trim();
-      const exchange = String(item.exchange ?? '').trim();
+      const exchange = cleanText(item.exchange);
       const reason = String(item.reason_trendy ?? '').trim();
       const companyHtml = `<a class="ai-company" href="${escapeHtml(buildCompanySearchUrl(company))}" target="_blank" rel="noopener noreferrer">${escapeHtml(company)}</a>`;
       const exchangeHtml = exchange ? `<span class="sector">${escapeHtml(exchange)}</span>` : '';
@@ -659,7 +668,7 @@
       }
 
       listEl.innerHTML = groups.map(([category, items]) => {
-        const named = items.filter(item => isPlainObject(item) && String(item.company_name ?? '').trim());
+        const named = items.filter(item => isPlainObject(item) && cleanText(item.company_name));
         const top = named.slice(0, TOP_LIMIT);
         const rows = top.length
           ? `<div class="ai-selected-columns"><ul>${top.slice(0, 5).map((item, i) => buildAiSelectedItem(item, i)).join('')}</ul><ul>${top.slice(5).map((item, i) => buildAiSelectedItem(item, i + 5)).join('')}</ul></div>`
@@ -697,6 +706,7 @@
       if (wasOpen) return;
       const popover = document.createElement('span');
       popover.className = 'ai-reason-popover';
+      popover.id = button.getAttribute('aria-controls') || '';
       popover.textContent = button.dataset.reason || '';
       button.insertAdjacentElement('afterend', popover);
       button.setAttribute('aria-expanded', 'true');
@@ -719,7 +729,7 @@
     }
 
     function displayName(item) {
-      return String(item.name ?? '').trim();
+      return cleanText(item.name);
     }
 
     function scoreOf(item) {
@@ -745,7 +755,8 @@
       const nameHtml = url
         ? `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(name)}</a>`
         : escapeHtml(name);
-      const sectorHtml = item.sector ? `<span class="sector">${escapeHtml(item.sector)}</span>` : '';
+      const sector = cleanText(item.sector);
+      const sectorHtml = sector ? `<span class="sector">${escapeHtml(sector)}</span>` : '';
       const scoreParts = [];
       if (item.score != null) scoreParts.push(escapeHtml(item.score));
       scoreParts.push(`<span class="price">${escapeHtml(buildPriceText(item))}</span>`);
@@ -1000,7 +1011,9 @@
       isRefreshing = true;
       const button = document.getElementById('refreshButton');
       if (button) {
-        button.disabled = true;
+        // aria-disabled, not disabled: a natively disabled button drops keyboard focus to BODY when it re-enables.
+        // The isRefreshing guard above still blocks re-entry.
+        button.setAttribute('aria-disabled', 'true');
         button.textContent = copy.refreshing;
       }
       try {
@@ -1019,7 +1032,7 @@
       } finally {
         isRefreshing = false;
         if (button) {
-          button.disabled = false;
+          button.removeAttribute('aria-disabled');
           button.textContent = copy.refreshData;
         }
       }

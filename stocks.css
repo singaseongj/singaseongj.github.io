@@ -237,7 +237,7 @@ tr:hover {
   margin: 0 0 0 0.15rem;
   border-radius: 999px;
   background: #f59e0b;
-  color: #fff;
+  color: #451a03; /* white on #f59e0b was 2.15:1; dark brown is 6.97:1 (4.70:1 on the hover color) */
   font-size: 0.85rem;
   font-weight: 800;
   line-height: 1;
@@ -253,6 +253,8 @@ tr:hover {
   left: 0;
   top: calc(100% + 0.35rem);
   z-index: 20;
+  /* Let clicks pass through to the "?" toggle underneath, so the next toggle can be clicked. */
+  pointer-events: none;
   width: min(28rem, calc(100vw - 4rem));
   padding: 0.75rem 0.85rem;
   border: 1px solid #f59e0b;
@@ -347,7 +349,8 @@ tr:hover {
   outline-offset: 2px;
 }
 
-button:disabled {
+button:disabled,
+button[aria-disabled="true"] {
   background-color: #94a3b8;
   cursor: wait;
 }
@@ -366,8 +369,21 @@ button:disabled {
   margin: 10px 0;
 }
 
+/* Own darker blue: white text on the global #3498db was 3.15:1, this is 6.70:1. */
 #refreshButton {
   margin: 5px 0;
+  background-color: #1d4ed8;
+}
+
+#refreshButton:hover {
+  background-color: #1e40af;
+}
+
+/* Keep the in-progress grey after the hover rule above (same specificity, later in the file). */
+#refreshButton:disabled,
+#refreshButton[aria-disabled="true"] {
+  background-color: #94a3b8;
+  cursor: wait;
 }
 
 /* ---- Market indexes ---- */

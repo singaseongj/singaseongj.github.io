@@ -29,7 +29,7 @@ jobs:
           cache: 'npm'
       - name: Install
         run: |
-          npm ci || { echo "::warning::npm ci failed; falling back to npm install"; npm i; }
+          npm ci
       - name: Build pools (v2 additive)
         env:
           FINNHUB_API_KEY: ${{ secrets.FINNHUB_API_KEY }}
@@ -38,13 +38,17 @@ jobs:
           MIN_INTERVAL_MS: 120
         run: |
           node tools/buildPoolsTrendy.v2.js || echo "::warning::buildPoolsTrendy.v2 failed; keeping last-good pools data"
-      - name: Refresh stock info (enhanced path)
+      - name: Refresh stock info and recommendations
         env:
           FINNHUB_API_KEY: ${{ secrets.FINNHUB_API_KEY }}
           TWELVEDATA_API_KEY: ${{ secrets.TWELVEDATA_API_KEY }}
           RECO_TTL_HOURS: 6
         run: |
           node fetchStockInfo.js --force --refresh-pools || echo "::warning::fetchStockInfo failed; keeping last-good data"
+      - name: Validate recommendations
+        # Blocking: a malformed recommendations.json must not reach the commit step.
+        run: |
+          node tools/validate-recs.js recommendations.json
       - name: Fetch market indexes
         # Optional data refresh: a failure is annotated and the last-good file is kept.
         continue-on-error: true
@@ -58,9 +62,11 @@ jobs:
         uses: stefanzweifel/git-auto-commit-action@v7
         with:
           commit_message: "chore: automated daily stocks build"
+          # pools-metrics.json is intentionally not committed here. buildPoolsTrendy.v2
+          # writes a run summary to it, not the market-keyed score map that stocks.html
+          # reads. stock-recs.yml produces that file through the v1 builder.
           file_pattern: |
             pools.json
-            pools-metrics.json
             recommendations.json
             data/market-news.json
             data/market-indexes.json

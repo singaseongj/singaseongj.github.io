@@ -56,7 +56,9 @@ function decodeEntities(text) {
       const code = parseInt(hex ? body.slice(2) : body.slice(1), hex ? 16 : 10);
       return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : match;
     }
-    return NAMED_ENTITIES[body.toLowerCase()] ?? match;
+    const key = body.toLowerCase();
+    // Own-property check: "&constructor;" must stay literal, not resolve to Object.prototype.
+    return Object.hasOwn(NAMED_ENTITIES, key) ? NAMED_ENTITIES[key] : match;
   });
 }
 

@@ -1,8 +1,12 @@
 // Unit tests for the page build (src/build.js) and keyword snapshot (src/keywordCloud.js).
 // Run with: node --test tests/build.test.js
-// These tests never write stocks.html or the repository's keyword.json.
+// These tests never write stocks.html or the repository's keyword.json. The build
+// runs only inside temporary copies of the project (see withSandbox), and a test
+// checks that importing the build modules writes nothing.
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readFile, rm, writeFile, access } from 'node:fs/promises';
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { cp, copyFile, mkdtemp, mkdir, readFile, rm, writeFile, access } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -108,4 +112,205 @@ test('writeKeywordSnapshot reports unreadable tags.json with a clear message', a
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+});
+
+// ---------------------------------------------------------------------------
+// Build exit codes and input contracts. src/build.js runs only in temporary copies.
+// ---------------------------------------------------------------------------
+
+const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url));
+const REPO_STOCKS_HTML = path.join(REPO_ROOT, 'stocks.html');
+const REPO_KEYWORD_JSON = path.join(REPO_ROOT, 'keyword.json');
+const CHILD_TIMEOUT_MS = 120_000;
+
+const STUB_TEMPLATE = '<!doctype html><html><body><p>{{CURRENT_DATE}}</p></body></html>\n';
+const TAGS_FIXTURE = JSON.stringify({
+  generatedAt: '2026-12-10T00:00:00Z',
+  keywords: [{ term: 'rates', term_ko: '금리', score: 5 }],
+});
+const KEYWORD_FIXTURE = JSON.stringify({
+  generatedAt: '2026-12-10T00:00:00Z',
+  language: 'ko',
+  source: 'data/tags.json',
+  keywords: [{ term: 'rates', term_ko: '금리', weight: 5, search: { ko: 'https://example.com/news' } }],
+});
+const RECOMMENDATIONS_FIXTURE = {
+  lastUpdated: '2026-12-10T05:01:09+09:00',
+  KOSPI: {
+    safe: [{ name: 'Alpha', ticker: 'A1', sector: 'Finance', score: 80 }, { name: 'Beta', ticker: 'B2' }, { name: 'Gamma', ticker: 'C3' }],
+    aggressive: [{ name: 'Delta', ticker: 'D4' }, { name: 'Epsilon', ticker: 'E5' }, { name: 'Zeta', ticker: 'F6' }],
+  },
+};
+
+// A market-indexes.json that satisfies the contract: four items in contract order.
+function marketIndexesFixture() {
+  const items = [
+    ['KOSPI', '^KS11'],
+    ['KOSDAQ', '^KQ11'],
+    ['S&P 500', '^GSPC'],
+    ['NASDAQ 100', '^NDX'],
+  ].map(([key, symbol]) => ({
+    key, label: key, symbol, price: null, prevClose: null, change: null, changePct: null,
+    unit: 'pt', asOf: null, stale: false, source: 'none',
+  }));
+  Object.assign(items[0], {
+    price: 2500, prevClose: 2490, change: 10, changePct: 0.4, asOf: '2026-12-10T15:30:00+09:00', source: 'yahoo',
+  });
+  return { lastUpdated: '2026-12-10T12:04:40+09:00', items };
+}
+
+// Populate a temporary project with the build inputs, run fn(root), then remove it.
+// The copy holds src/ (with a stub template), tools/ and package.json (ESM needs "type": "module").
+// `files` maps a path under the root to its contents.
+async function withSandbox(files, fn) {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'stocks-build-sandbox-'));
+  try {
+    await cp(path.join(REPO_ROOT, 'src'), path.join(root, 'src'), { recursive: true });
+    await cp(path.join(REPO_ROOT, 'tools'), path.join(root, 'tools'), { recursive: true });
+    await copyFile(path.join(REPO_ROOT, 'package.json'), path.join(root, 'package.json'));
+    await writeFile(path.join(root, 'src', 'template.html'), STUB_TEMPLATE);
+    for (const [rel, contents] of Object.entries(files)) {
+      const file = path.join(root, rel);
+      await mkdir(path.dirname(file), { recursive: true });
+      await writeFile(file, contents);
+    }
+    return await fn(root);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+}
+
+// Run `node src/build.js` inside the sandbox. OFFLINE is set or removed explicitly,
+// so an OFFLINE value inherited from the test runner cannot change the result.
+function runBuild(root, { offline = false } = {}) {
+  const env = { ...process.env };
+  delete env.OFFLINE;
+  if (offline) env.OFFLINE = '1';
+  const result = spawnSync(process.execPath, [path.join('src', 'build.js')], {
+    cwd: root,
+    env,
+    encoding: 'utf8',
+    timeout: CHILD_TIMEOUT_MS,
+  });
+  return { status: result.status, stdout: result.stdout, stderr: result.stderr, error: result.error };
+}
+
+test('build exits 1 when data/tags.json is missing and OFFLINE is not set', async () => {
+  await withSandbox({ 'keyword.json': KEYWORD_FIXTURE }, async root => {
+    const run = runBuild(root);
+    assert.equal(run.status, 1, run.stderr);
+    assert.match(run.stderr, /data\/tags\.json is missing/);
+    await assert.rejects(access(path.join(root, 'stocks.html')), { code: 'ENOENT' });
+  });
+});
+
+test('build with OFFLINE=1 exits 0 when data/tags.json is missing and keyword.json is valid', async () => {
+  await withSandbox({ 'keyword.json': KEYWORD_FIXTURE }, async root => {
+    const run = runBuild(root, { offline: true });
+    assert.equal(run.status, 0, run.stderr);
+    assert.match(run.stderr, /data\/tags\.json is missing; OFFLINE=1/);
+    assert.match(run.stdout, /\[build\] keyword\.json: reused - 1 keywords/);
+    const html = await readFile(path.join(root, 'stocks.html'), 'utf8');
+    assert.match(html, /<p>\d{4}년 \d{1,2}월 \d{1,2}일<\/p>/);
+    assert.equal(await readFile(path.join(root, 'keyword.json'), 'utf8'), KEYWORD_FIXTURE);
+  });
+});
+
+// With OFFLINE=1 and no tags, a keyword.json that does not validate must fail the build.
+const OFFLINE_KEYWORD_FAILURES = {
+  'keyword.json is missing': {},
+  'keyword.json is not valid JSON': { 'keyword.json': '{ not json' },
+  'keyword.json has no keywords': { 'keyword.json': JSON.stringify({ language: 'ko', keywords: [] }) },
+  'keyword.json has the wrong language': {
+    'keyword.json': JSON.stringify({ language: 'en', keywords: [{ term_ko: '금리' }] }),
+  },
+};
+for (const [label, files] of Object.entries(OFFLINE_KEYWORD_FAILURES)) {
+  test(`build with OFFLINE=1 exits 1 when data/tags.json is missing and ${label}`, async () => {
+    await withSandbox(files, async root => {
+      const run = runBuild(root, { offline: true });
+      assert.equal(run.status, 1, run.stderr);
+      assert.match(run.stderr, /cannot be reused/);
+      assert.doesNotMatch(run.stdout, /keyword\.json: reused/);
+      await assert.rejects(access(path.join(root, 'stocks.html')), { code: 'ENOENT' });
+    });
+  });
+}
+
+// Broken tags are fatal with or without OFFLINE=1, because OFFLINE only relaxes the missing-tags case.
+const BROKEN_TAGS = {
+  'is not valid JSON': '{ not json',
+  'has no Korean keywords': JSON.stringify({ keywords: [{ term: 'rates' }] }),
+};
+for (const [label, tags] of Object.entries(BROKEN_TAGS)) {
+  for (const offline of [false, true]) {
+    test(`build exits 1 when data/tags.json ${label} (OFFLINE=${offline ? '1' : 'unset'})`, async () => {
+      await withSandbox({ 'data/tags.json': tags, 'keyword.json': KEYWORD_FIXTURE }, async root => {
+        const run = runBuild(root, { offline });
+        assert.equal(run.status, 1, run.stderr);
+        assert.match(run.stderr, /keyword\.json could not be generated from data\/tags\.json/);
+        await assert.rejects(access(path.join(root, 'stocks.html')), { code: 'ENOENT' });
+      });
+    });
+  }
+}
+
+test('build exits 0, regenerates keyword.json from data/tags.json, and reports valid sources', async () => {
+  await withSandbox({
+    'data/tags.json': TAGS_FIXTURE,
+    'keyword.json': '{"stale": true}\n',
+    'recommendations.json': JSON.stringify(RECOMMENDATIONS_FIXTURE),
+    'data/market-indexes.json': JSON.stringify(marketIndexesFixture()),
+  }, async root => {
+    const run = runBuild(root);
+    assert.equal(run.status, 0, run.stderr);
+    assert.match(run.stdout, /\[build\] keyword\.json: used - 1 keywords generated from data\/tags\.json/);
+    assert.match(run.stdout, /\[build\] recommendations\.json: ok - 1 market\(s\), 6 item\(s\)/);
+    assert.match(run.stdout, /\[build\] data\/market-indexes\.json: ok - 4 items/);
+    const keyword = JSON.parse(await readFile(path.join(root, 'keyword.json'), 'utf8'));
+    assert.equal(keyword.keywords[0].term_ko, '금리');
+    assert.match(run.stdout, /Build complete/);
+  });
+});
+
+test('build exits 0 and warns when recommendations.json or market-indexes.json breaks its contract', async () => {
+  const indexes = marketIndexesFixture();
+  indexes.items.reverse();
+  await withSandbox({
+    'data/tags.json': TAGS_FIXTURE,
+    'recommendations.json': JSON.stringify({ KOSPI: { safe: [], aggressive: [] } }),
+    'data/market-indexes.json': JSON.stringify(indexes),
+  }, async root => {
+    const run = runBuild(root);
+    assert.equal(run.status, 0, run.stderr);
+    assert.match(run.stderr, /\[build\] warning: recommendations\.json: invalid - lastUpdated missing or not a string/);
+    assert.match(run.stderr, /\[build\] warning: data\/market-indexes\.json: invalid - items\[0\]\.key must be "KOSPI"/);
+    assert.match(run.stdout, /Build complete/);
+  });
+});
+
+async function sha256OrNull(file) {
+  try {
+    return createHash('sha256').update(await readFile(file)).digest('hex');
+  } catch (err) {
+    if (err.code === 'ENOENT') return null;
+    throw err;
+  }
+}
+
+test('importing the build modules writes neither the repo stocks.html nor keyword.json', async () => {
+  const before = [await sha256OrNull(REPO_STOCKS_HTML), await sha256OrNull(REPO_KEYWORD_JSON)];
+  // A fresh process imports both modules and runs nothing else. An import with
+  // side effects, or a main() that runs on import, would change one of the files.
+  const imports = ['../src/build.js', '../src/keywordCloud.js']
+    .map(rel => `await import(${JSON.stringify(new URL(rel, import.meta.url).href)});`)
+    .join('\n');
+  const result = spawnSync(process.execPath, ['--input-type=module', '-e', imports], {
+    cwd: REPO_ROOT,
+    encoding: 'utf8',
+    timeout: CHILD_TIMEOUT_MS,
+  });
+  assert.equal(result.status, 0, result.stderr);
+  const after = [await sha256OrNull(REPO_STOCKS_HTML), await sha256OrNull(REPO_KEYWORD_JSON)];
+  assert.deepEqual(after, before);
 });

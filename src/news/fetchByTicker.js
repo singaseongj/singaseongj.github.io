@@ -1607,10 +1607,12 @@ export async function buildNewsFeatures(symbols, opts={}){
 
   const deepKey = String(DEEPS_API_KEY || '').trim();
   const deepKeyLooksValid = deepKey.length >= 16 && /^[A-Za-z0-9._-]+$/.test(deepKey);
+  // Same truthiness test as addDS below, so this line appears exactly when deepsearch is left out.
+  if (!DEEPS_API_KEY) console.log('[deepsearch] disabled: DEEPS_API_KEY not set');
   if (deepKey && deepKeyLooksValid) console.log('[deepsearch] enabled (7d window)');
   if (deepKey && !deepKeyLooksValid) {
     providerDisabled.add('deepsearch');
-    warnOnce('deepsearch-key', '[deepsearch] DEEPSEARCH_API_KEY format looks invalid; provider disabled');
+    warnOnce('deepsearch-key', '[deepsearch] DEEPS_API_KEY format looks invalid; provider disabled');
   }
 
   await mapLimit(uniq, NEWS_CONCURRENCY, async (sym)=>{

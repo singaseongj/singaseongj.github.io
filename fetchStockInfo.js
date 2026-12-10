@@ -5,7 +5,7 @@
 // Behavior:
 //   - Reads symbolNames.json to get the universe
 //   - If recommendations.json is stale (> RECO_TTL_HOURS), refresh using fetchByTickers
-//   - Writes recommendations.json { lastUpdated, items:[{symbol,name,...quoteFields}] }
+//   - Writes data/quotes-enhanced.json { lastUpdated, items:[{symbol,name,...quoteFields}] }
 // Notes:
 //   - Does NOT remove or alter your existing logic; this block runs only with --enhanced.
 // ==========================================================================

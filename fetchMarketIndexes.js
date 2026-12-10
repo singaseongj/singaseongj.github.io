@@ -5,16 +5,19 @@
  *   { lastUpdated, items: [KOSPI, KOSDAQ, S&P 500, NASDAQ 100] }
  *
  *   node fetchMarketIndexes.js            live fetch (Yahoo, Naver fallback for KOSPI/KOSDAQ)
- *   node fetchMarketIndexes.js --offline  copy the sample file, no network calls
+ *   node fetchMarketIndexes.js --offline  write the sample values, no network calls.
+ *                                         Requires MARKET_INDEXES_OUT, or it exits 2.
  *
  * Rules:
  *   - Never invent numbers. A symbol with no live value keeps its last good
  *     value from the existing output file (stale: true, source: "cache", original
  *     asOf). With no last good value it is written as null with source "none".
  *   - Sample values (source "sample") are never reused as last good values.
+ *   - --offline never writes to the default output file, so sample values cannot
+ *     replace live data by accident.
  *
  * Environment:
- *   MARKET_INDEXES_OUT     output path (default data/market-indexes.json)
+ *   MARKET_INDEXES_OUT     output path (default data/market-indexes.json). Required with --offline.
  *   MARKET_INDEXES_SAMPLE  offline input path (default data/sample_market_data.json)
  */
 import fs from 'node:fs/promises';
@@ -79,11 +82,19 @@ function positiveNumberOrNull(value) {
   return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null;
 }
 
-// Round to 2 decimals, half away from zero, without float noise (e.g. 1.005 -> 1.01).
+// Round to 2 decimals, half away from zero, without float noise (e.g. 1.005 -> 1.01, 64.585 -> 64.59).
+// The scaled value is cleaned to 12 significant digits before Math.round. An absolute
+// EPSILON nudge is too small once |x| is above about 2, so it cannot be used here.
 function round2(x) {
-  const r = Math.round((Math.abs(x) + Number.EPSILON) * 100) / 100;
+  const r = Math.round(Number((Math.abs(x) * 100).toPrecision(12))) / 100;
   if (r === 0) return 0;
   return x < 0 ? -r : r;
+}
+
+// Keep 12 significant digits so a derived value such as 101.005 - 100 becomes
+// 1.005 instead of 1.0049999999999955. round2 then rounds it as expected.
+function dropFloatNoise(x) {
+  return Number(x.toPrecision(12));
 }
 
 function epochSecondsToIso(seconds) {
@@ -169,9 +180,9 @@ export function buildIndexItem(key, symbol, quote) {
   let change = null;
   let changePct = null;
   if (prevClose !== null) {
-    const raw = price - prevClose;
+    const raw = dropFloatNoise(price - prevClose);
     change = round2(raw);
-    changePct = round2((raw / prevClose) * 100);
+    changePct = round2(dropFloatNoise((raw / prevClose) * 100));
   }
   return {
     key,
@@ -360,6 +371,13 @@ export function summaryLines(items) {
 
 async function main() {
   const offline = process.argv.includes('--offline');
+  if (offline && !process.env.MARKET_INDEXES_OUT) {
+    console.error(
+      'Refusing --offline: MARKET_INDEXES_OUT is not set, and the sample values would ' +
+      'overwrite data/market-indexes.json. Set MARKET_INDEXES_OUT to a scratch file to write the sample.'
+    );
+    return 2;
+  }
   const outFile = path.resolve(process.env.MARKET_INDEXES_OUT || DEFAULT_OUT_FILE);
 
   let payload;
