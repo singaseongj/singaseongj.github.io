@@ -13,9 +13,14 @@ export function annualizedVol(closes) {
   return Math.sqrt(var_) * Math.sqrt(252);
 }
 
+// Only finite numbers count as known. A null or missing vol or marketCap is unknown: it is never read as
+// zero or as a large cap. With neither input known there is no basis for a label, so this returns null.
 export function classify({ vol, marketCap }) {
-  if (vol != null && vol >= 0.35) return 'aggressive';
-  if (marketCap != null && marketCap < 2e9) return 'aggressive';
+  const volKnown = Number.isFinite(vol);
+  const capKnown = Number.isFinite(marketCap);
+  if (!volKnown && !capKnown) return null;
+  if (volKnown && vol >= 0.35) return 'aggressive';
+  if (capKnown && marketCap < 2e9) return 'aggressive';
   return 'safe';
 }
 
