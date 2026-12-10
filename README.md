@@ -25,7 +25,7 @@ The GitHub repository is still named `singaseongj.github.io`. The project is cal
 | `stocks/fx_rates/index.html` | 환율 대시보드 | FX rate detail. |
 | `stocks/keywords.html` | 키워드 트렌드 | Keyword trend page. `stock-recs.yml` creates it if missing and commits it. `stocks.html` does not link to it. |
 
-The root `index.html` is a separate site and is not part of the stock report.
+The root `index.html` is the site's front page (app guides and downloads). It links to `stocks.html`, but it is not part of the stock report.
 
 ## Data flow
 
