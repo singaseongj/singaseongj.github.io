@@ -1034,9 +1034,225 @@ async function loadRealMarketCapsBeforeSelection(markets) {
       console.warn('[MARKET_CAP] lookup failed:', e?.message || e);
     }
   }
-  const recorded = recordRealMarketCaps(entries, quotes);
-  console.log(`[MARKET_CAP] real market caps recorded for ${recorded} of ${entries.length} metric entries`);
+  const recordedYahoo = recordRealMarketCaps(entries, quotes);
+  // Keys that Yahoo gave no cap for are looked up in Finnhub (cache first, then the request budget).
+  let recordedFinnhub = 0;
+  try {
+    recordedFinnhub = await recordFinnhubMarketCaps(entries);
+  } catch (e) {
+    console.warn('[MARKET_CAP] Finnhub lookup failed:', e?.message || e);
+  }
+  const recorded = recordedYahoo + recordedFinnhub;
+  console.log(`[MARKET_CAP] real market caps recorded for ${recorded} of ${entries.length} metric entries (Yahoo ${recordedYahoo}, Finnhub ${recordedFinnhub})`);
   return recorded;
+}
+
+// === Market-cap fallback: Finnhub company profile ==========================
+// Finnhub's profile2 endpoint reports marketCapitalization in millions of the listing currency. It is used only for
+// US mega-index keys that Yahoo gave no cap for. A failed, missing, zero, non-finite or non-USD answer leaves the cap
+// unset and is not cached. No value is ever invented.
+export const FINNHUB_PROFILE_URL = 'https://finnhub.io/api/v1/stock/profile2';
+export const MARKET_CAP_CACHE_FILE = path.resolve(process.cwd(), 'data', 'cache', 'market-caps.json');
+export const MARKET_CAP_TTL_MS = 7 * DAY_MS;
+export const MARKET_CAP_PACE_MS = 1100;
+export const MARKET_CAP_TIMEOUT_MS = 10_000;
+const MARKET_CAP_DEFAULT_MAX_REQUESTS = 300;
+
+// Requests allowed per run, from MARKET_CAP_MAX_REQUESTS. A missing or invalid value gives the default of 300.
+export function marketCapRequestBudget(env = process.env) {
+  const raw = env?.MARKET_CAP_MAX_REQUESTS;
+  if (raw === undefined || String(raw).trim() === '') return MARKET_CAP_DEFAULT_MAX_REQUESTS;
+  const n = Number(raw);
+  return Number.isFinite(n) && n >= 0 ? Math.floor(n) : MARKET_CAP_DEFAULT_MAX_REQUESTS;
+}
+
+// A plain US listing symbol such as AAPL, BRK-B or BRK.B. A symbol with an exchange suffix (.KS, .HK, ...) is not.
+function isPlainUsSymbol(symbol) {
+  return /^[A-Z]{1,5}([.-][A-Z]{1,2})?$/.test(normalizeSymbolKey(symbol));
+}
+
+// Market cap in dollars from a profile2 response, or null. The value is converted only when the currency is USD, or
+// when no currency is given and the symbol is a plain US listing.
+export function marketCapDollarsFromProfile(profile, symbol) {
+  const millions = Number(profile?.marketCapitalization);
+  if (!Number.isFinite(millions) || millions <= 0) return null;
+  const currency = profile?.currency == null ? '' : normalizeSymbolKey(profile.currency);
+  if (currency === '') {
+    if (!isPlainUsSymbol(symbol)) return null;
+  } else if (currency !== 'USD') {
+    return null;
+  }
+  return millions * 1e6;
+}
+
+// The key comes from options.apiKey when given, otherwise from FINNHUB_API_KEY. Returns '' when there is none.
+function resolveFinnhubKey(options = {}) {
+  const key = options.apiKey !== undefined ? options.apiKey : process.env.FINNHUB_API_KEY;
+  return typeof key === 'string' ? key.trim() : '';
+}
+
+async function discardResponseBody(res) {
+  try { await res?.body?.cancel?.(); } catch {}
+}
+
+// One profile2 request. The key is sent only in the X-Finnhub-Token header. Returns { cap, rateLimited }, where cap
+// is dollars or null, and rateLimited is true for a 429.
+async function requestFinnhubProfile(symbol, { apiKey, fetch: doFetch }) {
+  let res;
+  try {
+    res = await doFetch(`${FINNHUB_PROFILE_URL}?symbol=${encodeURIComponent(symbol)}`, {
+      headers: { 'X-Finnhub-Token': apiKey },
+      signal: AbortSignal.timeout(MARKET_CAP_TIMEOUT_MS)
+    });
+  } catch {
+    return { cap: null, rateLimited: false }; // network error or timeout
+  }
+  if (!res?.ok) {
+    await discardResponseBody(res);
+    return { cap: null, rateLimited: res?.status === 429 };
+  }
+  let profile;
+  try {
+    profile = await res.json();
+  } catch {
+    return { cap: null, rateLimited: false };
+  }
+  return { cap: marketCapDollarsFromProfile(profile, symbol), rateLimited: false };
+}
+
+// Market cap in dollars for one US symbol from Finnhub, or null. Returns null without any request when no key is set,
+// and for every failure: non-OK status (429 included), network error, timeout, missing or non-positive value, and a
+// non-USD currency. options.apiKey defaults to FINNHUB_API_KEY, options.fetch defaults to the global fetch.
+export async function fetchFinnhubMarketCap(symbol, options = {}) {
+  const sym = normalizeSymbolKey(symbol);
+  const apiKey = resolveFinnhubKey(options);
+  if (!sym || !apiKey) return null;
+  const { cap } = await requestFinnhubProfile(sym, { apiKey, fetch: options.fetch ?? globalThis.fetch });
+  return cap;
+}
+
+// Cache file: { version: 1, entries: { SYMBOL: { marketCap, fetchedAt } } }. A missing, unreadable or other-version
+// file starts empty.
+export async function readMarketCapCache(file = MARKET_CAP_CACHE_FILE) {
+  try {
+    const parsed = JSON.parse(await fs.readFile(file, 'utf8'));
+    if (parsed?.version === 1 && parsed.entries && typeof parsed.entries === 'object' && !Array.isArray(parsed.entries)) {
+      return { version: 1, entries: { ...parsed.entries } };
+    }
+  } catch {}
+  return { version: 1, entries: {} };
+}
+
+// The cached cap of an entry, or null when it is missing, not a positive number, or not younger than the TTL.
+function freshCachedCap(entry, nowMs) {
+  const cap = Number(entry?.marketCap);
+  const fetchedMs = Date.parse(entry?.fetchedAt);
+  if (!(Number.isFinite(cap) && cap > 0) || !Number.isFinite(fetchedMs)) return null;
+  const age = nowMs - fetchedMs;
+  return age >= 0 && age < MARKET_CAP_TTL_MS ? cap : null;
+}
+
+// Market caps for the given symbols, as a Map of SYMBOL to dollars. A fresh cache entry is used without a request.
+// Other symbols are fetched from Finnhub, at most one request per MARKET_CAP_PACE_MS and at most maxRequests per run.
+// Only successful values are cached. The run stops early on a 429 and logs how many symbols were skipped.
+// Options: apiKey, fetch, cachePath, now, sleep, maxRequests (default from MARKET_CAP_MAX_REQUESTS), log.
+export async function lookupFinnhubMarketCaps(symbols, options = {}) {
+  const log = options.log ?? ((msg) => console.log(msg));
+  const cachePath = options.cachePath ?? MARKET_CAP_CACHE_FILE;
+  const now = options.now ?? (() => Date.now());
+  const sleepFn = options.sleep ?? sleep;
+  const doFetch = options.fetch ?? globalThis.fetch;
+  const maxRequests = Number.isFinite(options.maxRequests)
+    ? Math.max(0, Math.floor(options.maxRequests))
+    : marketCapRequestBudget();
+  const apiKey = resolveFinnhubKey(options);
+
+  const wanted = [...new Set((symbols || []).map(normalizeSymbolKey).filter(Boolean))];
+  const cache = await readMarketCapCache(cachePath);
+  const caps = new Map();
+  const toFetch = [];
+  const nowMs = now();
+  for (const sym of wanted) {
+    const entry = Object.hasOwn(cache.entries, sym) ? cache.entries[sym] : undefined;
+    const cached = freshCachedCap(entry, nowMs);
+    if (cached !== null) caps.set(sym, cached);
+    else toFetch.push(sym);
+  }
+  if (!toFetch.length) return caps;
+  if (!apiKey) {
+    log('[market-caps] FINNHUB_API_KEY not set; skipping cap lookup');
+    return caps;
+  }
+
+  let requests = 0;
+  let fetchedNew = 0;
+  let dirty = false;
+  let stop = null; // { reason, from }: the index of the first symbol that was not looked up
+  let lastStart = null;
+  for (let i = 0; i < toFetch.length; i++) {
+    if (requests >= maxRequests) {
+      stop = { reason: 'budget', from: i };
+      break;
+    }
+    if (lastStart !== null) {
+      const wait = lastStart + MARKET_CAP_PACE_MS - now();
+      if (wait > 0) await sleepFn(wait);
+    }
+    lastStart = now();
+    requests++;
+    const sym = toFetch[i];
+    const { cap, rateLimited } = await requestFinnhubProfile(sym, { apiKey, fetch: doFetch });
+    if (cap !== null) {
+      caps.set(sym, cap);
+      cache.entries[sym] = { marketCap: cap, fetchedAt: new Date(now()).toISOString() };
+      fetchedNew++;
+      dirty = true;
+    } else {
+      log(`[market-caps] ${sym}: no usable market cap from Finnhub`);
+    }
+    if (rateLimited) {
+      stop = { reason: 'rate-limit', from: i + 1 };
+      break;
+    }
+  }
+
+  if (stop) {
+    const skipped = toFetch.length - stop.from;
+    if (stop.reason === 'budget') log(`[market-caps] request budget of ${maxRequests} reached; skipped ${skipped} symbol(s)`);
+    else log(`[market-caps] Finnhub rate limit (429); stopped early and skipped ${skipped} symbol(s)`);
+  }
+  log(`[market-caps] ${requests} request(s), ${fetchedNew} new value(s)`);
+
+  if (dirty) {
+    try {
+      await fs.mkdir(path.dirname(cachePath), { recursive: true });
+      await writeAtomically(cachePath, JSON.stringify({ version: 1, entries: cache.entries }, null, 2));
+    } catch (e) {
+      log(`[market-caps] could not write cache: ${e?.message || e}`);
+    }
+  }
+  return caps;
+}
+
+// Records Finnhub caps on the US mega-index entries that still have no recorded cap after the Yahoo quotes. Only
+// entries with a metrics object are looked up. The value goes through recordRealMarketCaps, which accepts only a
+// positive finite USD cap. Returns how many metrics entries were updated.
+export async function recordFinnhubMarketCaps(entries, options = {}) {
+  const lookupMetrics = options.lookupMetrics ?? getMetricsForEntry;
+  const missing = [];
+  for (const entry of entries || []) {
+    if (!entry?.market || !entry?.name || !entry?.ticker) continue;
+    // Only US mega-index keys are looked up in Finnhub. KRX listings are never sent.
+    if (!isUsMegaIndexMarket(entry.market) || !isPlainUsSymbol(entry.ticker)) continue;
+    const metrics = lookupMetrics(entry.market, entry.name) || lookupMetrics(entry.market, entry.ticker);
+    if (!metrics || typeof metrics !== 'object' || realMarketCap(metrics) !== null) continue;
+    missing.push(entry);
+  }
+  const symbols = [...new Set(missing.map(e => e.ticker))];
+  if (!symbols.length) return 0;
+  const caps = await lookupFinnhubMarketCaps(symbols, options);
+  const quotes = [...caps].map(([symbol, marketCap]) => ({ symbol, marketCap }));
+  return recordRealMarketCaps(missing, quotes, lookupMetrics);
 }
 
 function isLargeCapSafeCandidate(market, name) {

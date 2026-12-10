@@ -36,6 +36,7 @@ Every page data file has a generator except `data/keyword_trends.csv` and `data/
 
 Notes:
 - `node fetchStockInfo.js` reads prices from the Yahoo Finance chart API (and from KIS when its credentials are set), fills in sectors and search links, and writes `recommendations.json` in the repository root. `--force` always rebuilds. Without `--skip-fresh`, a file modified less than 6 hours ago is rebuilt anyway. With `--skip-fresh`, the run exits early. `npm run stocks:refresh` is the same as `node fetchStockInfo.js --force`.
+- Market caps for the US mega-index keys (S&P 500 and NASDAQ 100) come from Yahoo quotes first, then from Finnhub's company profile (`profile2`) through the `FINNHUB_API_KEY` repository secret, with a 7-day cache in `data/cache/market-caps.json`. A cap that no source reports stays unset, and no cap is ever invented.
 - `npm run build:recs` runs `src/index.js`, which also writes `recommendations.json`. The scheduled workflows use `fetchStockInfo.js`.
 - `node fetchMarketIndexes.js` writes `data/market-indexes.json`. If one symbol has no live value, the last good value is kept with `stale: true` and `source: "cache"`. A symbol with no good value is written with `null` numbers and `source: "none"`. Values are never invented.
 - `node fetchMarketIndexes.js --offline` writes sample values from `data/sample_market_data.json`, and every item has `source: "sample"`. Use it only for local layout checks. Set `MARKET_INDEXES_OUT` to a scratch path so real data is not overwritten, and never commit sample output.

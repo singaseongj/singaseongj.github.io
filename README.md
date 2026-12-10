@@ -170,6 +170,10 @@ The script has no freshness check of its own. `stock-recs.yml` runs it every six
 node fetchNews.js
 ```
 
+## Market caps
+
+The market caps of the S&P 500 and NASDAQ 100 keys come from Yahoo quotes. Keys that Yahoo returns no cap for are looked up in Finnhub's company profile with the `FINNHUB_API_KEY` secret, and the results are cached for 7 days in `data/cache/market-caps.json`. No cap is invented: a key that no source reports stays without a market cap.
+
 ## Market indexes
 
 `fetchMarketIndexes.js` writes `data/market-indexes.json` for KOSPI, KOSDAQ, S&P 500 and NASDAQ 100. It reads the Yahoo Finance chart API. For KOSPI and KOSDAQ it falls back to Naver's realtime API.
