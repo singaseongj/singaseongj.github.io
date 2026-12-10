@@ -1,6 +1,7 @@
 import fs from 'fs/promises';
 import { existsSync } from 'fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { setDefaultResultOrder } from 'node:dns';
@@ -35,7 +36,7 @@ const SERIES_KEYS = ['USD', 'JPY100', 'EUR', 'CNY', 'GBP', 'HKD', 'GOLD', 'BTC',
 const TROY_OUNCE_TO_GRAM = 31.1034768;
 
 const blankSeries = () => Object.fromEntries(SERIES_KEYS.map(key => [key, []]));
-const historyFileForYear = (year) => path.join(OUT_DIR, `${HISTORY_PREFIX}${year}.json`);
+const historyFileForYear = (year, dir = OUT_DIR) => path.join(dir, `${HISTORY_PREFIX}${year}.json`);
 
 function normalizeHistoryFilename(value) {
   if (typeof value !== 'string') return null;
@@ -249,7 +250,7 @@ async function getText(url,{retries=3,base=400,headers,timeoutMs=10000}={}) {
   throw err;
 }
 
-function itemsFromRates(map) {
+export function itemsFromRates(map) {
   return [
     { label:'1 USD',   amount:1,   from:'USD', to:'KRW', krw: map.USD_KRW ?? null },
     { label:'100 JPY', amount:100, from:'JPY', to:'KRW', krw: map.JPY100_KRW ?? null },
@@ -664,11 +665,13 @@ async function fetchGoldPriceFromDataApi(year) {
   return { series, latest };
 }
 
-async function fetchUsdKrwSeries(year) {
+// Daily <currency>/KRW rates for one year from the Frankfurter time-series API, keyed by YYYY-MM-DD.
+// Days with no published rate (weekends, holidays) are simply absent from the map.
+export async function fetchFrankfurterKrwSeries(currency, year) {
   const now = nowKST();
   const startDateStr = `${year}-01-01`;
   const endDateStr = now.getFullYear() === year ? formatDateYYYYMMDD(now) : `${year}-12-31`;
-  const url = `https://api.frankfurter.app/${startDateStr}..${endDateStr}?from=USD&to=KRW`;
+  const url = `https://api.frankfurter.app/${startDateStr}..${endDateStr}?from=${currency}&to=KRW`;
   const data = await getJson(url, { retries: 2, base: 600 });
   const map = new Map();
   for (const [date, value] of Object.entries(data?.rates ?? {})) {
@@ -679,6 +682,14 @@ async function fetchUsdKrwSeries(year) {
     map.set(date, rate);
   }
   return map;
+}
+
+async function fetchUsdKrwSeries(year) {
+  return fetchFrankfurterKrwSeries('USD', year);
+}
+
+function fetchCnyKrwSeries(year) {
+  return fetchFrankfurterKrwSeries('CNY', year);
 }
 
 async function fetchYahooDailySeries(symbol, startMs, endMs) {
@@ -1310,8 +1321,8 @@ async function saveManifest(manifest) {
   return saved;
 }
 
-async function readYearHistory(year) {
-  const file = historyFileForYear(year);
+export async function readYearHistory(year, dir = OUT_DIR) {
+  const file = historyFileForYear(year, dir);
   let raw;
   try {
     raw = await fs.readFile(file, 'utf-8');
@@ -1335,7 +1346,7 @@ async function readYearHistory(year) {
   return { year, series, updatedAt: parsed?.updatedAt ?? null };
 }
 
-async function writeYearHistory(data) {
+export async function writeYearHistory(data, dir = OUT_DIR) {
   const { year } = data;
   const payload = {
     year,
@@ -1346,7 +1357,7 @@ async function writeYearHistory(data) {
       return acc;
     }, {}),
   };
-  await writeJsonAtomic(historyFileForYear(year), JSON.stringify(payload, null, 2));
+  await writeJsonAtomic(historyFileForYear(year, dir), JSON.stringify(payload, null, 2));
 }
 
 async function migrateLegacyHistory(legacy) {
@@ -1518,6 +1529,88 @@ async function updateHistory(snapshot, options = {}) {
   return await saveManifest(manifest);
 }
 
+// Currency items that the rate providers supply. Gold, bitcoin and the indexes are not provider items
+// (setItemValue fills them later), so they are left out here; otherwise every run would call every provider.
+const PROVIDER_CURRENCY_KEYS = new Set(['USD', 'JPY100', 'EUR', 'CNY', 'GBP', 'HKD']);
+
+function isMissingProviderValue(item) {
+  return Boolean(item) && PROVIDER_CURRENCY_KEYS.has(keyFromItem(item)) && !Number.isFinite(item.krw);
+}
+
+// Runs the providers in order. The first one that answers gives the item list. Each later provider is
+// called only while some currency is still null, and it fills only those nulls, matched by label. A
+// numeric value is never replaced. Each filled currency logs one line naming the provider.
+export async function collectProviderItems(providers, { log = console.log, warn = console.warn } = {}) {
+  let items = null;
+  for (const provider of providers) {
+    if (items && !items.some(isMissingProviderValue)) break;
+    let result;
+    try {
+      result = await provider();
+    } catch (err) {
+      warn(`[FX] Provider failed: ${provider.name}: ${err.message}`);
+      continue;
+    }
+    if (!Array.isArray(result)) continue;
+    if (!items) {
+      items = result;
+      continue;
+    }
+    for (const item of items) {
+      if (!isMissingProviderValue(item)) continue;
+      const match = result.find(candidate => candidate?.label === item.label);
+      if (Number.isFinite(match?.krw)) {
+        item.krw = match.krw;
+        log(`[FX] ${item.label} filled from ${provider.name}`);
+      }
+    }
+  }
+  return items;
+}
+
+// Returns the CNY points for days of `year` that `series` has no point for. Existing points are never
+// touched. Each new point uses the same format as the other daily points (KST midnight, numeric v).
+export function missingCnyDayPoints(series, ratesByDay, year) {
+  const haveDays = new Set();
+  for (const point of Array.isArray(series) ? series : []) {
+    if (point && typeof point.t === 'string') haveDays.add(point.t.slice(0, 10));
+  }
+  const added = [];
+  const days = Array.from(ratesByDay?.entries() ?? []).sort((a, b) => a[0].localeCompare(b[0]));
+  for (const [day, rate] of days) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) continue;
+    if (Number(day.slice(0, 4)) !== year) continue;
+    if (haveDays.has(day)) continue;
+    const v = Number(Number(rate).toFixed(2));
+    if (!Number.isFinite(v) || v <= 0) continue;
+    added.push({ t: `${day}T00:00:00+09:00`, v });
+  }
+  return added;
+}
+
+// Adds missing CNY days to the year's history file, from Frankfurter CNY->KRW. If the request fails the
+// file is left untouched and a warning is logged. The write goes through writeYearHistory (atomic).
+export async function backfillCnyHistory(year, {
+  dir = OUT_DIR,
+  fetchSeries = fetchCnyKrwSeries,
+  warn = console.warn,
+} = {}) {
+  let ratesByDay;
+  try {
+    ratesByDay = await fetchSeries(year);
+  } catch (err) {
+    warn(`[FX] CNY history backfill skipped; history left unchanged: ${err.message}`);
+    return { added: [] };
+  }
+  const history = await readYearHistory(year, dir);
+  const added = missingCnyDayPoints(history.series.CNY, ratesByDay, year);
+  if (!added.length) return { added };
+  history.series.CNY = [...history.series.CNY, ...added]
+    .sort((a, b) => new Date(a.t) - new Date(b.t));
+  await writeYearHistory(history, dir);
+  return { added };
+}
+
 async function main(){
   await fs.mkdir(OUT_DIR, { recursive:true });
 
@@ -1534,24 +1627,13 @@ async function main(){
     }
   }
 
-  let items = null;
   const providers = [naverProvider];
   if (process.env.USE_EXIM_FX_BACKUP === '1') {
     providers.push(eximProvider);
   }
   providers.push(frankfurterProvider, exchangerateHostProvider);
 
-  for (const p of providers) {
-    try {
-      items = await p();
-      if (items.some(x => Number.isFinite(x?.krw))) { 
-        // Found at least one numeric value
-        break;
-      }
-    } catch(e) {
-      console.warn(`[FX] Provider failed: ${p.name}: ${e.message}`);
-    }
-  }
+  let items = await collectProviderItems(providers);
 
   if (!items) {
     if (Array.isArray(previousSnapshot?.items)) {
@@ -1629,6 +1711,17 @@ async function main(){
   await writeJsonAtomic(OUT, JSON.stringify(out, null, 2));
   console.log(`FX: wrote ${OUT} at ${out.lastUpdated}`);
 
+  // Fill CNY gaps before the history merge. updateHistory then reads the filled year file and rewrites
+  // the legacy combined fx_history.json from it, which the workflow checks.
+  try {
+    const backfill = await backfillCnyHistory(nowKST().getFullYear());
+    if (backfill.added.length) {
+      console.log(`[FX] CNY history: backfilled ${backfill.added.length} missing day(s)`);
+    }
+  } catch (err) {
+    console.warn(`[FX] CNY history backfill failed: ${err.message}`);
+  }
+
   // append/update rolling history
   const extraSeries = {};
   if (commodityData?.goldSeries?.length) {
@@ -1650,4 +1743,8 @@ async function main(){
   });
 }
 
-main().catch(e => { console.error(redactSecrets(e?.stack || e)); process.exit(1); });
+// Run only when executed directly, so importing this module runs nothing (same guard as fetchMarketIndexes.js).
+const isMain = Boolean(process.argv[1]) && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isMain) {
+  main().catch(e => { console.error(redactSecrets(e?.stack || e)); process.exit(1); });
+}
