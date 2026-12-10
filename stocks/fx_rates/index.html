@@ -8,58 +8,14 @@
 
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
-  <title>환율 대시보드</title>
+  <title>환율 대시보드 | 데일리 주식 리포트</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
-  
-  <!-- 향상된 polyfill -->
-  <script>
-    // 더 강력한 polyfill
-    (function() {
-      // String prototype 보강
-      if (!String.prototype.startsWith) {
-        String.prototype.startsWith = function(searchString, position) {
-          position = position || 0;
-          return this.substr(position, searchString.length) === searchString;
-        };
-      }
 
-      if (!String.prototype.endsWith) {
-        String.prototype.endsWith = function(searchString, length) {
-          if (length === undefined || length > this.length) {
-            length = this.length;
-          }
-          return this.substring(length - searchString.length, length) === searchString;
-        };
-      }
-
-      // Object.assign polyfill
-      if (!Object.assign) {
-        Object.assign = function(target) {
-          if (target == null) {
-            throw new TypeError('Cannot convert undefined or null to object');
-          }
-          var to = Object(target);
-          for (var index = 1; index < arguments.length; index++) {
-            var nextSource = arguments[index];
-            if (nextSource != null) {
-              for (var nextKey in nextSource) {
-                if (Object.prototype.hasOwnProperty.call(nextSource, nextKey)) {
-                  to[nextKey] = nextSource[nextKey];
-                }
-              }
-            }
-          }
-          return to;
-        };
-      }
-    })();
-  </script>
-  
-  <!-- Chart.js 안정적인 버전 -->
+  <!-- Chart.js (pinned to the 3.x build this dashboard was written against) -->
   <script src="https://cdn.jsdelivr.net/npm/chart.js@3.9.1/dist/chart.min.js"></script>
-  
+
   <style>
     :root{ --bg:#0b1020; --card:#141a31; --ink:#dfe7ff; --muted:#9fb2ff66; --accent:#8fb4ff; }
     *{ box-sizing:border-box }
@@ -100,17 +56,20 @@
     .back-btn svg{ width:18px; height:18px }
     .back-btn:hover{ background:#1a2450; border-color:#3a4aa0; color:#fff }
     .back-btn:focus-visible{ outline:2px solid #8fb4ff; outline-offset:3px }
+    .back-text{ display:inline-block; margin-bottom:12px; font-size:13px; color:#cfe1ff; text-decoration:none }
+    .back-text:hover{ color:#fff; text-decoration:underline }
     .error-card { background: #2a1a1a; border-color: #ff4444; color: #ffcccc; }
   </style>
 </head>
 <body>
   <header>
-    <a href="../../stocks.html" class="back-btn" aria-label="주식 페이지로 돌아가기">
+    <a href="../../stocks.html" class="back-btn" aria-label="주식 리포트 메인으로 돌아가기">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M15 6l-6 6 6 6"></path>
         <path d="M9 12h12"></path>
       </svg>
     </a>
+    <div><a href="../../stocks.html" class="back-text">← 주식 리포트 메인</a></div>
     <h1>환율 대시보드</h1>
     <div class="meta">
       <span>데이터 파일: <span id="data-files"></span></span>
@@ -157,21 +116,32 @@
   <main id="grid"></main>
 
   <div class="footer">
-    <p>설명: 각 카드에는 해당 자산의 KRW 선형 차트가 표시됩니다. 일본 JPY는 <strong>100엔</strong>, 금은 <strong>1그램</strong>, 비트코인은 <strong>1 BTC</strong> 기준입니다.</p>
+    <p>설명: 각 카드에는 해당 자산의 KRW 선형 차트가 표시됩니다. 일본 JPY는 <strong>100엔</strong>, 금은 <strong>1그램</strong>, 비트코인은 <strong>1 BTC</strong> 기준입니다. 0 이하의 값은 잘못된 값으로 보고 차트에서 제외합니다.</p>
   </div>
 
   <script>
-    // 전역 에러 핸들러 추가
+    // Global error handler: shows a message card instead of a silent blank page.
     window.addEventListener('error', function(e) {
-      console.error('Global error:', e.error);
-      showErrorMessage('페이지 오류: ' + e.error.message);
+      console.error('Global error:', e.error || e.message);
+      showErrorMessage('페이지 오류: ' + (e.error?.message || e.message || '알 수 없는 오류'));
     });
 
+    /** Renders an error card with text nodes only (no HTML from runtime messages). */
     function showErrorMessage(message) {
       const grid = document.getElementById('grid');
-      if (grid) {
-        grid.innerHTML = `<div class="card error-card"><h2>오류</h2><p>${message}</p><p class="muted">브라우저 콘솔을 확인해주세요.</p></div>`;
-      }
+      if (!grid) return;
+      grid.replaceChildren();
+      const card = document.createElement('div');
+      card.className = 'card error-card';
+      const title = document.createElement('h2');
+      title.textContent = '오류';
+      const text = document.createElement('p');
+      text.textContent = String(message);
+      const hint = document.createElement('p');
+      hint.className = 'muted';
+      hint.textContent = '브라우저 콘솔을 확인해주세요.';
+      card.append(title, text, hint);
+      grid.append(card);
     }
 
     const fmtKRW = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 2 });
@@ -188,8 +158,10 @@
       { key: 'KOSPI', title: 'KOSPI 지수', unit: 'pt ' },
     ];
     const SERIES_KEYS = SERIES_META.map(meta => meta.key);
+    // All data files live next to this page (stocks/fx_rates/), so every URL is relative.
     const HISTORY_PREFIX = 'fx_history';
-    const HISTORY_MANIFEST_URL = `/stocks/fx_rates/${HISTORY_PREFIX}_manifest.json`;
+    const HISTORY_MANIFEST_FILE = `${HISTORY_PREFIX}_manifest.json`;
+    const HISTORY_MANIFEST_URL = `./${HISTORY_MANIFEST_FILE}`;
 
     const crosshairPlugin = {
       id: 'fxCrosshair',
@@ -212,7 +184,7 @@
       }
     };
 
-    // Chart.js 로딩 확인 및 초기화를 안전하게 처리
+    // Chart.js is loaded synchronously in <head>, so it is either available now or failed to load.
     let chartInitialized = false;
     function checkChartJS() {
       if (typeof Chart === 'undefined') {
@@ -226,17 +198,9 @@
     function initChart() {
       if (chartInitialized) return true;
       if (!checkChartJS()) return false;
-      
       try {
-        // Chart.js v3에서는 plugin 등록 방식이 다름
-        if (Chart.register) {
-          Chart.register(crosshairPlugin);
-        } else {
-          // 구버전 대응
-          Chart.pluginService?.register?.(crosshairPlugin);
-        }
+        Chart.register(crosshairPlugin);
         chartInitialized = true;
-        console.log('Chart.js 초기화 완료');
         return true;
       } catch (error) {
         console.error('Chart.js 초기화 오류:', error);
@@ -250,7 +214,6 @@
     let historyData = { lastUpdated: null, series: createEmptySeries(), years: [] };
     let activeRange = '7';
     const charts = new Map();
-    const MS_IN_DAY = 24 * 60 * 60 * 1000;
     const inputDateFormatter = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit' });
     const rangeButtons = Array.from(document.querySelectorAll('.btn[data-range]'));
     const presetRangeButtons = rangeButtons.filter(btn => btn.dataset.range !== 'custom');
@@ -281,54 +244,20 @@
       const year = Math.trunc(num);
       if (year < 1900 || year > 9999) return null;
       const fileName = `${HISTORY_PREFIX}${year}.json`;
-      const path = `/stocks/fx_rates/${fileName}`;
-      return { url: path, label: path, year };
+      return { url: fileName, label: fileName, year };
     }
 
     function manifestEntryFromString(raw) {
-      if (typeof raw !== 'string' && !(raw instanceof String)) return null;
       const trimmed = safeString(raw).trim();
       if (!trimmed) return null;
-      if (/^\d{4}$/.test(trimmed)) {
-        return manifestEntryFromYear(Number(trimmed));
-      }
-      const hasProtocol = /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed);
-      if (hasProtocol) {
-        const base = trimmed.split(/[?#]/)[0];
-        const match = base.match(/(\d{4})/);
-        const year = match ? Number(match[1]) : null;
-        return { url: trimmed, label: trimmed, year: Number.isFinite(year) ? Math.trunc(year) : null };
-      }
-      let path = trimmed;
-      let suffix = '';
-      const suffixIndex = path.search(/[?#]/);
-      if (suffixIndex !== -1) {
-        suffix = path.slice(suffixIndex);
-        path = path.slice(0, suffixIndex);
-      }
-      path = path.replace(/^(\.{1,2}\/)+/, '');
-      path = path.replace(/^\/+/, '');
-      if (!path) return null;
-      const fxDirPrefix = 'stocks/fx_rates/';
-      if (path.slice(0, fxDirPrefix.length) === fxDirPrefix) {
-        path = path.slice(fxDirPrefix.length);
-      }
-      const manifestPrefix = `${HISTORY_PREFIX}_manifest`;
-      if (path.slice(0, manifestPrefix.length) === manifestPrefix) return null;
-      if (path.slice(-5) !== '.json') {
-        path = `${path}.json`;
-      }
-      if (path.slice(0, HISTORY_PREFIX.length) !== HISTORY_PREFIX) {
-        const yearMatch = path.match(/(\d{4})/);
-        if (yearMatch) {
-          path = `${HISTORY_PREFIX}${yearMatch[1]}.json`;
-        }
-      }
-      const basePath = `/stocks/fx_rates/${path}`;
-      const fetchPath = suffix ? `${basePath}${suffix}` : basePath;
-      const match = path.match(/(\d{4})/);
-      const year = match ? Number(match[1]) : null;
-      return { url: fetchPath, label: basePath, year: Number.isFinite(year) ? Math.trunc(year) : null };
+      if (/^\d{4}$/.test(trimmed)) return manifestEntryFromYear(Number(trimmed));
+      // Accept only plain JSON file names in this directory (written as "name.json", "./name.json"
+      // or "stocks/fx_rates/name.json"). Absolute URLs and other paths are ignored.
+      const name = trimmed.replace(/^(\.\/)+/, '').replace(/^stocks\/fx_rates\//, '');
+      if (!/^[A-Za-z0-9_.-]+\.json$/.test(name)) return null;
+      if (name === HISTORY_MANIFEST_FILE) return null;
+      const yearMatch = name.match(/(\d{4})/);
+      return { url: name, label: name, year: yearMatch ? Number(yearMatch[1]) : null };
     }
 
     function manifestEntryFromDescriptor(value) {
@@ -526,18 +455,12 @@
       return { t: d.toISOString(), v: value };
     }
 
-    function restorePreviousNonZeroPrice(points) {
-      let previousNonZero = null;
-      const restored = [];
-      for (const point of points) {
-        if (point.v !== 0) {
-          previousNonZero = point.v;
-          restored.push(point);
-        } else if (previousNonZero !== null) {
-          restored.push({ ...point, v: previousNonZero });
-        }
-      }
-      return restored;
+    /**
+     * A zero or negative price is invalid. Such points are dropped rather than filled
+     * with an earlier price, so the chart never shows a value that was not observed.
+     */
+    function dropNonPositivePoints(points) {
+      return points.filter(p => Number.isFinite(p.v) && p.v > 0);
     }
 
     function filterByRange(points, range) {
@@ -565,7 +488,7 @@
     }
 
     function makeDataset(points) {
-      // 날짜를 밀리초로 변환하여 숫자형 타임스탬프 사용
+      // Use numeric millisecond timestamps for the linear x axis.
       const data = points.map(p => ({
         x: new Date(p.t).getTime(),
         y: p.v
@@ -596,14 +519,14 @@
           x: {
             type: 'linear',
             grid: { color: '#233060', lineWidth: 0.7 },
-            ticks: { 
-              color: '#cfe1ff', 
-              padding: 6, 
+            ticks: {
+              color: '#cfe1ff',
+              padding: 6,
               maxTicksLimit: 14,
               callback: function(value) {
                 const date = new Date(value);
-                return date.toLocaleDateString('ko-KR', { 
-                  month: 'short', 
+                return date.toLocaleDateString('ko-KR', {
+                  month: 'short',
                   day: 'numeric',
                   timeZone: 'Asia/Seoul'
                 });
@@ -612,9 +535,9 @@
           },
           y: {
             grid: { color: '#233060', lineWidth: 0.7 },
-            ticks: { 
-              color: '#cfe1ff', 
-              padding: 6, 
+            ticks: {
+              color: '#cfe1ff',
+              padding: 6,
               callback: function(value) {
                 return `${meta.unit}${fmtKRW.format(value)}`;
               }
@@ -850,7 +773,7 @@
 
       const first = new Date(points[0].t).getTime();
       const last = new Date(points[points.length - 1].t).getTime();
-      
+
       xScale.min = first;
       xScale.max = last;
     }
@@ -882,6 +805,12 @@
       currentLine.textContent = `현재: ${latest.unit}${fmtKRW.format(latest.nowVal)}${diffText}`;
       statEl.appendChild(currentLine);
 
+      const observed = document.createElement('div');
+      observed.className = 'muted';
+      const observedText = latest.lastAt ? `마지막 관측: ${formatKST(latest.lastAt)}` : '관측값 없음';
+      observed.textContent = latest.inRange === false ? `${observedText} · 선택 기간에 관측값 없음` : observedText;
+      statEl.appendChild(observed);
+
       const highlight = highlightPoints.get(metaKey);
       if (highlight) {
         const highlightLine = document.createElement('div');
@@ -894,10 +823,10 @@
     function updateDataFilesIndicator(manifestEntries, loadedEntries) {
       const el = document.getElementById('data-files');
       if (!el) return;
-      el.innerHTML = '';
+      el.replaceChildren();
       el.append(document.createTextNode('매니페스트: '));
       const manifestCode = document.createElement('code');
-      manifestCode.textContent = HISTORY_MANIFEST_URL;
+      manifestCode.textContent = HISTORY_MANIFEST_FILE;
       el.append(manifestCode);
 
       const entries = Array.isArray(manifestEntries) ? manifestEntries : [];
@@ -911,14 +840,11 @@
       let missing = false;
       entries.forEach((entry, idx) => {
         const code = document.createElement('code');
-        const label = entry?.label || entry?.url || '';
-        code.textContent = label;
+        code.textContent = entry?.label || entry?.url || '';
         if (!loadedSet.has(entry.url)) {
           code.classList.add('muted');
           code.title = '로드 실패';
           missing = true;
-        } else if (entry.url && entry.url !== label) {
-          code.title = entry.url;
         }
         el.append(code);
         if (idx < entries.length - 1) {
@@ -935,100 +861,81 @@
     }
 
     async function loadHistory() {
-      try {
-        console.log('매니페스트 로딩 시작:', HISTORY_MANIFEST_URL);
-        const res = await fetch(HISTORY_MANIFEST_URL, { cache: 'no-cache' });
-        if (!res.ok) throw new Error(`매니페스트 HTTP ${res.status}`);
-        
-        const manifest = await res.json();
-        console.log('매니페스트 로딩 완료:', manifest);
-        
-        const manifestEntries = parseManifestEntries(manifest);
-        const combined = createEmptySeries();
-        const loadedEntries = [];
+      const res = await fetch(HISTORY_MANIFEST_URL, { cache: 'no-cache' });
+      if (!res.ok) throw new Error(`매니페스트 HTTP ${res.status}`);
+      const manifest = await res.json();
 
-        for (const entry of manifestEntries) {
-          try {
-            console.log('데이터 파일 로딩:', entry.url);
-            const yearRes = await fetch(entry.url, { cache: 'no-cache' });
-            if (!yearRes.ok) throw new Error(`HTTP ${yearRes.status}`);
-            const yearData = await yearRes.json();
-            const derivedYear = Number.isFinite(entry.year) ? entry.year : Number(yearData?.year);
-            const normalizedYear = Number.isFinite(derivedYear) ? Math.trunc(derivedYear) : null;
-            loadedEntries.push({ ...entry, year: normalizedYear });
-            
-            for (const key of SERIES_KEYS) {
-              const arr = Array.isArray(yearData.series?.[key]) ? yearData.series[key] : [];
-              for (const point of arr) {
-                const np = normalizePoint(point);
-                if (np) combined[key].push(np);
-              }
-            }
-            console.log('데이터 파일 로딩 완료:', entry.url);
-          } catch (err) {
-            const label = entry.label || entry.url || '연도별';
-            console.warn(`[FX] ${label} 데이터 로드 실패`, err);
-          }
-        }
+      const manifestEntries = parseManifestEntries(manifest);
+      const combined = createEmptySeries();
+      const loadedEntries = [];
 
-        // 데이터 정렬 및 중복 제거
-        for (const key of SERIES_KEYS) {
-          const sorted = combined[key]
-            .filter(p => p && typeof p.t === 'string' && typeof p.v === 'number')
-            .sort((a, b) => new Date(a.t) - new Date(b.t));
-          const deduped = [];
-          for (const point of sorted) {
-            const last = deduped[deduped.length - 1];
-            if (last && last.t === point.t) {
-              deduped[deduped.length - 1] = point;
-            } else {
-              deduped.push(point);
+      for (const entry of manifestEntries) {
+        try {
+          const yearRes = await fetch(entry.url, { cache: 'no-cache' });
+          if (!yearRes.ok) throw new Error(`HTTP ${yearRes.status}`);
+          const yearData = await yearRes.json();
+          const derivedYear = Number.isFinite(entry.year) ? entry.year : Number(yearData?.year);
+          const normalizedYear = Number.isFinite(derivedYear) ? Math.trunc(derivedYear) : null;
+          loadedEntries.push({ ...entry, year: normalizedYear });
+
+          for (const key of SERIES_KEYS) {
+            const arr = Array.isArray(yearData.series?.[key]) ? yearData.series[key] : [];
+            for (const point of arr) {
+              const np = normalizePoint(point);
+              if (np) combined[key].push(np);
             }
           }
-          // A zero price is invalid. Keep the timestamp but carry forward the
-          // most recent valid price so charts and tooltips can never show zero.
-          combined[key] = restorePreviousNonZeroPrice(deduped);
-          console.log(`${key} 데이터 포인트 수:`, combined[key].length);
+        } catch (err) {
+          const label = entry.label || entry.url || '연도별';
+          console.warn(`[FX] ${label} 데이터 로드 실패`, err);
         }
-
-        const loadedYears = [];
-        const seenYears = new Set();
-        for (const entry of loadedEntries) {
-          if (!Number.isFinite(entry.year)) continue;
-          if (seenYears.has(entry.year)) continue;
-          seenYears.add(entry.year);
-          loadedYears.push(entry.year);
-        }
-        loadedYears.sort((a, b) => a - b);
-
-        const lu = manifest.lastUpdated;
-        const normLU = lu ? new Date(lu) : null;
-        historyData = {
-          lastUpdated: normLU && !Number.isNaN(normLU.getTime())
-            ? normLU.toISOString()
-            : findLatestInSeries(combined) ?? null,
-          series: combined,
-          years: loadedYears
-        };
-
-        updateHistoryBounds();
-        initializeCustomRangeDefaults();
-        updateDataFilesIndicator(manifestEntries, loadedEntries);
-        
-        console.log('히스토리 데이터 로딩 완료');
-        return true;
-      } catch (error) {
-        console.error('loadHistory 오류:', error);
-        throw error;
       }
+
+      // Sort, de-duplicate by timestamp (last one wins), then drop invalid prices.
+      for (const key of SERIES_KEYS) {
+        const sorted = combined[key]
+          .filter(p => p && typeof p.t === 'string' && typeof p.v === 'number')
+          .sort((a, b) => new Date(a.t) - new Date(b.t));
+        const deduped = [];
+        for (const point of sorted) {
+          const last = deduped[deduped.length - 1];
+          if (last && last.t === point.t) {
+            deduped[deduped.length - 1] = point;
+          } else {
+            deduped.push(point);
+          }
+        }
+        combined[key] = dropNonPositivePoints(deduped);
+      }
+
+      const loadedYears = [];
+      const seenYears = new Set();
+      for (const entry of loadedEntries) {
+        if (!Number.isFinite(entry.year)) continue;
+        if (seenYears.has(entry.year)) continue;
+        seenYears.add(entry.year);
+        loadedYears.push(entry.year);
+      }
+      loadedYears.sort((a, b) => a - b);
+
+      const normLU = manifest.lastUpdated ? new Date(manifest.lastUpdated) : null;
+      historyData = {
+        lastUpdated: normLU && !Number.isNaN(normLU.getTime())
+          ? normLU.toISOString()
+          : findLatestInSeries(combined) ?? null,
+        series: combined,
+        years: loadedYears
+      };
+
+      updateHistoryBounds();
+      initializeCustomRangeDefaults();
+      updateDataFilesIndicator(manifestEntries, loadedEntries);
     }
 
     function renderCard(meta) {
       try {
-        if (!checkChartJS()) {
-          return;
-        }
-        
+        if (!checkChartJS()) return;
+
         const grid = document.getElementById('grid');
         const card = document.createElement('section');
         card.className = 'card';
@@ -1038,16 +945,16 @@
           <canvas id="chart-${meta.key}" aria-label="${meta.title} 차트" role="img"></canvas>
           <div class="legend muted">단위: ${meta.unit} (KST)</div>`;
         grid.appendChild(card);
-        
+
         const ctx = document.getElementById(`chart-${meta.key}`).getContext('2d');
-        const chart = new Chart(ctx, { 
-          type: 'line', 
-          data: makeDataset([]), 
-          options: makeOptions(meta) 
+        const chart = new Chart(ctx, {
+          type: 'line',
+          data: makeDataset([]),
+          options: makeOptions(meta)
         });
         chart.fxPoints = [];
         charts.set(meta.key, chart);
-        
+
         chart.canvas.addEventListener('mouseleave', () => {
           if (chart.tooltip && chart.tooltip.setActiveElements) {
             chart.tooltip.setActiveElements([], { x: 0, y: 0 });
@@ -1055,8 +962,6 @@
           clearHighlight(meta.key);
           chart.update();
         });
-        
-        console.log('차트 렌더링 완료:', meta.key);
       } catch (error) {
         console.error('차트 렌더링 오류:', meta.key, error);
         showErrorMessage(`차트 생성 오류 (${meta.key}): ${error.message}`);
@@ -1067,14 +972,12 @@
       try {
         const chart = charts.get(meta.key);
         if (!chart) return;
-        
+
         const points = filterByRange(historyData.series[meta.key] || [], activeRange);
-        console.log(`${meta.key} 필터된 포인트 수:`, points.length);
-        
+
         chart.fxPoints = points;
-        const dataset = makeDataset(points);
-        chart.data = dataset;
-        
+        chart.data = makeDataset(points);
+
         applyRangeOptions(chart, points);
         chart.tooltip.setActiveElements([], { x: 0, y: 0 });
         chart.update();
@@ -1084,11 +987,15 @@
         const prev = allSeries.at(-2);
         const nowVal = last ? last.v : null;
         const diff = (last && prev) ? (last.v - prev.v) : null;
-        latestValues.set(meta.key, { unit: meta.unit, nowVal, diff });
+        latestValues.set(meta.key, {
+          unit: meta.unit,
+          nowVal,
+          diff,
+          lastAt: last ? last.t : null,       // last real observation for this series
+          inRange: points.length > 0          // whether the selected period has any data
+        });
         highlightPoints.delete(meta.key);
         refreshStat(meta.key);
-        
-        console.log('차트 업데이트 완료:', meta.key);
       } catch (error) {
         console.error('차트 업데이트 오류:', meta.key, error);
       }
@@ -1096,26 +1003,12 @@
 
     async function load() {
       try {
-        // Chart.js 로딩 대기
-        let chartLoadAttempts = 0;
-        const maxAttempts = 20; // 2초 대기
-        while (typeof Chart === 'undefined' && chartLoadAttempts < maxAttempts) {
-          await new Promise(resolve => setTimeout(resolve, 100));
-          chartLoadAttempts++;
-        }
+        // Chart.js is loaded synchronously in <head>, so it is either available now or failed to load.
+        if (!checkChartJS()) return;
+        if (!initChart()) return;
 
-        if (!checkChartJS()) {
-          return; // 에러 메시지는 checkChartJS에서 이미 표시됨
-        }
-
-        console.log('차트 초기화 시작');
-        if (!initChart()) {
-          return; // 에러 메시지는 initChart에서 이미 표시됨
-        }
-        
-        console.log('히스토리 로딩 시작');
         await loadHistory();
-        
+
         const lastUpdated = historyData.lastUpdated;
         const lastUpdatedEl = document.getElementById('last-updated');
         if (lastUpdatedEl) {
@@ -1124,12 +1017,9 @@
             : '마지막 갱신 정보 없음';
         }
 
-        console.log('카드 렌더링 시작');
         SERIES_META.forEach(renderCard);
         SERIES_META.forEach(updateCard);
         updateRangeButtonStates();
-        
-        console.log('로딩 완료');
       } catch (err) {
         console.error('전체 로딩 오류:', err);
         updateDataFilesIndicator([], []);
@@ -1139,12 +1029,12 @@
       }
     }
 
-    // 초기화
+    // Initialise
     setupRangeButtonEvents();
     setupCustomRangeUI();
     updateRangeButtonStates();
-    
-    // DOM이 준비되면 로드 시작
+
+    // Start loading once the DOM is ready.
     if (document.readyState === 'loading') {
       document.addEventListener('DOMContentLoaded', load);
     } else {

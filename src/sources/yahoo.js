@@ -20,20 +20,14 @@ export async function yahooPredefined(scrId = 'day_gainers', count = 60) {
   return ['TSLA','NFLX','SMCI'];
 }
 
+// No quote data is fetched here. null means "unknown": callers must not read it as zero or as a default size.
 export async function yahooQuoteSummary(symbol) {
-  const metrics = {
-    MSFT: { marketCap: 2e12, beta: 1 },
-    AAPL: { marketCap: 2.4e12, beta: 1 },
-    NVDA: { marketCap: 1e12, beta: 1.2 },
-    AMZN: { marketCap: 1.5e12, beta: 1.1 },
-    META: { marketCap: 8e11, beta: 1.3 }
-  };
-  const m = metrics[symbol] || { marketCap: 1e10, beta: 1 };
-  return { marketCap: m.marketCap, beta: m.beta, displayName: symbol };
+  return { marketCap: null, beta: null, displayName: symbol };
 }
 
+// No price history is fetched here. An empty array means "no data", so volatility stays unknown.
 export async function yahooChartCloses(symbol, range = '3mo', interval = '1d') {
-  return [1,1.1,1.2,1.15,1.3,1.25,1.4,1.35,1.5,1.45,1.6];
+  return [];
 }
 
 export async function yahooSearchSymbol(name, lang, region) {

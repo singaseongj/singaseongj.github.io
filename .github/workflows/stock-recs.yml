@@ -1,22 +1,31 @@
 # yamllint disable rule:line-length rule:truthy
 ---
-name: Build & Publish Stock Recommendations
+name: "Stocks: build and publish recommendations"
 
 on:
   workflow_dispatch:
   schedule:
     # Every 6 hours (cron is UTC; runs 4 times daily)
     - cron: '0 */6 * * *'
+    # Daily run at 23:30 UTC (~08:30 KST next day). Daily-only steps tell it apart
+    # from the 6-hourly runs with: github.event.schedule == '30 23 * * *'.
+    # Keep that expression in sync with this cron line.
+    - cron: '30 23 * * *'
+
+# Publish lock: the 6-hourly and daily runs of this workflow commit to the same
+# branch and write stocks.html, recommendations.json and pools.json. Queue runs
+# instead of cancelling a publish that is already in progress.
+concurrency:
+  group: stocks-publish
+  cancel-in-progress: false
 
 jobs:
   build-publish:
     runs-on: ubuntu-latest
+    # Hard cap so a hung step cannot hold the shared publish lock indefinitely.
+    timeout-minutes: 60
     permissions:
       contents: write
-
-    concurrency:
-      group: daily-stock-report
-      cancel-in-progress: true
 
     env:
       TZ: Asia/Seoul
@@ -50,6 +59,9 @@ jobs:
       FMP_KEY: ${{ secrets.FMP_KEY }}
       ALPHA_VANTAGE_KEY: ${{ secrets.ALPHA_VANTAGE_KEY }}
       FINNHUB_API_KEY: ${{ secrets.FINNHUB_API_KEY }}
+      # Finnhub requests allowed per run for market-cap lookups (fetchStockInfo.js).
+      # The default is 300, which takes too long for the step timeouts in CI.
+      MARKET_CAP_MAX_REQUESTS: "150"
       TWELVEDATA_API_KEY: ${{ secrets.TWELVEDATA_API_KEY }}
       NEWSDATA_API_KEY: ${{ secrets.NEWSDATA_API_KEY }}
       NEWSDATA_DATE_WINDOW_DAYS: 7
@@ -61,7 +73,6 @@ jobs:
       SERP_API_KEY: ${{ secrets.SERP_API_KEY }}
       GNEWS_API: ${{ secrets.GNEWS_API }}
       POLYGON_API_KEY: ${{ secrets.POLYGON_API_KEY }}
-      NASDAQ_API_KEY: ${{ secrets.NASDAQ_API_KEY }}
       DEEPS_API_KEY: ${{ secrets.DEEPS_API_KEY }}
       DEEPL_API_KEY: ${{ secrets.DEEPL_API_KEY }}
       COINDESK_API: ${{ secrets.COINDESK_API }}
@@ -91,8 +102,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v4
         with:
           persist-credentials: true
-          # you can fetch only the latest commit for speed, unless full history is required
-          fetch-depth: 1
+          # fetch-depth 2 keeps the parent commit (HEAD~1) for tests/pools_rotation.test.js,
+          # which runs `git show HEAD~1:pools.json`. A depth-1 clone makes that test pass vacuously.
+          fetch-depth: 2
 
       - name: Verify refresh-pools policy
         run: bash .github/scripts/check-refresh-pools.sh
@@ -141,13 +153,17 @@ jobs:
 
       # removed redundant npm directory cache (setup-node already handles caching)
 
+      # actions/cache saves an entry only when its key is new. The run_id suffix makes
+      # each run's key new, so every run saves its data/cache/market-caps.json. restore-keys
+      # restores the newest earlier entry with the same prefix.
       - name: Cache pools data
         uses: actions/cache@v6
         with:
           path: |
             cache
             data/cache
-          key: pools-cache-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          key: pools-cache-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-${{ github.run_id }}
+          restore-keys: pools-cache-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-
 
       - name: Tune npm for CI
         run: |
@@ -189,14 +205,11 @@ jobs:
           echo "npm ci failed after retries."
           exit 1
 
-      - name: Ensure cheerio dependency
-        run: npm install cheerio@^1.0.0 --no-save
-
-      - name: Run ESM smoke tests (non-blocking)
+      - name: Run unit tests
         shell: bash
         run: |
           node --version
-          node --test tests/*.test.js
+          npm test
 
       - name: Update data index JSON files
         shell: bash
@@ -232,7 +245,7 @@ jobs:
           NEWSDATA_SIZE: ${{ env.NEWSDATA_SIZE }}
           NEWSAPI_KEY: ${{ secrets.NEWSAPI_KEY }}
           POLYGON_API_KEY: ${{ secrets.POLYGON_API_KEY }}
-          DEEPS_API_KEY: ${{ secrets.DEEPSEARCH_API_KEY }}
+          DEEPS_API_KEY: ${{ secrets.DEEPS_API_KEY }}
         run: |
           set -euo pipefail
           export SKIP_NAVER=${SKIP_NAVER:-0}
@@ -287,11 +300,20 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          curl -4sS -I https://api-v2.deepsearch.com | head -n 1
-          curl -4sS --get 'https://api-v2.deepsearch.com/v1/global-articles' \
-            -H "Authorization: Bearer ${DEEPS_API_KEY}" \
-            --data-urlencode 'page_size=1' \
-            -o /dev/null -w 'HTTP %{http_code}\n'
+          curl -4sS -o /dev/null -w 'HTTP %{http_code}\n' -I https://api-v2.deepsearch.com
+          # Warnings only: an empty key or a non-200 probe is annotated and never fails the run.
+          if [ -z "${DEEPS_API_KEY:-}" ]; then
+            echo "::warning::DEEPS_API_KEY is not set; DeepSearch probe skipped"
+          else
+            code=$(curl -4sS --get 'https://api-v2.deepsearch.com/v1/global-articles' \
+              -H "Authorization: Bearer ${DEEPS_API_KEY}" \
+              --data-urlencode 'page_size=1' \
+              -o /dev/null -w '%{http_code}') || code=000
+            echo "DeepSearch probe: HTTP ${code}"
+            if [ "$code" != "200" ]; then
+              echo "::warning::DeepSearch probe returned HTTP ${code} (expected 200); DeepSearch results may be missing"
+            fi
+          fi
 
       - name: Build trend-aware pools
         env:
@@ -317,6 +339,9 @@ jobs:
           node tools/buildPoolsTrendy.js
 
       - name: Build recommendations (no pool refresh here)
+        # Normal runs only. The daily run uses the refresh step below instead, so
+        # fetchStockInfo.js runs once there.
+        if: github.event.schedule != '30 23 * * *'
         shell: bash
         env:
           GNEWS_API: ${{ secrets.GNEWS_API }}
@@ -325,14 +350,27 @@ jobs:
           if [ -f fetchStockInfo.js ]; then
             # No --refresh-pools here, because we already ran buildPoolsTrendy.js
             # fetchStockInfo has internal provider budgets/retries and can exceed 60s in CI.
-            # Give it enough headroom to finish without being killed by `timeout` (exit 124).
-            timeout 240 node fetchStockInfo.js --force --delay=120
+            # The Finnhub market-cap lookup is paced (--delay) and budgeted (MARKET_CAP_MAX_REQUESTS
+            # in the job env), so this step can take longer than before. The 420s timeout gives
+            # it room to finish without being killed by `timeout` (exit 124).
+            timeout 420 node fetchStockInfo.js --force --delay=120
           elif [ -f src/index.js ]; then
             echo "Running modular entry (src/index.js)"
-            timeout 240 node src/index.js --force
+            timeout 420 node src/index.js --force
           else
             echo "No entrypoint found"; exit 1
           fi
+
+      # Daily run only. Replaces the normal build step above and forces the pool refresh
+      # that only the daily run performs. Pools were already built earlier in this run.
+      - name: "Refresh stock info and recommendations (daily)"
+        if: github.event.schedule == '30 23 * * *'
+        env:
+          FINNHUB_API_KEY: ${{ secrets.FINNHUB_API_KEY }}
+          TWELVEDATA_API_KEY: ${{ secrets.TWELVEDATA_API_KEY }}
+          RECO_TTL_HOURS: 6
+        run: |
+          node fetchStockInfo.js --force --refresh-pools || echo "::warning::fetchStockInfo failed; keeping last-good data"
 
       - name: Ensure recommendations.json
         shell: bash
@@ -343,15 +381,21 @@ jobs:
             echo "recommendations.json valid."
           else
             echo "Rebuilding recommendations (pools already built this run)..."
-            # Prefer the enhanced path first (multi-source quotes); fall back to legacy
-            node fetchStockInfo.js --force --enhanced || node fetchStockInfo.js --force
+            # Rebuild via the main fetchStockInfo path; --enhanced is not used because it writes data/quotes-enhanced.json, not the page contract.
+            node fetchStockInfo.js --force
             validate_json
           fi
+
+      - name: Validate recommendations
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          node tools/validate-recs.js recommendations.json
 
       - name: Fetch price returns
         run: node fetchReturns.js
 
-      # ⬇️ Added from daily-build.yml
+      # ⬇️ Runs on every publish (6-hourly and daily)
       - name: "Preflight: outbound connectivity (SerpApi/GDELT)"
         shell: bash
         run: |
@@ -361,8 +405,8 @@ jobs:
           getent hosts api.gdeltproject.org || true
 
           echo "HTTP head checks:"
-          curl -4sS -I https://serpapi.com | head -n 1
-          if ! curl -4sS -I https://api.gdeltproject.org | head -n 1; then
+          curl -4sS -o /dev/null -w 'HTTP %{http_code}\n' -I https://serpapi.com
+          if ! curl -4sS -o /dev/null -w 'HTTP %{http_code}\n' -I https://api.gdeltproject.org; then
             echo "GDELT head check failed; setting SKIP_GDELT=1"
             echo "SKIP_GDELT=1" >> "$GITHUB_ENV"
           fi
@@ -382,7 +426,7 @@ jobs:
           NEWSDATA_API_KEY: ${{ secrets.NEWSDATA_API_KEY }}
         run: |
           set -Eeuo pipefail
-          curl -4sS -I https://newsdata.io | head -n 1
+          curl -4sS -o /dev/null -w 'HTTP %{http_code}\n' -I https://newsdata.io
           curl -4sS --get 'https://newsdata.io/api/1/latest' \
             --data-urlencode "apikey=${NEWSDATA_API_KEY}" \
             --data-urlencode "q=tesla" \
@@ -462,6 +506,13 @@ jobs:
           jq -e '.keywords | type == "array" and length > 0' data/tags.json
           jq -e '.discovered_keywords | type == "array" and length > 0' data/tags.json
 
+      # Market indexes (KOSPI, KOSDAQ, S&P 500, NASDAQ 100). fetchMarketIndexes.js
+      # keeps the last-good values on failure, so this step never blocks publishing.
+      - name: Fetch market indexes
+        continue-on-error: true
+        run: |
+          node fetchMarketIndexes.js || { echo "::warning::fetchMarketIndexes failed; keeping last-good data/market-indexes.json"; exit 1; }
+
       # Reuse GPT_API-generated Korean tags; no additional model request is needed.
       - name: Build Korean keyword cloud and stock page
         shell: bash
@@ -514,53 +565,6 @@ jobs:
         env:
           CACHE_LIMIT: 1000
         run: node tools/prune-cache.js
-
-      - name: Stage new data files
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          paths=(
-            data/market-news.json
-            data/news-features.json
-            data/naver-trends.json
-            summary.json
-            summary.md
-            src/maps.indexes.json
-            data/articles
-            pools-metrics.json
-            recommendations.json
-            ticker-cache.json
-            pools.json
-            pools-cache.json
-            cache
-            stocks/fx_rates/fx_rates.json
-            stocks/fx_rates/fx_history*.json
-            stocks/fx_rates/index.html
-            aiselected.json
-            keyword.json
-            stocks.html
-            data/tags.json
-            data/keyword_trends.csv
-            data/finance_keywords.json
-            stocks/keywords.html
-          )
-          staged_any=0
-          for path in "${paths[@]}"; do
-            matches=( $path )
-            for match in "${matches[@]}"; do
-              if [ -e "$match" ] || [ -L "$match" ]; then
-                git add "$match"
-                staged_any=1
-              else
-                echo "Skipping missing path: $match"
-              fi
-            done
-          done
-          if [ "$staged_any" -eq 1 ]; then
-            echo "Files staged for commit"
-          else
-            echo "No files staged"
-          fi
 
       - name: Ensure keyword trend chart page exists
         shell: bash
@@ -621,6 +625,54 @@ jobs:
             echo "ℹ️ stocks/keywords.html already exists"
           fi
 
+      - name: Stage new data files
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          paths=(
+            data/market-news.json
+            data/market-indexes.json
+            data/news-features.json
+            data/naver-trends.json
+            summary.json
+            summary.md
+            src/maps.indexes.json
+            data/articles
+            pools-metrics.json
+            recommendations.json
+            ticker-cache.json
+            pools.json
+            pools-cache.json
+            cache
+            stocks/fx_rates/fx_rates.json
+            stocks/fx_rates/fx_history*.json
+            stocks/fx_rates/index.html
+            aiselected.json
+            keyword.json
+            stocks.html
+            data/tags.json
+            data/keyword_trends.csv
+            data/finance_keywords.json
+            stocks/keywords.html
+          )
+          staged_any=0
+          for path in "${paths[@]}"; do
+            matches=( $path )
+            for match in "${matches[@]}"; do
+              if [ -e "$match" ] || [ -L "$match" ]; then
+                git add "$match"
+                staged_any=1
+              else
+                echo "Skipping missing path: $match"
+              fi
+            done
+          done
+          if [ "$staged_any" -eq 1 ]; then
+            echo "Files staged for commit"
+          else
+            echo "No files staged"
+          fi
+
       - name: Commit & push changes
         shell: bash
         run: |
@@ -640,7 +692,9 @@ jobs:
           attempt=1
           until [ "$attempt" -gt "$max_attempts" ]; do
             echo "Push attempt ${attempt}/${max_attempts}"
-            if git push origin HEAD:"${{ github.ref_name }}"; then
+            # Rebase onto the latest remote branch before every push, so a non-fast-forward
+            # rejection (another run pushed first) is recovered here instead of just retried.
+            if git pull --rebase --autostash origin "${{ github.ref_name }}" && git push origin HEAD:"${{ github.ref_name }}"; then
               echo "✅ Push succeeded"
               break
             fi

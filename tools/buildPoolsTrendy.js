@@ -700,18 +700,22 @@ for (const r of INDEX_ROWS) {
   (INDEX_NAMES_BY_MARKET[r._market] ||= new Map()).set(sym, name);
 }
 
-// Static fallback market caps (USD) for mega-caps whose live fetch may fail.
-// Used when INDEX_MARKETCAP and nf.marketCap are both missing.
-// Update quarterly — precision is not required, just order-of-magnitude correctness.
-const MEGA_CAP_FALLBACK = {
-  AAPL: 3.2e12, MSFT: 3.1e12, NVDA: 2.9e12, AMZN: 2.1e12,
-  GOOGL: 2.1e12, GOOG: 2.1e12, META: 1.4e12, TSLA: 1.0e12,
-  AVGO: 9e11, 'BRK-B': 1.0e12, JPM: 7e11, LLY: 7e11,
-  V: 6e11, UNH: 5e11, XOM: 5e11, MA: 5e11,
-  JNJ: 4e11, PG: 4e11, COST: 4e11, HD: 4e11,
-};
-// Set of tickers that should always be treated as eligible (liquid mega-caps).
-const MEGA_CAP_TICKERS = new Set(Object.keys(MEGA_CAP_FALLBACK));
+// A market cap is known only when it is a finite positive number. null, missing, NaN and 0 all mean
+// "unknown": they are never scored, compared or written back as a cap.
+const knownCap = (v) => (Number.isFinite(v) && v > 0 ? v : null);
+
+// Mega-cap set: normalized symbols whose REAL index-constituent cap (INDEX_MARKETCAP) is at least
+// MEGA_CAP_MIN_USD. The 1e11 (US$100bn) cutoff is a fixed policy threshold, not derived from data.
+// KR symbols are excluded because the index cap parser (tools/updateIndexMaps.mjs) does not convert
+// currency, so their values are not comparable with a USD threshold. INDEX_MARKETCAP is not written
+// after load, so this set is final once built.
+const MEGA_CAP_MIN_USD = 1e11;
+const MEGA_CAP_TICKERS = new Set(
+  Object.entries(INDEX_MARKETCAP)
+    .filter(([sym, cap]) => !isKR(sym) && knownCap(cap) != null && cap >= MEGA_CAP_MIN_USD)
+    .map(([sym]) => sym)
+);
+const isMegaCapSym = (sym) => !!sym && MEGA_CAP_TICKERS.has(normIndexKey(sym));
 
 function stripLegalSuffix(name) {
   return (name || '')
@@ -1368,7 +1372,7 @@ function bucketRelative(names, byName, getter){
   const buckets = {};
   for (const n of names){
     const sector = byName[n].sector || 'UNKNOWN';
-    const size = byName[n].marketCap ?? byName[n].adv20;
+    const size = knownCap(byName[n].marketCap) ?? byName[n].adv20;
     let bucketSize = 'U';
     if (Number.isFinite(size)) {
       if (size < 2e9) bucketSize = 'S';
@@ -2157,7 +2161,7 @@ async function main(){
           base.yahooNewsCount  = nf.yahooNewsCount ?? base.yahooNewsCount;
           base.investingNewsCount = nf.investingNewsCount ?? base.investingNewsCount;
           base.hanwhaNewsCount = nf.hanwhaNewsCount ?? base.hanwhaNewsCount;
-          if (typeof nf.marketCap === 'number') base.marketCap = nf.marketCap;
+          base.marketCap = knownCap(nf.marketCap) ?? base.marketCap;
         }
         sanitizeSignals(base);
         byName[name] = base;
@@ -2280,7 +2284,7 @@ async function main(){
           if (typeof nf.nasdaqClose === 'number') nasdaqClose = nf.nasdaqClose;
           if (typeof nf.posHits === 'number') posHits = nf.posHits;
           if (typeof nf.negHits === 'number') negHits = nf.negHits;
-          if (typeof nf.marketCap === 'number') marketCap = nf.marketCap;
+          marketCap = knownCap(nf.marketCap) ?? marketCap;
         }
         [fmpNewsCount, googleNewsCount, yahooNewsCount, investingNewsCount, hanwhaNewsCount, wikiViews] =
           await Promise.allSettled([
@@ -2347,7 +2351,7 @@ async function main(){
         byName[n].yahooNewsCount  = nf.yahooNewsCount ?? byName[n].yahooNewsCount;
         byName[n].investingNewsCount = nf.investingNewsCount ?? byName[n].investingNewsCount;
         byName[n].hanwhaNewsCount = nf.hanwhaNewsCount ?? byName[n].hanwhaNewsCount;
-        if (typeof nf.marketCap === 'number') byName[n].marketCap = nf.marketCap;
+        byName[n].marketCap = knownCap(nf.marketCap) ?? byName[n].marketCap;
       }
     }
 
@@ -2378,8 +2382,8 @@ async function main(){
       for (const n of names) {
         const m = byName[n];
         const sym = m?.sym;
-        if (sym && MEGA_CAP_TICKERS.has(sym) && !Number.isFinite(m.adv20) && !Number.isFinite(m.close)) {
-          console.warn(`[DATA-GAP] ${market}/${n} (${sym}): no price/adv data after all providers — using mega-cap fallback`);
+        if (isMegaCapSym(sym) && !Number.isFinite(m.adv20) && !Number.isFinite(m.close)) {
+          console.warn(`[DATA-GAP] ${market}/${n} (${sym}): no price/adv data after all providers — mega-cap eligibility applies from its real index cap`);
         }
       }
     }
@@ -2392,9 +2396,9 @@ async function main(){
       const isKRName = sym ? isKR(sym) : false;
       const advKnown   = Number.isFinite(m.adv20);
       const priceKnown = Number.isFinite(m.close);
-      // Mega-cap tickers with known fallback market cap are always considered eligible:
+      // Mega-cap tickers (real index cap >= MEGA_CAP_MIN_USD) are always considered eligible:
       // their liquidity is beyond question even when live price fetch fails.
-      const isMegaCap = !isKRName && sym && MEGA_CAP_TICKERS.has(sym);
+      const isMegaCap = !isKRName && isMegaCapSym(sym);
       const advOk   = isMegaCap || (advKnown   && (m.adv20 >= (isKRName ? MIN_ADV_KR : MIN_ADV_US) || (sym && ALLOWLIST.has(sym))));
       const priceOk = isMegaCap || (priceKnown && (m.close >= (isKRName ? MIN_PRICE_KRW : MIN_PRICE_USD)));
       eligibility[n] = { advOk, priceOk, advKnown, priceKnown, eligible: (advOk && priceOk) };
@@ -2409,7 +2413,8 @@ async function main(){
     names.forEach((n) => {
       const nf = byName[n];
       const sym = nf.sym || nameToSymbol(n) || n;
-      const mcap = INDEX_MARKETCAP[normIndexKey(sym)] ?? nf.marketCap ?? MEGA_CAP_FALLBACK[sym] ?? 0;
+      // Real caps only: index constituent cap, then quote cap. Unknown stays null, never 0 or a guess.
+      const mcap = knownCap(INDEX_MARKETCAP[normIndexKey(sym)]) ?? knownCap(nf.marketCap) ?? null;
       nf.marketCap = mcap;
 
       // Pull core content signals
@@ -2664,7 +2669,7 @@ async function main(){
         // halve the penalty if market cap is known or the structural prior is large.
         const sym = byName[n].sym || nameToSymbol(n) || n;
         const prior = structuralPrior(sym);
-        if (Number.isFinite(byName[n].marketCap) || prior >= 0.4) {
+        if (knownCap(byName[n].marketCap) != null || prior >= 0.4) {
           pen *= 0.5;
         }
       } else if (!e.eligible) {
@@ -2890,7 +2895,8 @@ async function main(){
     const aggrCount = Math.min(total, Math.max(5, Math.ceil(total * 0.3)));
     const mcapSorted = names
       .slice()
-      .sort((a, b) => (byName[b].marketCap ?? 0) - (byName[a].marketCap ?? 0));
+      // Unknown caps sort after every known cap. The 0 below is only an ordering key and is never written back.
+      .sort((a, b) => (knownCap(byName[b].marketCap) ?? 0) - (knownCap(byName[a].marketCap) ?? 0));
     const safeCandidates = mcapSorted.slice(0, total - aggrCount);
     const safeCandidateSet = new Set(safeCandidates);
     const aggrCandidates = names.filter(n => !safeCandidateSet.has(n));

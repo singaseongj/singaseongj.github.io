@@ -5,13 +5,14 @@
 // Behavior:
 //   - Reads symbolNames.json to get the universe
 //   - If recommendations.json is stale (> RECO_TTL_HOURS), refresh using fetchByTickers
-//   - Writes recommendations.json { lastUpdated, items:[{symbol,name,...quoteFields}] }
+//   - Writes data/quotes-enhanced.json { lastUpdated, items:[{symbol,name,...quoteFields}] }
 // Notes:
 //   - Does NOT remove or alter your existing logic; this block runs only with --enhanced.
 // ==========================================================================
 import fs, { writeFile, rename, readFile } from 'fs/promises';
-import { existsSync } from 'fs';
+import { existsSync, realpathSync } from 'fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { nowKSTISO } from './utils/time.js';
 import { fetchByTickers } from './src/data/quotes.js';
 import {
@@ -22,6 +23,25 @@ import {
   fetchOverseasPriceDetail,
   expandOverseasSymbolCandidates
 } from './utils/kis.js';
+
+// The real location of a script path. Symlinks are followed, and an extensionless entry point such as
+// `node fetchStockInfo` is matched to its .js file when the bare path does not exist. Falls back to the
+// resolved path when the real location cannot be read.
+function realEntryPath(p) {
+  const abs = path.resolve(String(p));
+  let target = abs;
+  if (!existsSync(abs) && !/\.js$/i.test(abs) && existsSync(`${abs}.js`)) target = `${abs}.js`;
+  try { return realpathSync(target); } catch { return target; }
+}
+
+// True only when the entry script (process.argv[1]) and this module are the same real file. Both sides are
+// compared by real path, so symlinked and extensionless invocations match. Importing the module runs nothing.
+export function isDirectRunEntry(entryArg, moduleUrl) {
+  if (!entryArg) return false;
+  return realEntryPath(entryArg) === realEntryPath(fileURLToPath(moduleUrl));
+}
+
+const IS_DIRECT_RUN = isDirectRunEntry(process.argv[1], import.meta.url);
 
 async function readJSON(p, fallback=null){
   try { return JSON.parse(await fs.readFile(p, 'utf8')); }
@@ -39,7 +59,11 @@ export async function enhancedBuildStockInfo() {
     console.warn('[enhancedStockInfo] No symbols in symbolNames.json — skipping enhanced path');
     return;
   }
-  const outFile = './recommendations.json';
+  // This quote snapshot has the shape { lastUpdated, items }, which is NOT the page
+  // contract (market keys with safe/aggressive arrays). It is written to its own file so
+  // it can never overwrite recommendations.json.
+  const outFile = path.resolve(process.cwd(), 'data', 'quotes-enhanced.json');
+  await fs.mkdir(path.dirname(outFile), { recursive: true });
   const current = await readJSON(outFile, null);
   const TTL_MS = Number(process.env.RECO_TTL_HOURS || 6) * 3600_000;
   const force = process.argv.includes('--force');
@@ -55,11 +79,11 @@ export async function enhancedBuildStockInfo() {
     ...(by[t] || {})
   }));
   const payload = { lastUpdated: new Date().toISOString(), items };
-  await fs.writeFile(outFile, JSON.stringify(payload, null, 2));
-  console.log(`[enhancedStockInfo] wrote ${items.length} items`);
+  await writeAtomically(outFile, JSON.stringify(payload, null, 2));
+  console.log(`[enhancedStockInfo] wrote ${items.length} items to ${outFile}`);
 }
 
-if (process.argv.includes('--enhanced')) {
+if (IS_DIRECT_RUN && process.argv.includes('--enhanced')) {
   enhancedBuildStockInfo().catch(e => {
     console.error('[enhancedStockInfo] failed:', e?.message || e);
     process.exitCode = 1;
@@ -96,12 +120,6 @@ const POOLS_TTL_MS = Number(process.env.POOLS_TTL_MS || 24 * 60 * 60 * 1000); //
 const POOLS_URL = process.env.POOLS_URL || ''; // optional remote JSON endpoint
 const REFRESH_POOLS = ARGS.has('--refresh-pools');
 
-// Naver News API (presence check only; we link to SERP)
-const NAVER_CLIENT_ID = process.env.NAVER_CLIENT_ID || process.env.NAVER_ID || '';
-const NAVER_CLIENT_SECRET = process.env.NAVER_CLIENT_SECRET || process.env.NAVER_SECRET || '';
-const NAVER_NEWS_ENDPOINT = 'https://openapi.naver.com/v1/search/news.json';
-const NAVER_ENABLED = Boolean(NAVER_CLIENT_ID && NAVER_CLIENT_SECRET);
-
 // Cache TTLs
 const NEWS_TTL_MS = Number(process.env.NEWS_TTL_MS || 12 * 60 * 60 * 1000);
 
@@ -126,22 +144,6 @@ const KIS_BUDGET_MS = Number(process.env.KIS_BUDGET_MS || 25000);
 const KIS_MAX_ERRORS = Number(process.env.KIS_MAX_ERRORS || 6);
 const US_LARGE_CAP_SAFE_THRESHOLD = Number(process.env.US_LARGE_CAP_SAFE_THRESHOLD || 1e11);
 const US_AGGRESSIVE_LARGE_CAP_CUTOFF = Number(process.env.US_AGGRESSIVE_LARGE_CAP_CUTOFF || 2e11);
-const FALLBACK_MARKET_CAPS = {
-  AAPL: 3.2e12, MSFT: 3.1e12, NVDA: 2.9e12, AMZN: 2.1e12,
-  GOOGL: 2.1e12, GOOG: 2.1e12, META: 1.4e12, TSLA: 1.0e12,
-  AVGO: 9e11, 'BRK-B': 1.0e12, JPM: 7e11, LLY: 7e11,
-  V: 6e11, UNH: 5e11, XOM: 5e11, MA: 5e11,
-  JNJ: 4e11, PG: 4e11, COST: 4e11, HD: 4e11,
-};
-const FALLBACK_MARKET_CAP_NAME_PATTERNS = [
-  [/\bapple\b/i, FALLBACK_MARKET_CAPS.AAPL],
-  [/\bmicrosoft\b/i, FALLBACK_MARKET_CAPS.MSFT],
-  [/\bnvidia\b/i, FALLBACK_MARKET_CAPS.NVDA],
-  [/\bamazon\b/i, FALLBACK_MARKET_CAPS.AMZN],
-  [/\bmeta\b/i, FALLBACK_MARKET_CAPS.META],
-  [/\btesla\b/i, FALLBACK_MARKET_CAPS.TSLA],
-];
-
 const KIS_OVERSEAS_HINTS = {
   'BRK-B': 'NYS',
   'BRK-A': 'NYS',
@@ -171,16 +173,25 @@ function nextDelay() {
   return base + jitter + penalty;
 }
 
+// Per-request timeout so one hung connection cannot stall the whole run.
+const FETCH_TIMEOUT_MS = 20_000;
+const RETRYABLE_HTTP_STATUS = new Set([429, 500, 502, 503, 504]);
+
 async function fetchWithRetry(url, options = {}, { retries = 3, base = 800, jitter = true } = {}) {
   let lastErr;
   for (let attempt = 0; attempt <= retries; attempt++) {
+    let res;
     try {
-      const res = await fetch(url, options);
-      if (res.ok) return res;
-      if (![429, 500, 502, 503, 504].includes(res.status)) throw new Error(`HTTP ${res.status}`);
-      lastErr = new Error(`HTTP ${res.status}`);
+      res = await fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS), ...options });
     } catch (e) {
-      lastErr = e;
+      lastErr = e; // network error or timeout: retryable
+    }
+    if (res) {
+      if (res.ok) return res;
+      lastErr = new Error(`HTTP ${res.status}`);
+      await res.body?.cancel().catch(() => {}); // release the connection before retrying
+      // Permanent client errors (404, 400, ...) fail at once instead of being retried.
+      if (!RETRYABLE_HTTP_STATUS.has(res.status)) throw lastErr;
     }
     if (attempt < retries) {
       const backoff = base * Math.pow(2, attempt) + (jitter ? Math.floor(Math.random() * base) : 0);
@@ -494,14 +505,68 @@ function isValidPrice(value) {
   return Number.isFinite(value) && value > 0;
 }
 
+function isValidTimestamp(value) {
+  return typeof value === 'string' && Number.isFinite(Date.parse(value));
+}
+
+// Price record for one quote. currentPrice is only a live price from this quote: when there is none
+// it stays null. previousClose is kept as its own field and is never copied into currentPrice.
+export function priceInfoFromQuote(q, now = new Date()) {
+  const live = isValidPrice(Number(q?.regularMarketPrice));
+  const previousClose = Number(q?.regularMarketPreviousClose);
+  const asOf = live ? now.toISOString() : null;
+  return {
+    currentPrice: live ? Number(q.regularMarketPrice) : null,
+    currentPriceAsOf: asOf,
+    previousClose: isValidPrice(previousClose) ? previousClose : null,
+    priceAsOf: asOf,
+    currency: deriveCurrency(q?.symbol)
+  };
+}
+
+// The currentPrice and priceAsOf written to recommendations.json. Both are null when no current price
+// is known. priceAsOf is always the timestamp of the currentPrice it accompanies, never a stand-in.
+export function currentPriceFields(info) {
+  const live = isValidPrice(Number(info?.currentPrice));
+  return {
+    currentPrice: live ? Number(info.currentPrice) : null,
+    priceAsOf: live ? (info.currentPriceAsOf || null) : null
+  };
+}
+
+// Last-good price from the previous committed run (recommendations.json). It is carried only when this run
+// found no price for the symbol: no live quote and no dated bar. The previous currentPrice is kept together
+// with that run's ORIGINAL priceAsOf, so the time of this run is never written and the value stays visibly
+// dated. A previous value without a valid priceAsOf is not carried, so currentPrice stays null. Returns the
+// fields to assign onto the price record, or null when nothing is carried.
+// A carried price expires after this age, so a long outage cannot keep an old price indefinitely.
+const CARRIED_PRICE_MAX_AGE_MS = 14 * 24 * 3600 * 1000;
+
+export function lastGoodPriceFields(info, previous) {
+  if (isValidPrice(Number(info?.currentPrice))) return null;
+  const carriedPrice = Number(previous?.currentPrice);
+  if (!isValidPrice(carriedPrice) || !isValidTimestamp(previous?.priceAsOf)) return null;
+  const carriedAt = Date.parse(previous.priceAsOf);
+  if (!Number.isFinite(carriedAt) || Date.now() - carriedAt > CARRIED_PRICE_MAX_AGE_MS) return null;
+  return { currentPrice: carriedPrice, currentPriceAsOf: previous.priceAsOf, priceAsOf: previous.priceAsOf };
+}
+
+function normalizeSymbolKey(value) {
+  return String(value ?? '').trim().toUpperCase();
+}
+
 async function attachPrices(data, cache) {
   const tickers = new Set();
+  const capEntries = [];
   for (const market of Object.keys(data || {})) {
     for (const bucket of ['safe', 'aggressive']) {
       const entries = data[market]?.[bucket];
       if (!Array.isArray(entries)) continue;
       for (const entry of entries) {
         if (entry?.ticker) tickers.add(entry.ticker);
+        if (isUsMegaIndexMarket(market) && entry?.ticker && entry?.name) {
+          capEntries.push({ market, name: entry.name, ticker: entry.ticker });
+        }
       }
     }
   }
@@ -519,25 +584,13 @@ async function attachPrices(data, cache) {
   } catch (e) {
     console.warn('[PRICE] failed to fetch quotes:', e.message || e);
   }
+  recordRealMarketCaps(capEntries, quotes);
   const priceMap = {};
   for (const q of quotes) {
     if (!q?.symbol) continue;
-    const symbol = q.symbol;
-    const marketPrice = Number(q.regularMarketPrice);
-    const previousClose = Number(q.regularMarketPreviousClose);
-    const current = isValidPrice(marketPrice)
-      ? Number(q.regularMarketPrice)
-      : (isValidPrice(previousClose) ? previousClose : null);
-    const prevClose = isValidPrice(previousClose)
-      ? Number(q.regularMarketPreviousClose)
-      : null;
-    if (!isValidPrice(current) && !isValidPrice(prevClose)) continue;
-    priceMap[symbol] = {
-      currentPrice: current,
-      previousClose: prevClose,
-      priceAsOf: now.toISOString(),
-      currency: deriveCurrency(symbol)
-    };
+    const info = priceInfoFromQuote(q, now);
+    if (!isValidPrice(info.currentPrice) && !isValidPrice(info.previousClose)) continue;
+    priceMap[q.symbol] = info;
   }
 
   if (kisEnabled) {
@@ -582,6 +635,7 @@ async function attachPrices(data, cache) {
           priceMap[symbol].currency = 'KRW';
           if (isValidPrice(Number(snapshot.current))) {
             priceMap[symbol].currentPrice = Number(snapshot.current);
+            priceMap[symbol].currentPriceAsOf = priceAsOf;
           }
           if (isValidPrice(Number(snapshot.previousClose))) {
             priceMap[symbol].previousClose = Number(snapshot.previousClose);
@@ -603,6 +657,7 @@ async function attachPrices(data, cache) {
               priceMap[symbol].currency = 'KRW';
               if (!isValidPrice(priceMap[symbol].currentPrice)) {
                 priceMap[symbol].currentPrice = Number(latest.price);
+                priceMap[symbol].currentPriceAsOf = asOf;
               }
             }
           } catch (err) {
@@ -654,6 +709,7 @@ async function attachPrices(data, cache) {
           }
           if (isValidPrice(Number(detail.current))) {
             priceMap[symbol].currentPrice = Number(detail.current);
+            priceMap[symbol].currentPriceAsOf = priceAsOf;
           }
           if (isValidPrice(Number(detail.previousClose))) {
             priceMap[symbol].previousClose = Number(detail.previousClose);
@@ -673,6 +729,7 @@ async function attachPrices(data, cache) {
               priceMap[symbol].priceAsOf = asOf;
               if (!isValidPrice(priceMap[symbol].currentPrice)) {
                 priceMap[symbol].currentPrice = Number(latest.price);
+                priceMap[symbol].currentPriceAsOf = asOf;
               }
             }
           } catch (err) {
@@ -721,10 +778,12 @@ async function attachPrices(data, cache) {
       if (!priceMap[symbol]) {
         priceMap[symbol] = { currency: deriveCurrency(symbol) };
       }
-      priceMap[symbol].currentPrice = Number(info.price);
-      priceMap[symbol].priceAsOf = Number.isFinite(info.timestamp)
+      const asOf = Number.isFinite(info.timestamp)
         ? new Date(info.timestamp).toISOString()
         : now.toISOString();
+      priceMap[symbol].currentPrice = Number(info.price);
+      priceMap[symbol].currentPriceAsOf = asOf;
+      priceMap[symbol].priceAsOf = asOf;
       if (!priceMap[symbol].currency) priceMap[symbol].currency = deriveCurrency(symbol);
     }
   }
@@ -735,17 +794,15 @@ async function attachPrices(data, cache) {
     if (!priceMap[symbol]) {
       priceMap[symbol] = { currency: previous.priceCurrency || deriveCurrency(symbol) };
     }
-    if (!isValidPrice(priceMap[symbol].currentPrice) && isValidPrice(previous.currentPrice)) {
-      priceMap[symbol].currentPrice = Number(previous.currentPrice);
-    }
+    // Last-good price: used only when this run found no price for the symbol, and it keeps the previous
+    // run's own priceAsOf. See lastGoodPriceFields.
+    const carried = lastGoodPriceFields(priceMap[symbol], previous);
+    if (carried) Object.assign(priceMap[symbol], carried);
     if (!isValidPrice(priceMap[symbol].price1yAgo) && isValidPrice(previous.price1yAgo)) {
       priceMap[symbol].price1yAgo = Number(previous.price1yAgo);
     }
     if (!priceMap[symbol].price1yDate && previous.price1yDate) {
       priceMap[symbol].price1yDate = previous.price1yDate;
-    }
-    if (!priceMap[symbol].priceAsOf && previous.priceAsOf) {
-      priceMap[symbol].priceAsOf = previous.priceAsOf;
     }
     if (!priceMap[symbol].currency && previous.priceCurrency) {
       priceMap[symbol].currency = previous.priceCurrency;
@@ -759,12 +816,12 @@ async function attachPrices(data, cache) {
       for (const entry of entries) {
         const symbol = entry?.ticker;
         const info = symbol ? priceMap[symbol] : null;
+        const current = currentPriceFields(info);
+        entry.currentPrice = current.currentPrice;
+        entry.priceAsOf = current.priceAsOf;
         if (!info) continue;
-        if (isValidPrice(info.currentPrice)) entry.currentPrice = info.currentPrice;
-        else if (isValidPrice(info.previousClose)) entry.currentPrice = info.previousClose;
         if (isValidPrice(info.price1yAgo)) entry.price1yAgo = info.price1yAgo;
         if (info.price1yDate) entry.price1yDate = info.price1yDate;
-        if (info.priceAsOf) entry.priceAsOf = info.priceAsOf;
         if (info.currency) entry.priceCurrency = info.currency;
       }
     }
@@ -900,27 +957,312 @@ function isUsMegaIndexMarket(market) {
   return m === 'S&P 500' || m === 'NASDAQ 100';
 }
 
-function fallbackMarketCapForName(market, name) {
-  const metrics = getMetricsForEntry(market, name);
-  const rawSym = metrics?.sym || metrics?.ticker || TICKER_MAP[name] || TICKER_MAP[normalizeKey(name)] || name;
-  const sym = canonSymbol(String(rawSym || '')).replace('.', '-');
-  if (FALLBACK_MARKET_CAPS[sym]) return FALLBACK_MARKET_CAPS[sym];
-  const text = String(name || '');
-  const matched = FALLBACK_MARKET_CAP_NAME_PATTERNS.find(([pattern]) => pattern.test(text));
-  return matched ? matched[1] : 0;
+// Real market cap only: the positive marketCap recorded on a metrics entry, otherwise null. There is no
+// built-in or guessed cap table. When no real cap exists the market-cap term is absent.
+export function realMarketCap(metrics) {
+  const direct = Number(metrics?.marketCap);
+  return Number.isFinite(direct) && direct > 0 ? direct : null;
 }
 
-function effectiveMarketCap(market, name, metrics = null) {
-  const direct = Number(metrics?.marketCap);
-  return Number.isFinite(direct) && direct > 0 ? direct : fallbackMarketCapForName(market, name);
+// Real market cap for a market entry, or null when none is recorded.
+export function marketCapForName(market, name) {
+  return realMarketCap(getMetricsForEntry(market, name));
+}
+
+// Records each quote's real marketCap on the metrics entry that realMarketCap reads. entries are
+// { market, name, ticker }. Only a positive finite cap is recorded: quote providers report a missing cap as 0
+// (see normalizeQuote in src/data/quotes.js), so 0 is never written, and a real value is never replaced by a
+// missing one. Caps are recorded only for USD listings, because the cap scale in the scores is USD and no FX
+// conversion is made here. Returns how many metrics entries were updated.
+export function recordRealMarketCaps(entries, quotes, lookupMetrics = getMetricsForEntry) {
+  const capBySymbol = new Map();
+  for (const q of quotes || []) {
+    const symbol = normalizeSymbolKey(q?.symbol);
+    const cap = Number(q?.marketCap);
+    if (symbol && Number.isFinite(cap) && cap > 0 && deriveCurrency(symbol) === 'USD') {
+      capBySymbol.set(capKey(symbol), cap);
+    }
+  }
+  let recorded = 0;
+  for (const entry of entries || []) {
+    const cap = capBySymbol.get(capKey(entry?.ticker));
+    if (cap === undefined || !entry?.market || !entry?.name) continue;
+    const metrics = lookupMetrics(entry.market, entry.name) || lookupMetrics(entry.market, entry.ticker);
+    if (!metrics || typeof metrics !== 'object') continue;
+    metrics.marketCap = cap;
+    recorded++;
+  }
+  return recorded;
+}
+
+// Symbol key used to match a quote to an entry. Yahoo writes a share class as BRK-B and the index data may
+// write BRK.B, so the dot is read as a dash on both sides.
+function capKey(value) {
+  return normalizeSymbolKey(value).replace('.', '-');
+}
+
+// Ticker for a metrics key without a search: the static name map (TICKER_MAP plus index names), or a key that
+// is itself a US ticker. Only US keys reach this (see loadRealMarketCapsBeforeSelection).
+function tickerForMetricName(name) {
+  const key = String(name || '').trim();
+  const normalized = normalizeKey(key);
+  const mapped = Object.hasOwn(STATIC_MAP, normalized) ? STATIC_MAP[normalized] : '';
+  if (mapped) return capKey(mapped);
+  return /^[A-Z]{1,5}([.-][A-Z]{1,2})?$/.test(key) ? capKey(key) : '';
+}
+
+// The selection rules read marketCap before attachPrices runs, so the real caps for the metrics keys of the US
+// mega-index markets are looked up first. Only Yahoo is asked, because it is the keyless provider that returns
+// marketCap. KOSPI and KOSDAQ caps are in KRW and are never recorded, so those markets are not looked up.
+// Keys without a known US ticker keep no cap, and the cap terms stay absent for them.
+const CAP_LOOKUP_CHUNK = 100;
+async function loadRealMarketCapsBeforeSelection(markets) {
+  const entries = [];
+  for (const market of markets) {
+    if (!isUsMegaIndexMarket(market)) continue;
+    for (const name of metricNamesForMarket(market)) {
+      const ticker = tickerForMetricName(name);
+      if (ticker) entries.push({ market, name, ticker });
+    }
+  }
+  const tickers = [...new Set(entries.map(e => e.ticker))];
+  const quotes = [];
+  for (let i = 0; i < tickers.length; i += CAP_LOOKUP_CHUNK) {
+    try {
+      quotes.push(...await fetchByTickers(tickers.slice(i, i + CAP_LOOKUP_CHUNK), { prefer: ['yahoo'] }));
+    } catch (e) {
+      console.warn('[MARKET_CAP] lookup failed:', e?.message || e);
+    }
+  }
+  const recordedYahoo = recordRealMarketCaps(entries, quotes);
+  // Keys that Yahoo gave no cap for are looked up in Finnhub (cache first, then the request budget).
+  let recordedFinnhub = 0;
+  try {
+    recordedFinnhub = await recordFinnhubMarketCaps(entries);
+  } catch (e) {
+    console.warn('[MARKET_CAP] Finnhub lookup failed:', e?.message || e);
+  }
+  const recorded = recordedYahoo + recordedFinnhub;
+  console.log(`[MARKET_CAP] real market caps recorded for ${recorded} of ${entries.length} metric entries (Yahoo ${recordedYahoo}, Finnhub ${recordedFinnhub})`);
+  return recorded;
+}
+
+// === Market-cap fallback: Finnhub company profile ==========================
+// Finnhub's profile2 endpoint reports marketCapitalization in millions of the listing currency. It is used only for
+// US mega-index keys that Yahoo gave no cap for. A failed, missing, zero, non-finite or non-USD answer leaves the cap
+// unset and is not cached. No value is ever invented.
+export const FINNHUB_PROFILE_URL = 'https://finnhub.io/api/v1/stock/profile2';
+export const MARKET_CAP_CACHE_FILE = path.resolve(process.cwd(), 'data', 'cache', 'market-caps.json');
+export const MARKET_CAP_TTL_MS = 7 * DAY_MS;
+export const MARKET_CAP_PACE_MS = 1100;
+export const MARKET_CAP_TIMEOUT_MS = 10_000;
+const MARKET_CAP_DEFAULT_MAX_REQUESTS = 300;
+
+// Requests allowed per run, from MARKET_CAP_MAX_REQUESTS. A missing or invalid value gives the default of 300.
+export function marketCapRequestBudget(env = process.env) {
+  const raw = env?.MARKET_CAP_MAX_REQUESTS;
+  if (raw === undefined || String(raw).trim() === '') return MARKET_CAP_DEFAULT_MAX_REQUESTS;
+  const n = Number(raw);
+  return Number.isFinite(n) && n >= 0 ? Math.floor(n) : MARKET_CAP_DEFAULT_MAX_REQUESTS;
+}
+
+// A plain US listing symbol such as AAPL, BRK-B or BRK.B. A symbol with an exchange suffix (.KS, .HK, ...) is not.
+function isPlainUsSymbol(symbol) {
+  return /^[A-Z]{1,5}([.-][A-Z]{1,2})?$/.test(normalizeSymbolKey(symbol));
+}
+
+// Market cap in dollars from a profile2 response, or null. The value is converted only when the currency is USD, or
+// when no currency is given and the symbol is a plain US listing.
+export function marketCapDollarsFromProfile(profile, symbol) {
+  const millions = Number(profile?.marketCapitalization);
+  if (!Number.isFinite(millions) || millions <= 0) return null;
+  const currency = profile?.currency == null ? '' : normalizeSymbolKey(profile.currency);
+  if (currency === '') {
+    if (!isPlainUsSymbol(symbol)) return null;
+  } else if (currency !== 'USD') {
+    return null;
+  }
+  return millions * 1e6;
+}
+
+// The key comes from options.apiKey when given, otherwise from FINNHUB_API_KEY. Returns '' when there is none.
+function resolveFinnhubKey(options = {}) {
+  const key = options.apiKey !== undefined ? options.apiKey : process.env.FINNHUB_API_KEY;
+  return typeof key === 'string' ? key.trim() : '';
+}
+
+async function discardResponseBody(res) {
+  try { await res?.body?.cancel?.(); } catch {}
+}
+
+// One profile2 request. The key is sent only in the X-Finnhub-Token header. Returns { cap, rateLimited }, where cap
+// is dollars or null, and rateLimited is true for a 429.
+async function requestFinnhubProfile(symbol, { apiKey, fetch: doFetch }) {
+  let res;
+  try {
+    res = await doFetch(`${FINNHUB_PROFILE_URL}?symbol=${encodeURIComponent(symbol)}`, {
+      headers: { 'X-Finnhub-Token': apiKey },
+      signal: AbortSignal.timeout(MARKET_CAP_TIMEOUT_MS)
+    });
+  } catch {
+    return { cap: null, rateLimited: false }; // network error or timeout
+  }
+  if (!res?.ok) {
+    await discardResponseBody(res);
+    return { cap: null, rateLimited: res?.status === 429 };
+  }
+  let profile;
+  try {
+    profile = await res.json();
+  } catch {
+    return { cap: null, rateLimited: false };
+  }
+  return { cap: marketCapDollarsFromProfile(profile, symbol), rateLimited: false };
+}
+
+// Market cap in dollars for one US symbol from Finnhub, or null. Returns null without any request when no key is set,
+// and for every failure: non-OK status (429 included), network error, timeout, missing or non-positive value, and a
+// non-USD currency. options.apiKey defaults to FINNHUB_API_KEY, options.fetch defaults to the global fetch.
+export async function fetchFinnhubMarketCap(symbol, options = {}) {
+  const sym = normalizeSymbolKey(symbol);
+  const apiKey = resolveFinnhubKey(options);
+  if (!sym || !apiKey) return null;
+  const { cap } = await requestFinnhubProfile(sym, { apiKey, fetch: options.fetch ?? globalThis.fetch });
+  return cap;
+}
+
+// Cache file: { version: 1, entries: { SYMBOL: { marketCap, fetchedAt } } }. A missing, unreadable or other-version
+// file starts empty.
+export async function readMarketCapCache(file = MARKET_CAP_CACHE_FILE) {
+  try {
+    const parsed = JSON.parse(await fs.readFile(file, 'utf8'));
+    if (parsed?.version === 1 && parsed.entries && typeof parsed.entries === 'object' && !Array.isArray(parsed.entries)) {
+      return { version: 1, entries: { ...parsed.entries } };
+    }
+  } catch {}
+  return { version: 1, entries: {} };
+}
+
+// The cached cap of an entry, or null when it is missing, not a positive number, or not younger than the TTL.
+function freshCachedCap(entry, nowMs) {
+  const cap = Number(entry?.marketCap);
+  const fetchedMs = Date.parse(entry?.fetchedAt);
+  if (!(Number.isFinite(cap) && cap > 0) || !Number.isFinite(fetchedMs)) return null;
+  const age = nowMs - fetchedMs;
+  return age >= 0 && age < MARKET_CAP_TTL_MS ? cap : null;
+}
+
+// Market caps for the given symbols, as a Map of SYMBOL to dollars. A fresh cache entry is used without a request.
+// Other symbols are fetched from Finnhub, at most one request per MARKET_CAP_PACE_MS and at most maxRequests per run.
+// Only successful values are cached. The run stops early on a 429 and logs how many symbols were skipped.
+// Options: apiKey, fetch, cachePath, now, sleep, maxRequests (default from MARKET_CAP_MAX_REQUESTS), log.
+export async function lookupFinnhubMarketCaps(symbols, options = {}) {
+  const log = options.log ?? ((msg) => console.log(msg));
+  const cachePath = options.cachePath ?? MARKET_CAP_CACHE_FILE;
+  const now = options.now ?? (() => Date.now());
+  const sleepFn = options.sleep ?? sleep;
+  const doFetch = options.fetch ?? globalThis.fetch;
+  const maxRequests = Number.isFinite(options.maxRequests)
+    ? Math.max(0, Math.floor(options.maxRequests))
+    : marketCapRequestBudget();
+  const apiKey = resolveFinnhubKey(options);
+
+  const wanted = [...new Set((symbols || []).map(normalizeSymbolKey).filter(Boolean))];
+  const cache = await readMarketCapCache(cachePath);
+  const caps = new Map();
+  const toFetch = [];
+  const nowMs = now();
+  for (const sym of wanted) {
+    const entry = Object.hasOwn(cache.entries, sym) ? cache.entries[sym] : undefined;
+    const cached = freshCachedCap(entry, nowMs);
+    if (cached !== null) caps.set(sym, cached);
+    else toFetch.push(sym);
+  }
+  if (!toFetch.length) return caps;
+  if (!apiKey) {
+    log('[market-caps] FINNHUB_API_KEY not set; skipping cap lookup');
+    return caps;
+  }
+
+  let requests = 0;
+  let fetchedNew = 0;
+  let dirty = false;
+  let stop = null; // { reason, from }: the index of the first symbol that was not looked up
+  let lastStart = null;
+  for (let i = 0; i < toFetch.length; i++) {
+    if (requests >= maxRequests) {
+      stop = { reason: 'budget', from: i };
+      break;
+    }
+    if (lastStart !== null) {
+      const wait = lastStart + MARKET_CAP_PACE_MS - now();
+      if (wait > 0) await sleepFn(wait);
+    }
+    lastStart = now();
+    requests++;
+    const sym = toFetch[i];
+    const { cap, rateLimited } = await requestFinnhubProfile(sym, { apiKey, fetch: doFetch });
+    if (cap !== null) {
+      caps.set(sym, cap);
+      cache.entries[sym] = { marketCap: cap, fetchedAt: new Date(now()).toISOString() };
+      fetchedNew++;
+      dirty = true;
+    } else {
+      log(`[market-caps] ${sym}: no usable market cap from Finnhub`);
+    }
+    if (rateLimited) {
+      stop = { reason: 'rate-limit', from: i + 1 };
+      break;
+    }
+  }
+
+  if (stop) {
+    const skipped = toFetch.length - stop.from;
+    if (stop.reason === 'budget') log(`[market-caps] request budget of ${maxRequests} reached; skipped ${skipped} symbol(s)`);
+    else log(`[market-caps] Finnhub rate limit (429); stopped early and skipped ${skipped} symbol(s)`);
+  }
+  log(`[market-caps] ${requests} request(s), ${fetchedNew} new value(s)`);
+
+  if (dirty) {
+    try {
+      await fs.mkdir(path.dirname(cachePath), { recursive: true });
+      await writeAtomically(cachePath, JSON.stringify({ version: 1, entries: cache.entries }, null, 2));
+    } catch (e) {
+      log(`[market-caps] could not write cache: ${e?.message || e}`);
+    }
+  }
+  return caps;
+}
+
+// Records Finnhub caps on the US mega-index entries that still have no recorded cap after the Yahoo quotes. Only
+// entries with a metrics object are looked up. The value goes through recordRealMarketCaps, which accepts only a
+// positive finite USD cap. Returns how many metrics entries were updated.
+export async function recordFinnhubMarketCaps(entries, options = {}) {
+  const lookupMetrics = options.lookupMetrics ?? getMetricsForEntry;
+  const missing = [];
+  for (const entry of entries || []) {
+    if (!entry?.market || !entry?.name || !entry?.ticker) continue;
+    // Only US mega-index keys are looked up in Finnhub. KRX listings are never sent.
+    if (!isUsMegaIndexMarket(entry.market) || !isPlainUsSymbol(entry.ticker)) continue;
+    const metrics = lookupMetrics(entry.market, entry.name) || lookupMetrics(entry.market, entry.ticker);
+    if (!metrics || typeof metrics !== 'object' || realMarketCap(metrics) !== null) continue;
+    missing.push(entry);
+  }
+  const symbols = [...new Set(missing.map(e => e.ticker))];
+  if (!symbols.length) return 0;
+  const caps = await lookupFinnhubMarketCaps(symbols, options);
+  const quotes = [...caps].map(([symbol, marketCap]) => ({ symbol, marketCap }));
+  return recordRealMarketCaps(missing, quotes, lookupMetrics);
 }
 
 function isLargeCapSafeCandidate(market, name) {
-  return isUsMegaIndexMarket(market) && effectiveMarketCap(market, name) >= US_LARGE_CAP_SAFE_THRESHOLD;
+  const cap = marketCapForName(market, name);
+  return isUsMegaIndexMarket(market) && cap !== null && cap >= US_LARGE_CAP_SAFE_THRESHOLD;
 }
 
 function isTooLargeForAggressive(market, name) {
-  return isUsMegaIndexMarket(market) && effectiveMarketCap(market, name) >= US_AGGRESSIVE_LARGE_CAP_CUTOFF;
+  const cap = marketCapForName(market, name);
+  return isUsMegaIndexMarket(market) && cap !== null && cap >= US_AGGRESSIVE_LARGE_CAP_CUTOFF;
 }
 
 function largeMetricNamesForMarket(market) {
@@ -932,13 +1274,24 @@ function largeMetricNamesForMarket(market) {
   return [...preferred, ...metricLarge];
 }
 
-function metricScoreForSelection(market, name, bucket = 'safe') {
-  const metrics = getMetricsForEntry(market, name);
-  if (!metrics) return -Infinity;
+// Orders items by score, highest first. Items with no score (null) sort last, in their original order.
+function byScoreDescLast(a, b) {
+  const aKnown = Number.isFinite(a.score);
+  const bKnown = Number.isFinite(b.score);
+  if (aKnown !== bKnown) return aKnown ? -1 : 1;
+  if (aKnown && a.score !== b.score) return b.score - a.score;
+  return a.idx - b.idx;
+}
 
-  const baseScore = Number.isFinite(metricScoreFor(market, name))
-    ? metricScoreFor(market, name)
-    : (Number.isFinite(deriveRawMetricsScore(metrics)) ? deriveRawMetricsScore(metrics) : 50);
+// Selection score for ranking. null means unknown: the entry has no metrics, or no score to start from.
+// It is never replaced by a default base of 50.
+export function metricScoreForSelection(market, name, bucket = 'safe') {
+  const metrics = getMetricsForEntry(market, name);
+  if (!metrics) return null;
+
+  const scoreFromMetrics = metricScoreFor(market, name);
+  const baseScore = Number.isFinite(scoreFromMetrics) ? scoreFromMetrics : deriveRawMetricsScore(metrics);
+  if (!Number.isFinite(baseScore)) return null;
 
   // Global signals that make ranking more dynamic than a single static score.
   const naverPopularity = clamp(Number(metrics.naverPopularity) || 0, 0, 1);
@@ -946,7 +1299,9 @@ function metricScoreForSelection(market, name, bucket = 'safe') {
   const naverSpike = clamp(Number(metrics.naverSpike) || 0, 0, 1);
   const unified = clamp((Number(metrics.unifiedScoreData?.score) || 0) / 100, 0, 1);
   const adv = normalizeADV(metrics.adv20);
-  const marketCapScore = normalizeMarketCap(effectiveMarketCap(market, name, metrics));
+  // The market-cap term is absent (0) when no real cap is recorded. A guessed cap is never used.
+  const realCap = realMarketCap(metrics);
+  const marketCapScore = realCap !== null ? normalizeMarketCap(realCap) : 0;
   const sentiment = normalizeSentiment(metrics.sentiment, metrics.posHits, metrics.negHits);
   const ret20 = normalizeFinancialMetric(metrics.ret20, { min: -10, max: 15 });
 
@@ -1034,17 +1389,14 @@ function normalizeSentiment(sentiment, posHits, negHits) {
   return sentimentScore;
 }
 
-function normalizeWikiViews(views) {
-  if (!Number.isFinite(views) || views === 0) return 0.1;
-  const logViews = Math.log10(views + 1);
-  return clamp((logViews - 1) / 3.7, 0, 1);
+function hasMetricValues(metrics) {
+  return Boolean(metrics) && typeof metrics === 'object' && Object.keys(metrics).length > 0;
 }
 
-function recalculateAttractivenessScoreByRegion(market = '', ticker = '', metrics = {}, seedKey = '') {
-  if (!metrics || typeof metrics !== 'object') {
-    const rnd = seededRandom(String(seedKey || 'default'));
-    return Math.round(clamp(80 + (rnd() - 0.5) * 20, 80, 100));
-  }
+// Attractiveness score (80-100) computed from real metrics. Missing metrics give null (unknown): there is
+// no random or default number. Callers rank a null score last and never treat it as zero.
+export function recalculateAttractivenessScoreByRegion(market = '', ticker = '', metrics = {}, seedKey = '') {
+  if (!hasMetricValues(metrics)) return null;
 
   const isKoreanMarket = /^(KOSPI|KOSDAQ)$/i.test(market);
   if (isKoreanMarket) return calculateKoreanStockScore(metrics, seedKey);
@@ -1170,10 +1522,7 @@ function calculateUSStockScore(metrics, seedKey = '') {
 }
 
 function recalculateAttractivenessScore(metrics, seedKey = '') {
-  if (!metrics || typeof metrics !== 'object') {
-    const rnd = seededRandom(String(seedKey || 'default'));
-    return Math.round(clamp(80 + (rnd() - 0.5) * 20, 80, 100));
-  }
+  if (!hasMetricValues(metrics)) return null;
   return calculateUSStockScore(metrics, seedKey);
 }
 
@@ -1322,8 +1671,6 @@ const HEADERS_JSON = {
   'Accept-Language': 'ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7',
   'Connection': 'keep-alive'
 };
-
-const normalizeForYahoo = s => s.replace(/\./g, '-'); // if you decide to use it later
 
 // Extended static ticker mapping including KOSDAQ
 const BASE_TICKER_MAP = {
@@ -1536,7 +1883,7 @@ async function loadCache() {
 
 async function saveCache(cache) {
   try {
-    await fs.writeFile(CACHE_FILE, JSON.stringify(cache, null, 2));
+    await writeAtomically(CACHE_FILE, JSON.stringify(cache, null, 2));
   } catch (e) {
     console.warn('[CACHE] Failed to save:', e.message);
   }
@@ -1587,7 +1934,7 @@ const looksKorean = s => /[가-힣]/.test(s);
 
 // Improved Naver scraping with multiple patterns
 async function naverSectorKR(symbol) {
-  const m = String(symbol).match(/^(\d{6}).K[QS]$/);
+  const m = String(symbol).match(/^(\d{6})\.K[QS]$/);
   if (!m) return null;
 
   const code = m[1];
@@ -1620,35 +1967,6 @@ async function naverSectorKR(symbol) {
     return null;
   }
 }
-
-async function naverNewsSearchPresence(query) {
-  if (!NAVER_ENABLED) return false;
-  const params = new URLSearchParams({
-    query,
-    display: '1',
-    start: '1',
-    sort: 'date'
-  });
-  try {
-    const res = await fetchWithRetry(`${NAVER_NEWS_ENDPOINT}?${params}`, {
-      headers: {
-        'X-Naver-Client-Id': NAVER_CLIENT_ID,
-        'X-Naver-Client-Secret': NAVER_CLIENT_SECRET,
-        'Accept': 'application/json'
-      }
-    });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const json = await res.json();
-    return Array.isArray(json?.items) && json.items.length > 0;
-  } catch (e) {
-    console.warn(`[NAVER_NEWS_PRESENCE] ${query}: ${e.message}`);
-    noteStatus(e);
-    return false;
-  }
-}
-
-const buildNaverNewsSERP = q =>
-  `https://search.naver.com/search.naver?where=news&sm=tab_jum&query=${encodeURIComponent(q)}`;
 
 const buildGoogleSERP = q =>
   `https://www.google.com/search?q=${encodeURIComponent(q)}`;
@@ -1692,7 +2010,7 @@ function pickSymbol(name, searchJson) {
 
   // For Korean stocks, prioritize KRX
   if (looksKorean(name)) {
-    const krx = quotes.find(q => /.K[QS]$/.test(q.symbol));
+    const krx = quotes.find(q => /\.K[QS]$/.test(q.symbol));
     if (krx) return krx.symbol;
   }
 
@@ -1765,7 +2083,7 @@ async function fetchSectorByTicker(ticker, cache) {
   }
 
   // 2) NAVER for KR
-  if (/.K[QS]$/.test(sym)) {
+  if (/\.K[QS]$/.test(sym)) {
     const sector = await naverSectorKR(sym).catch(() => null);
     if (sector) {
       cachePutSector(cache, sym, sector);
@@ -1825,11 +2143,11 @@ function sortData(data) {
   return out;
 }
 
+// Throw (instead of exiting) so main() can still run the rotation fallback.
 function ensureNonEmpty(out) {
   const n = totalCount(out);
   if (n === 0) {
-    console.error('[ERROR] No recommendations produced (all markets empty)');
-    process.exit(1);
+    throw new Error('No recommendations produced (all markets empty)');
   }
 }
 
@@ -1917,6 +2235,8 @@ async function tryFetchAndEnrich() {
   const POOLS = await loadPools();
   const data = {};
   const log = {};
+  // Real caps must be on the metrics entries before selection reads them (see loadRealMarketCapsBeforeSelection).
+  await loadRealMarketCapsBeforeSelection(Object.keys(POOLS || {}));
 
   // Select highest-score stocks for each market from pools + pools-metrics.
   for (const [market, buckets] of Object.entries(POOLS)) {
@@ -1998,9 +2318,10 @@ async function tryFetchAndEnrich() {
       score: metricScoreForSelection(market, toName(entry), 'safe')
     })).filter(x => x.name && !isTooLargeForAggressive(market, x.name));
 
-    for (const ag of aggrWithScore.slice().sort((a, b) => b.score - a.score || a.idx - b.idx)) {
+    for (const ag of aggrWithScore.slice().sort(byScoreDescLast)) {
+      // Only a safe pick with a known score can be demoted by this rule; a null score is not selected by it.
       const lowestSafe = safeWithScore
-        .slice()
+        .filter(s => Number.isFinite(s.score))
         .sort((a, b) => a.score - b.score || a.idx - b.idx)
         .find(s => !normalizeMetricKey(s.name).includes(normalizeMetricKey(ag.name)) && normalizeMetricKey(s.name) !== normalizeMetricKey(ag.name));
       if (!lowestSafe) continue;
@@ -2020,7 +2341,7 @@ async function tryFetchAndEnrich() {
     const finalSafeSet = new Set(finalSafe.map(x => normalizeMetricKey(toName(x))));
     let finalAggrScored = aggrWithScore
       .filter(x => !finalSafeSet.has(normalizeMetricKey(x.name)))
-      .sort((a, b) => b.score - a.score || a.idx - b.idx);
+      .sort(byScoreDescLast);
     if (finalAggrScored.length < 5) {
       const already = new Set(finalAggrScored.map(x => normalizeMetricKey(x.name)));
       const extraAggressive = rankByMetricScore(uniqueCandidates([...poolsAggressive, ...metricNamesForMarket(market)]), 'aggressive')
@@ -2106,7 +2427,7 @@ async function tryFetchAndEnrich() {
           const baseScore = recalculateAttractivenessScoreByRegion(
             market,
             ticker || sym || rawName,
-            enrichedMetrics,
+            metrics ? enrichedMetrics : null,
             `${market}:${group}:${rawName}`
           );
 
@@ -2157,7 +2478,7 @@ async function tryFetchAndEnrich() {
           const baseScore = recalculateAttractivenessScoreByRegion(
             market,
             rawName,
-            enrichedMetrics,
+            metrics ? enrichedMetrics : null,
             `${market}:${group}:${rawName}`
           );
           const sentiment = Number.isFinite(metrics?.sentiment) ? +metrics.sentiment.toFixed(2) : 0;
@@ -2258,39 +2579,15 @@ async function main() {
   }
 }
 
-main().catch(err => {
-  console.error('[FATAL]', err);
-  process.exit(1);
-});
-
-/* === ADDITIVE: enhanced multi-source update path (keeps your existing logic intact) === */
-if (import.meta.url === `file://${process.argv[1]}` && process.env.ENHANCED_STOCKINFO !== '0') {
-  (async () => {
-    try {
-      const { readJSON, writeJSONAtomic, isFresh } = await import('./utils/cache.js');
-      const { fetchByTickers } = await import('./src/data/quotes.js');
-      const symMap = await readJSON('./symbolNames.json', {});
-      const tickers = Object.keys(symMap || {});
-      if (!tickers.length) {
-        console.warn('[fetchStockInfo] No symbols found in symbolNames.json — skipping enhanced path');
-        return;
-      }
-      const outFile = './recommendations.json';
-      const current = await readJSON(outFile, null);
-      const TTL_MS = Number(process.env.RECO_TTL_HOURS || 6) * 3600_000;
-      const force = process.argv.includes('--force');
-      if (current && isFresh(current, TTL_MS) && !force) {
-        console.log('[fetchStockInfo] cache is fresh; skip (enhanced)');
-        return;
-      }
-      const quotes = await fetchByTickers(tickers);
-      const bySymbol = Object.fromEntries(quotes.map(q => [q.symbol, q]));
-      const items = tickers.map(t => ({ symbol: t, name: symMap[t], ...(bySymbol[t] || {}) }));
-      const payload = { lastUpdated: new Date().toISOString(), items };
-      await writeJSONAtomic(outFile, payload);
-      console.log(`[fetchStockInfo] wrote ${items.length} items (enhanced)`);
-    } catch (e) {
-      console.error('[fetchStockInfo] enhanced path failed:', e.message || e);
-    }
-  })();
+// Run the producer only when this file is the entry point, never on import.
+if (IS_DIRECT_RUN) {
+  main().catch(err => {
+    console.error('[FATAL]', err);
+    process.exit(1);
+  });
 }
+
+// The enhanced quote path is only started by the explicit --enhanced flag (see
+// enhancedBuildStockInfo above). A former unconditional copy of that path ran on
+// every direct invocation and wrote its { lastUpdated, items } payload into
+// recommendations.json, racing main() and breaking the page contract, so it was removed.

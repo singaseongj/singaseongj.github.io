@@ -3,12 +3,12 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>매력점수 계산식 안내</title>
+  <title>매력점수 계산식 | 데일리 주식 리포트</title>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
-    body { 
-      font-family: -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Noto Sans KR',sans-serif; 
-      color: #1f2937; 
+    body {
+      font-family: -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Noto Sans KR',sans-serif;
+      color: #1f2937;
       line-height: 1.6;
       background: #f9fafb;
     }
@@ -17,49 +17,53 @@
     h1 { font-size: 28px; }
     h2 { font-size: 20px; }
     h3 { font-size: 16px; }
-    
-    .card { 
-      background: white; 
-      border: 1px solid #e5e7eb; 
-      border-radius: 12px; 
-      padding: 20px; 
+
+    .card {
+      background: white;
+      border: 1px solid #e5e7eb;
+      border-radius: 12px;
+      padding: 20px;
       margin: 16px 0;
       box-shadow: 0 1px 3px rgba(0,0,0,0.05);
     }
-    
-    .formula { 
-      background: #eef2ff; 
-      border-left: 4px solid #4f46e5; 
+
+    .formula {
+      background: #eef2ff;
+      border-left: 4px solid #4f46e5;
       padding: 12px 16px;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
       font-size: 13px;
       margin: 8px 0;
       border-radius: 4px;
+      white-space: pre-line;
     }
-    
-    table { 
-      width: 100%; 
-      border-collapse: collapse; 
+
+    .table-wrap { overflow-x: auto; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
       margin-top: 12px;
       background: white;
     }
-    th, td { 
-      border-bottom: 1px solid #e5e7eb; 
-      padding: 10px; 
+    th, td {
+      border-bottom: 1px solid #e5e7eb;
+      padding: 10px;
       text-align: left;
       font-size: 14px;
     }
-    th { 
-      background: #f3f4f6; 
+    th {
+      background: #f3f4f6;
       font-weight: 600;
       color: #374151;
     }
     tr:last-child td { border-bottom: none; }
-    
+
     .small { color: #6b7280; font-size: 0.92rem; }
+    .muted { color: #6b7280; }
+    .error { color: #ef4444; }
     a { color: #2563eb; text-decoration: none; }
     a:hover { text-decoration: underline; }
-    
+
     /* ─────────────────────────────── */
     /* Comparison Chart Styles */
     /* ─────────────────────────────── */
@@ -107,7 +111,7 @@
 
     .pie-title { font-size: 13px; font-weight: 700; margin-bottom: 10px; }
     .pie-wrap { display:flex; gap:12px; align-items:center; }
-    .pie { width:96px; height:96px; border-radius:50%; border:1px solid #e5e7eb; }
+    .pie { width:96px; height:96px; flex-shrink: 0; border-radius:50%; border:1px solid #e5e7eb; background: #e5e7eb; }
     .legend { list-style:none; font-size:12px; color:#374151; }
     .legend li{ margin:4px 0; }
     .dot{ display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:6px; }
@@ -123,6 +127,7 @@
     @media (max-width: 768px) {
       .comparison-container { grid-template-columns: 1fr; }
       .pie-grid { grid-template-columns: 1fr; }
+      .container { padding: 16px; }
     }
 
     .back-link {
@@ -132,19 +137,21 @@
       background: #f3f4f6;
       border-radius: 6px;
       font-size: 13px;
+      color: #1f2937;
     }
-    
+
     .back-link:hover {
       background: #e5e7eb;
+      text-decoration: none;
     }
-    
+
     .section-list {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
       gap: 12px;
       margin-top: 8px;
     }
-    
+
     .section-item {
       padding: 12px;
       background: #f3f4f6;
@@ -157,14 +164,12 @@
 </head>
 <body>
   <div class="container">
-    <a href="../stocks.html" class="back-link">← 돌아가기</a>
+    <a href="../stocks.html" class="back-link">← 주식 리포트 메인</a>
     <h1>매력점수 계산식 안내</h1>
 
-    <!-- ═══════════════════════════════════════════════════════════════════════ -->
-    <!-- NEW: Comparison Chart -->
-    <!-- ═══════════════════════════════════════════════════════════════════════ -->
+    <!-- Comparison charts. The slices are generated from the PIES table in the script below. -->
     <div class="card">
-      <h2>📊 점수 계산 방식 비교 (현재 코드 반영)</h2>
+      <h2>📊 점수 계산 방식 비교</h2>
 
       <div class="comparison-container">
         <div class="comparison-card">
@@ -173,54 +178,35 @@
             <div class="pie-box">
               <div class="pie-title">시장 점수 가중치</div>
               <div class="pie-wrap">
-                <div class="pie" style="background: conic-gradient(#10b981 0 55%, #3b82f6 55% 90%, #f59e0b 90% 100%);"></div>
-                <ul class="legend">
-                  <li><span class="dot" style="background:#10b981"></span>Naver 55%</li>
-                  <li><span class="dot" style="background:#3b82f6"></span>Financial 35%</li>
-                  <li><span class="dot" style="background:#f59e0b"></span>News 10%</li>
-                </ul>
+                <div class="pie" id="pie-kr-market"></div>
+                <ul class="legend" id="legend-kr-market"></ul>
               </div>
             </div>
             <div class="pie-box">
               <div class="pie-title">키워드/트렌드 비중 (hotness)</div>
               <div class="pie-wrap">
-                <div class="pie" style="background: conic-gradient(#f59e0b 0 40%, #8b5cf6 40% 70%, #3b82f6 70% 90%, #14b8a6 90% 100%);"></div>
-                <ul class="legend">
-                  <li><span class="dot" style="background:#f59e0b"></span>News 40%</li>
-                  <li><span class="dot" style="background:#8b5cf6"></span>Trend 30%</li>
-                  <li><span class="dot" style="background:#3b82f6"></span>Turnover 20%</li>
-                  <li><span class="dot" style="background:#14b8a6"></span>Wiki 10%</li>
-                </ul>
+                <div class="pie" id="pie-kr-hot"></div>
+                <ul class="legend" id="legend-kr-hot"></ul>
               </div>
             </div>
           </div>
         </div>
 
         <div class="comparison-card">
-          <div class="comparison-header">미국주식 (S&P 500, NASDAQ 100)</div>
+          <div class="comparison-header">미국주식 (S&amp;P 500, NASDAQ 100)</div>
           <div class="pie-grid">
             <div class="pie-box">
               <div class="pie-title">시장 점수 가중치</div>
               <div class="pie-wrap">
-                <div class="pie" style="background: conic-gradient(#10b981 0 50%, #3b82f6 50% 85%, #f59e0b 85% 100%);"></div>
-                <ul class="legend">
-                  <li><span class="dot" style="background:#10b981"></span>Naver 50%</li>
-                  <li><span class="dot" style="background:#3b82f6"></span>Financial 35%</li>
-                  <li><span class="dot" style="background:#f59e0b"></span>News & Rep 15%</li>
-                </ul>
+                <div class="pie" id="pie-us-market"></div>
+                <ul class="legend" id="legend-us-market"></ul>
               </div>
             </div>
             <div class="pie-box">
               <div class="pie-title">초기 인기펄스 비중 (early)</div>
               <div class="pie-wrap">
-                <div class="pie" style="background: conic-gradient(#f59e0b 0 5.45%, #10b981 5.45% 96.36%, #22c55e 96.36% 98.84%, #ef4444 98.84% 99.67%, #14b8a6 99.67% 100%);"></div>
-                <ul class="legend">
-                  <li><span class="dot" style="background:#f59e0b"></span>News 6</li>
-                  <li><span class="dot" style="background:#10b981"></span>Naver Pop 110</li>
-                  <li><span class="dot" style="background:#22c55e"></span>Positive KW 3</li>
-                  <li><span class="dot" style="background:#ef4444"></span>Negative KW 1</li>
-                  <li><span class="dot" style="background:#14b8a6"></span>Wiki 0.2</li>
-                </ul>
+                <div class="pie" id="pie-us-early"></div>
+                <ul class="legend" id="legend-us-early"></ul>
               </div>
             </div>
           </div>
@@ -231,10 +217,7 @@
       </div>
     </div>
 
-    <!-- ═════════════════════════════════════════════════════════════════════ -->
-    <!-- Original content below -->
-    <!-- ═════════════════════════════════════════════════════════════════════ -->
-
+    <!-- Formula reference -->
     <div class="card">
       <h2>0️⃣ 전체 반영 공식</h2>
       <div class="formula">
@@ -278,74 +261,206 @@ US composite = 0.50×네이버 + 0.35×금융 + 0.15×뉴스
       <h2>2️⃣ 각 항목 의미</h2>
       <ul style="margin-left: 16px; line-height: 1.8;">
         <li><strong>Financial</strong>: ret5/ret20(모멘텀), vol20(리스크), turnover/adv20(유동성)</li>
-        <li><strong>News & Sentiment</strong>: 뉴스량 최적 구간, newsScore 품질, 감정도/긍부정 단어</li>
+        <li><strong>News &amp; Sentiment</strong>: 뉴스량 최적 구간, newsScore 품질, 감정도/긍부정 단어</li>
         <li><strong>Naver Ecosystem</strong>: naverPopularity, naverAsvi, naverSpike/naverPersist, naverCount</li>
-        <li><strong>Blog & Wiki</strong>: blogScore·blogMentions, wikiScore, wikiViews 로그 정규화</li>
-        <li><strong>Reputation & Quality</strong>: reputationScore, sourceReliability, eligible 조건 보너스</li>
+        <li><strong>Blog &amp; Wiki</strong>: blogScore·blogMentions, wikiScore, wikiViews 로그 정규화</li>
+        <li><strong>Reputation &amp; Quality</strong>: reputationScore, sourceReliability, eligible 조건 보너스</li>
         <li><strong>Unified Score</strong>: unifiedScoreData(score/confidence)가 충분히 신뢰될 때 핵심 가중치로 반영</li>
       </ul>
     </div>
 
     <div class="card">
       <h2>3️⃣ 섹션별 상위 5개 종목</h2>
-      <div id="tables"></div>
+      <p class="small">recommendations.json의 안전주·공격주를 합쳐 매력점수 순으로 정렬한 결과입니다. 데이터 출처: <code>recommendations.json</code>, <code>pools-metrics.json</code>.</p>
+      <div id="tables"><p class="muted">불러오는 중…</p></div>
     </div>
 
     <script>
-      const sections = ['KOSPI', 'KOSDAQ', 'S&P 500', 'NASDAQ 100'];
+      (function () {
+        'use strict';
 
-      function explain(v) {
-        const parts = [];
-        if ((v.newsScore ?? 0) > 0.5) parts.push('뉴스 강도 높음');
-        if ((v.naverPopularity ?? 0) > 0.4) parts.push('검색/관심도 높음');
-        if ((v.marketCap ?? 0) > 0) parts.push('시총 점수 반영');
-        if ((v.posHits ?? 0) > (v.negHits ?? 0)) parts.push('긍정 키워드 우세');
-        if (!parts.length) parts.push('복합 지표 보정으로 상위권');
-        return parts.join(', ');
-      }
+        /* ---------- Chart data (display only) ----------
+         * Each slice is drawn from its value, so the ring always matches the legend.
+         * unit '%' means the value is a percentage weight; '' means a raw count or weight.
+         */
+        const PIES = [
+          {
+            id: 'kr-market', unit: '%', items: [
+              { label: 'Naver', value: 55, color: '#10b981' },
+              { label: 'Financial', value: 35, color: '#3b82f6' },
+              { label: 'News', value: 10, color: '#f59e0b' },
+            ],
+          },
+          {
+            id: 'kr-hot', unit: '%', items: [
+              { label: 'News', value: 40, color: '#f59e0b' },
+              { label: 'Trend', value: 30, color: '#8b5cf6' },
+              { label: 'Turnover', value: 20, color: '#3b82f6' },
+              { label: 'Wiki', value: 10, color: '#14b8a6' },
+            ],
+          },
+          {
+            id: 'us-market', unit: '%', items: [
+              { label: 'Naver', value: 50, color: '#10b981' },
+              { label: 'Financial', value: 35, color: '#3b82f6' },
+              { label: 'News & Rep', value: 15, color: '#f59e0b' },
+            ],
+          },
+          {
+            id: 'us-early', unit: '', items: [
+              { label: 'News', value: 6, color: '#f59e0b' },
+              { label: 'Naver Pop', value: 110, color: '#10b981' },
+              { label: 'Positive KW', value: 3, color: '#22c55e' },
+              { label: 'Negative KW', value: 1, color: '#ef4444' },
+              { label: 'Wiki', value: 0.2, color: '#14b8a6' },
+            ],
+          },
+        ];
 
-      Promise.all([
-        fetch('../recommendations.json').then(r => r.json()),
-        fetch('../pools-metrics.json').then(r => r.json())
-      ])
-        .then(([recs, metrics]) => {
-          const host = document.getElementById('tables');
-          sections.forEach(sec => {
-            const safe = (recs?.[sec]?.safe || []).map(x => ({ ...x, bucket: 'safe' }));
-            const aggr = (recs?.[sec]?.aggressive || []).map(x => ({ ...x, bucket: 'aggressive' }));
-            const rows = [...safe, ...aggr]
-              .filter(r => Number.isFinite(r?.score))
-              .sort((a, b) => b.score - a.score)
-              .slice(0, 5)
-              .map(r => ({
-                name: r.name,
-                bucket: r.bucket,
-                score: r.score,
-                v: (metrics?.[sec] || {})[r.name] || {}
-              }));
+        /* ---------- Helpers ---------- */
+        const $ = (id) => document.getElementById(id);
+        const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 
-            const tableRows = rows.map((r, i) => `
-              <tr>
-                <td>${i + 1}</td>
-                <td>${r.name}</td>
-                <td>${r.bucket === 'safe' ? '안전주' : '공격주'}</td>
-                <td><strong>${Number(r.score).toFixed(1)}</strong></td>
-                <td class="small">${explain(r.v)}</td>
-              </tr>
-            `).join('');
+        function renderPie(id, unit, items) {
+          const pieEl = $(`pie-${id}`);
+          const legendEl = $(`legend-${id}`);
+          if (!pieEl || !legendEl) return;
+          const total = items.reduce((sum, it) => sum + it.value, 0);
+          if (total > 0) {
+            let acc = 0;
+            const stops = items.map((it) => {
+              const start = (acc / total) * 100;
+              acc += it.value;
+              const end = (acc / total) * 100;
+              return `${it.color} ${start.toFixed(2)}% ${end.toFixed(2)}%`;
+            });
+            pieEl.style.background = `conic-gradient(${stops.join(', ')})`;
+          }
+          legendEl.replaceChildren();
+          for (const it of items) {
+            const li = document.createElement('li');
+            const dot = document.createElement('span');
+            dot.className = 'dot';
+            dot.style.background = it.color;
+            li.append(dot, document.createTextNode(`${it.label} ${it.value}${unit}`));
+            legendEl.append(li);
+          }
+        }
 
-            host.insertAdjacentHTML('beforeend', `
-              <h3>${sec}</h3>
-              <table>
-                <thead><tr><th>순위</th><th>티커/종목</th><th>구분</th><th>점수</th><th>왜 점수가 높은가?</th></tr></thead>
-                <tbody>${tableRows || '<tr><td colspan="5">데이터 없음</td></tr>'}</tbody>
-              </table>
-            `);
+        /** Short reason text based on fields that the pool metrics record. */
+        function explain(v) {
+          const parts = [];
+          if ((num(v.newsScore) ?? 0) > 0.5) parts.push('뉴스 강도 높음');
+          if ((num(v.naverPopularity) ?? 0) > 0.4) parts.push('검색/관심도 높음');
+          // components.size01 is the market-cap score. The metrics record has no marketCap field.
+          if ((num(v.components?.size01) ?? 0) > 0) parts.push('시총 점수 반영');
+          if ((num(v.posHits) ?? 0) > (num(v.negHits) ?? 0)) parts.push('긍정 키워드 우세');
+          if (!parts.length) parts.push('복합 지표 보정으로 상위권');
+          return parts.join(', ');
+        }
+
+        function cell(text, cls) {
+          const td = document.createElement('td');
+          if (cls) td.className = cls;
+          td.textContent = text;
+          return td;
+        }
+
+        async function fetchJson(url) {
+          const res = await fetch(url, { cache: 'no-cache' });
+          if (!res.ok) throw new Error(`${url} HTTP ${res.status}`);
+          return res.json();
+        }
+
+        /* ---------- Ranking tables ---------- */
+        const SECTIONS = ['KOSPI', 'KOSDAQ', 'S&P 500', 'NASDAQ 100'];
+
+        function buildSection(sec, recs, metrics) {
+          const wrap = document.createElement('div');
+          const heading = document.createElement('h3');
+          heading.textContent = sec;
+          wrap.append(heading);
+
+          const tableWrap = document.createElement('div');
+          tableWrap.className = 'table-wrap';
+          const table = document.createElement('table');
+          const thead = document.createElement('thead');
+          const headRow = document.createElement('tr');
+          ['순위', '종목', '구분', '점수', '왜 점수가 높은가?'].forEach((label) => {
+            const th = document.createElement('th');
+            th.textContent = label;
+            headRow.append(th);
           });
-        })
-        .catch(() => {
-          document.getElementById('tables').innerHTML = '<p style="color:#ef4444;">데이터를 불러오지 못했습니다. (recommendations.json, pools-metrics.json이 필요합니다)</p>';
-        });
+          thead.append(headRow);
+          table.append(thead);
+
+          const tbody = document.createElement('tbody');
+          const safe = (Array.isArray(recs?.[sec]?.safe) ? recs[sec].safe : []).map((x) => ({ ...x, bucket: 'safe' }));
+          const aggr = (Array.isArray(recs?.[sec]?.aggressive) ? recs[sec].aggressive : []).map((x) => ({ ...x, bucket: 'aggressive' }));
+          const rows = [...safe, ...aggr]
+            .filter((r) => r && typeof r.name === 'string' && num(r.score) !== null)
+            .sort((a, b) => b.score - a.score)
+            .slice(0, 5);
+
+          if (!rows.length) {
+            const tr = document.createElement('tr');
+            tr.append(cell('데이터 없음', 'small'));
+            tr.firstChild.colSpan = 5;
+            tbody.append(tr);
+          }
+
+          rows.forEach((r, i) => {
+            const v = (metrics?.[sec] || {})[r.name] || {};
+            const tr = document.createElement('tr');
+            tr.append(cell(String(i + 1)));
+
+            const nameTd = document.createElement('td');
+            nameTd.textContent = r.name;
+            if (typeof r.ticker === 'string' && r.ticker) {
+              const tk = document.createElement('span');
+              tk.className = 'muted';
+              tk.textContent = ` (${r.ticker})`;
+              nameTd.append(tk);
+            }
+            tr.append(nameTd);
+
+            tr.append(cell(r.bucket === 'safe' ? '안전주' : '공격주'));
+            const scoreTd = document.createElement('td');
+            const strong = document.createElement('strong');
+            strong.textContent = r.score.toFixed(1);
+            scoreTd.append(strong);
+            tr.append(scoreTd);
+            tr.append(cell(explain(v), 'small'));
+            tbody.append(tr);
+          });
+
+          table.append(tbody);
+          tableWrap.append(table);
+          wrap.append(tableWrap);
+          return wrap;
+        }
+
+        /* ---------- Start ---------- */
+        PIES.forEach((p) => renderPie(p.id, p.unit, p.items));
+
+        Promise.all([
+          fetchJson('../recommendations.json'),
+          fetchJson('../pools-metrics.json'),
+        ])
+          .then(([recs, metrics]) => {
+            const host = $('tables');
+            host.replaceChildren(...SECTIONS.map((sec) => buildSection(sec, recs, metrics)));
+          })
+          .catch((err) => {
+            console.error('[rationale] data load failed:', err);
+            const host = $('tables');
+            host.replaceChildren();
+            const p = document.createElement('p');
+            p.className = 'error';
+            p.textContent = '데이터를 불러오지 못했습니다. (recommendations.json, pools-metrics.json이 필요합니다)';
+            host.append(p);
+          });
+      })();
     </script>
   </div>
 </body>

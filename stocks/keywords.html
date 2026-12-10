@@ -7,181 +7,351 @@
   <link rel="manifest" href="../src/site.webmanifest">
 
   <meta charset="UTF-8" />
-  <title>📈 Keyword Trends</title>
-  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>키워드 트렌드 | 데일리 주식 리포트</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@3.9.1/dist/chart.min.js"></script>
   <style>
-    body { font-family: sans-serif; margin: 20px; background: #fafafa; }
+    body { font-family: sans-serif; margin: 20px; background: #fafafa; color: #1f2937; }
+    .nav { margin-bottom: 12px; }
+    .nav a { display: inline-block; padding: 6px 10px; background: #f3f4f6; border: 1px solid #e5e7eb; border-radius: 6px; color: #1f2937; text-decoration: none; font-size: 13px; }
+    .nav a:hover { background: #e5e7eb; }
     canvas { width: 100%; max-width: 900px; height: 450px; margin-top: 10px; }
     h3 { margin-top: 30px; }
     ul { list-style: none; padding: 0; }
-    li { margin-bottom: 5px; cursor: pointer; }
+    li { margin-bottom: 5px; }
+    li.term { cursor: pointer; }
     .up { color: #109618; }
     .down { color: #dc3912; }
     .hidden { display: none; }
+    .notice { margin: 12px 0; padding: 10px 12px; border-radius: 8px; background: #fef3c7; color: #92400e; font-size: 14px; }
+    .meta { color: #6b7280; font-size: 13px; }
     button { margin-right: 10px; padding: 6px 10px; border: 1px solid #ccc; border-radius: 4px; background: #f4f4f4; cursor: pointer; }
     button:hover { background: #e4e4e4; }
+    button[aria-pressed="true"] { background: #1f2937; border-color: #1f2937; color: #fff; }
   </style>
 </head>
 <body>
-  <h2>📊 Finance Keyword Trend Tracker</h2>
+  <nav class="nav"><a href="../stocks.html">← 주식 리포트 메인</a></nav>
+
+  <h2>📊 금융 키워드 트렌드</h2>
+  <p class="meta">데이터: <code>data/keyword_trends.csv</code> (점수 추이), <code>data/trend_log.json</code> (변화량)</p>
+
   <div>
-    <button id="showTrend">Show Score Trends</button>
-    <button id="showDelta">Show Score Changes</button>
+    <button id="showTrend" type="button" aria-pressed="true">점수 추이</button>
+    <button id="showDelta" type="button" aria-pressed="false">점수 변화</button>
   </div>
+
+  <p id="notice" class="notice hidden" role="status"></p>
+
   <canvas id="trendChart"></canvas>
   <canvas id="deltaChart" class="hidden"></canvas>
 
-  <h3>📈 Top Rising Keywords</h3>
-  <ul id="rising"></ul>
+  <h3>📈 상승 키워드 (점수 변화 +5 초과)</h3>
+  <ul id="rising"><li class="meta">불러오는 중…</li></ul>
 
-  <h3>📉 Top Falling Keywords</h3>
-  <ul id="falling"></ul>
+  <h3>📉 하락 키워드 (점수 변화 −5 미만)</h3>
+  <ul id="falling"><li class="meta">불러오는 중…</li></ul>
 
   <script>
-    async function drawCharts() {
-      const resp = await fetch("../data/keyword_trends.csv");
-      const text = await resp.text();
-      const rows = text.trim().split("\n").slice(1).map(r => r.split(","));
-      const dates = [...new Set(rows.map(r => r[0]))];
-      const termGroups = {};
-      rows.forEach(([date, term, score]) => {
-        if (!termGroups[term]) termGroups[term] = {};
-        termGroups[term][date] = parseFloat(score);
-      });
+    (function () {
+      'use strict';
 
-      const colors = [
-        "#3366cc","#dc3912","#ff9900","#109618","#990099",
-        "#0099c6","#dd4477","#66aa00","#b82e2e","#316395"
-      ];
+      const CSV_URL = '../data/keyword_trends.csv';
+      const LOG_URL = '../data/trend_log.json';
+      const TOP_TERMS = 10;          // terms drawn in the trend chart (highest peak score)
+      const DELTA_TOP = 10;          // bars drawn in the change chart (largest absolute change)
+      const MOVE_THRESHOLD = 5;      // |delta| above this is listed as rising or falling
+      const COLORS = ['#3366cc', '#dc3912', '#ff9900', '#109618', '#990099',
+                      '#0099c6', '#dd4477', '#66aa00', '#b82e2e', '#316395'];
 
-      const datasets = Object.keys(termGroups).slice(0, 10).map((term, i) => ({
-        label: term,
-        data: dates.map(d => termGroups[term][d] || null),
-        borderColor: colors[i % colors.length],
-        borderWidth: 2,
-        fill: false,
-        tension: 0.3,
-      }));
+      const $ = (id) => document.getElementById(id);
 
-      const trendCtx = document.getElementById("trendChart");
-      const trendChart = new Chart(trendCtx, {
-        type: "line",
-        data: { labels: dates, datasets },
-        options: {
-          responsive: true,
-          plugins: {
-            legend: {
-              position: "bottom",
-              onClick: (e, legendItem) => {
-                const index = legendItem.datasetIndex;
-                const meta = trendChart.getDatasetMeta(index);
-                meta.hidden = meta.hidden === null ? !trendChart.data.datasets[index].hidden : null;
-                trendChart.update();
-              }
-            },
-            tooltip: {
-              callbacks: {
-                label: ctx => `${ctx.dataset.label}: ${ctx.parsed.y.toFixed(2)}`
-              }
+      /* ---------- Loading ---------- */
+      async function fetchText(url) {
+        const res = await fetch(url, { cache: 'no-cache' });
+        if (!res.ok) throw new Error(`${url} HTTP ${res.status}`);
+        return res.text();
+      }
+
+      async function fetchJson(url) {
+        const res = await fetch(url, { cache: 'no-cache' });
+        if (!res.ok) throw new Error(`${url} HTTP ${res.status}`);
+        return res.json();
+      }
+
+      /**
+       * RFC 4180-style CSV parser: quoted fields, doubled quotes ("") inside
+       * quotes, and CRLF or LF line endings. Blank lines are skipped.
+       */
+      function parseCsv(text) {
+        const rows = [];
+        let row = [];
+        let field = '';
+        let inQuotes = false;
+        for (let i = 0; i < text.length; i++) {
+          const ch = text[i];
+          if (inQuotes) {
+            if (ch === '"') {
+              if (text[i + 1] === '"') { field += '"'; i++; } else { inQuotes = false; }
+            } else {
+              field += ch;
             }
-          },
-          scales: {
-            y: { title: { display: true, text: "Score" } },
-            x: { title: { display: true, text: "Date" } }
+          } else if (ch === '"') {
+            inQuotes = true;
+          } else if (ch === ',') {
+            row.push(field);
+            field = '';
+          } else if (ch === '\n' || ch === '\r') {
+            if (ch === '\r' && text[i + 1] === '\n') i++;
+            row.push(field);
+            rows.push(row);
+            row = [];
+            field = '';
+          } else {
+            field += ch;
           }
         }
-      });
-
-      // --- Load trend_log.json for delta chart + top movers ---
-      try {
-        const logResp = await fetch("../data/trend_log.json");
-        const log = await logResp.json();
-        if (log.length >= 2) {
-          const last = log[log.length - 1];
-          const changes = last.changes || [];
-
-          const rising = changes
-            .filter(c => c.delta !== "+new" && Number(c.delta) > 5)
-            .map(c => c.term);
-          const falling = changes
-            .filter(c => c.delta !== "+new" && Number(c.delta) < -5)
-            .map(c => c.term);
-
-          // List updates
-          const risingList = document.getElementById("rising");
-          const fallingList = document.getElementById("falling");
-          risingList.innerHTML = rising.length
-            ? rising.map(t => `<li class="up term" data-term="${t}">⬆️ ${t}</li>`).join("")
-            : "<li>None</li>";
-          fallingList.innerHTML = falling.length
-            ? falling.map(t => `<li class="down term" data-term="${t}">⬇️ ${t}</li>`).join("")
-            : "<li>None</li>";
-
-          // --- Delta Chart ---
-          const deltaCtx = document.getElementById("deltaChart");
-          const deltaData = changes
-            .filter(c => c.delta !== "+new")
-            .map(c => ({ term: c.term, delta: parseFloat(c.delta) }))
-            .sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta))
-            .slice(0, 10);
-
-          const deltaChart = new Chart(deltaCtx, {
-            type: "bar",
-            data: {
-              labels: deltaData.map(d => d.term),
-              datasets: [{
-                label: "Score Change (Δ)",
-                data: deltaData.map(d => d.delta),
-                backgroundColor: deltaData.map(d => d.delta > 0 ? "#109618aa" : "#dc3912aa")
-              }]
-            },
-            options: {
-              responsive: true,
-              scales: {
-                y: { title: { display: true, text: "Δ Score" } },
-                x: { ticks: { autoSkip: false } }
-              },
-              plugins: {
-                legend: { display: false },
-                tooltip: {
-                  callbacks: { label: ctx => `Δ ${ctx.parsed.y.toFixed(2)}` }
-                }
-              }
-            }
-          });
-
-          // --- Click to highlight curve ---
-          document.querySelectorAll(".term").forEach(el => {
-            el.addEventListener("click", () => {
-              const targetTerm = el.dataset.term;
-              trendChart.data.datasets.forEach(ds => {
-                ds.hidden = ds.label !== targetTerm;
-              });
-              trendChart.update();
-            });
-          });
-
-          // --- Toggle buttons ---
-          const trendBtn = document.getElementById("showTrend");
-          const deltaBtn = document.getElementById("showDelta");
-          const trendCanvas = document.getElementById("trendChart");
-          const deltaCanvas = document.getElementById("deltaChart");
-
-          trendBtn.addEventListener("click", () => {
-            trendCanvas.classList.remove("hidden");
-            deltaCanvas.classList.add("hidden");
-          });
-          deltaBtn.addEventListener("click", () => {
-            trendCanvas.classList.add("hidden");
-            deltaCanvas.classList.remove("hidden");
-          });
+        if (field !== '' || row.length) {
+          row.push(field);
+          rows.push(row);
         }
-      } catch (err) {
-        console.warn("Trend log unavailable:", err);
+        return rows.filter((r) => !(r.length === 1 && r[0].trim() === ''));
       }
-    }
 
-    drawCharts();
+      /** Returns { dates: sorted unique dates, byTerm: Map(term -> Map(date -> score)) }. */
+      function parseTrends(text) {
+        const rows = parseCsv(text);
+        if (!rows.length) return { dates: [], byTerm: new Map() };
+        const header = rows[0].map((h) => h.trim().toLowerCase());
+        const iDate = header.indexOf('date');
+        const iTerm = header.indexOf('term');
+        const iScore = header.indexOf('score');
+        if (iDate < 0 || iTerm < 0 || iScore < 0) {
+          throw new Error('keyword_trends.csv header must be date,term,score');
+        }
+        const byTerm = new Map();
+        const dateSet = new Set();
+        for (const r of rows.slice(1)) {
+          const date = (r[iDate] || '').trim();
+          const term = (r[iTerm] || '').trim();
+          const raw = (r[iScore] || '').trim();
+          if (!date || !term || !raw) continue;
+          const score = Number(raw);
+          if (!Number.isFinite(score)) continue;   // skip malformed scores instead of plotting NaN
+          dateSet.add(date);
+          if (!byTerm.has(term)) byTerm.set(term, new Map());
+          byTerm.get(term).set(date, score);
+        }
+        return { dates: [...dateSet].sort(), byTerm };
+      }
+
+      /** Latest trend_log entry that carries a "changes" array, or null. */
+      function latestChanges(log) {
+        if (!Array.isArray(log)) return null;
+        for (let i = log.length - 1; i >= 0; i--) {
+          const entry = log[i];
+          if (entry && Array.isArray(entry.changes)) {
+            return { date: String(entry.date || ''), changes: entry.changes };
+          }
+        }
+        return null;
+      }
+
+      /* ---------- Charts ---------- */
+      let trendChart = null;
+      let deltaChart = null;
+      let focusedTerm = null;
+
+      function buildTrendChart(dates, byTerm) {
+        const terms = [...byTerm.entries()]
+          .map(([term, m]) => ({ term, peak: Math.max(...m.values()) }))
+          .sort((a, b) => b.peak - a.peak)
+          .slice(0, TOP_TERMS)
+          .map((x) => x.term);
+
+        const datasets = terms.map((term, i) => {
+          const m = byTerm.get(term);
+          return {
+            label: term,
+            data: dates.map((d) => (m.has(d) ? m.get(d) : null)),
+            borderColor: COLORS[i % COLORS.length],
+            backgroundColor: COLORS[i % COLORS.length],
+            borderWidth: 2,
+            fill: false,
+            tension: 0.3,
+            spanGaps: true,
+          };
+        });
+
+        return new Chart($('trendChart'), {
+          type: 'line',
+          data: { labels: dates, datasets },
+          options: {
+            responsive: true,
+            plugins: {
+              legend: { position: 'bottom' },   // default legend click toggles a series
+              tooltip: {
+                callbacks: {
+                  label: (ctx) => (ctx.parsed.y == null ? '' : `${ctx.dataset.label}: ${ctx.parsed.y.toFixed(2)}`),
+                },
+              },
+            },
+            scales: {
+              y: { title: { display: true, text: '점수' } },
+              x: { title: { display: true, text: '날짜' } },
+            },
+          },
+        });
+      }
+
+      function buildDeltaChart(changes) {
+        const deltas = changes
+          .filter((c) => c && c.delta !== '+new')
+          .map((c) => ({ term: String(c.term || ''), delta: parseFloat(c.delta) }))
+          .filter((d) => d.term && Number.isFinite(d.delta))
+          .sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta))
+          .slice(0, DELTA_TOP);
+        if (!deltas.length) return null;
+
+        return new Chart($('deltaChart'), {
+          type: 'bar',
+          data: {
+            labels: deltas.map((d) => d.term),
+            datasets: [{
+              label: '점수 변화 (Δ)',
+              data: deltas.map((d) => d.delta),
+              backgroundColor: deltas.map((d) => (d.delta > 0 ? '#109618aa' : '#dc3912aa')),
+            }],
+          },
+          options: {
+            responsive: true,
+            scales: {
+              y: { title: { display: true, text: 'Δ 점수' } },
+              x: { ticks: { autoSkip: false } },
+            },
+            plugins: {
+              legend: { display: false },
+              tooltip: { callbacks: { label: (ctx) => `Δ ${ctx.parsed.y.toFixed(2)}` } },
+            },
+          },
+        });
+      }
+
+      /** Clicking a term in the lists shows only that series; clicking it again shows all. */
+      function focusTerm(term) {
+        if (!trendChart) return;
+        const exists = trendChart.data.datasets.some((ds) => ds.label === term);
+        if (!exists) return;   // term is outside the charted top terms
+        focusedTerm = focusedTerm === term ? null : term;
+        trendChart.data.datasets.forEach((ds, i) => {
+          trendChart.setDatasetVisibility(i, focusedTerm == null || ds.label === focusedTerm);
+        });
+        trendChart.update();
+      }
+
+      /* ---------- Lists ---------- */
+      function renderList(listEl, terms, cls, marker) {
+        listEl.replaceChildren();
+        if (!terms.length) {
+          const li = document.createElement('li');
+          li.className = 'meta';
+          li.textContent = '해당 없음';
+          listEl.append(li);
+          return;
+        }
+        for (const term of terms) {
+          const li = document.createElement('li');
+          li.className = `${cls} term`;
+          li.dataset.term = term;
+          li.title = '클릭하면 점수 추이 차트에서 이 키워드만 강조합니다';
+          li.textContent = `${marker} ${term}`;
+          li.addEventListener('click', () => focusTerm(term));
+          listEl.append(li);
+        }
+      }
+
+      /* ---------- Views and notices ---------- */
+      let notices = [];
+      let chartsAvailable = true;
+      let hasDeltaChart = false;
+
+      function showNotices() {
+        const el = $('notice');
+        const current = notices.slice();
+        // Only report "no change data" when charts can run and the change chart really is empty.
+        if (chartsAvailable && !hasDeltaChart && $('showDelta').getAttribute('aria-pressed') === 'true') {
+          current.push('점수 변화 차트를 그릴 데이터가 없습니다.');
+        }
+        el.textContent = current.join(' ');
+        el.classList.toggle('hidden', current.length === 0);
+      }
+
+      function setView(view) {
+        const trendOn = view === 'trend';
+        $('trendChart').classList.toggle('hidden', !trendOn);
+        $('deltaChart').classList.toggle('hidden', trendOn);
+        $('showTrend').setAttribute('aria-pressed', String(trendOn));
+        $('showDelta').setAttribute('aria-pressed', String(!trendOn));
+        showNotices();
+      }
+
+      /* ---------- Start ---------- */
+      async function main() {
+        chartsAvailable = typeof Chart !== 'undefined';
+        if (!chartsAvailable) {
+          notices.push('차트 라이브러리를 불러오지 못해 차트는 표시되지 않습니다.');
+        }
+
+        $('showTrend').addEventListener('click', () => setView('trend'));
+        $('showDelta').addEventListener('click', () => setView('delta'));
+
+        // 1) Score series from the CSV.
+        let trends = null;
+        try {
+          trends = parseTrends(await fetchText(CSV_URL));
+        } catch (err) {
+          console.error('[keywords] CSV load failed:', err);
+          notices.push('키워드 추이 데이터를 불러오지 못했습니다. (data/keyword_trends.csv)');
+        }
+        if (trends && !trends.dates.length) {
+          notices.push('키워드 추이 데이터가 아직 없습니다.');
+        }
+        if (trends && trends.dates.length && chartsAvailable) {
+          try {
+            trendChart = buildTrendChart(trends.dates, trends.byTerm);
+          } catch (err) {
+            console.error('[keywords] trend chart failed:', err);
+            notices.push('점수 추이 차트를 그리지 못했습니다.');
+          }
+        }
+
+        // 2) Latest changes from trend_log.json (drives the lists and the change chart).
+        let changes = null;
+        try {
+          changes = latestChanges(await fetchJson(LOG_URL));
+        } catch (err) {
+          console.warn('[keywords] trend_log unavailable:', err);
+          notices.push('변화량 로그(data/trend_log.json)를 불러오지 못했습니다.');
+        }
+
+        const rising = changes
+          ? changes.changes.filter((c) => c && c.delta !== '+new' && Number(c.delta) > MOVE_THRESHOLD).map((c) => String(c.term || '')).filter(Boolean)
+          : [];
+        const falling = changes
+          ? changes.changes.filter((c) => c && c.delta !== '+new' && Number(c.delta) < -MOVE_THRESHOLD).map((c) => String(c.term || '')).filter(Boolean)
+          : [];
+        renderList($('rising'), rising, 'up', '⬆️');
+        renderList($('falling'), falling, 'down', '⬇️');
+
+        if (changes && chartsAvailable) {
+          deltaChart = buildDeltaChart(changes.changes);
+          hasDeltaChart = deltaChart !== null;
+        }
+        showNotices();
+      }
+
+      main();
+    })();
   </script>
 </body>
 </html>

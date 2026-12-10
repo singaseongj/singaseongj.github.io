@@ -6,18 +6,36 @@
 import fs from "fs";
 import path from "path";
 
-const readJSON = (p) => {
-  try { return JSON.parse(fs.readFileSync(p, "utf8")); } catch { return null; }
+// Missing optional inputs are fine (their data is simply absent from the summary). A file that
+// exists but cannot be parsed is reported, not silently treated as empty.
+const readJSON = (p, { required = false } = {}) => {
+  if (!fs.existsSync(p)) {
+    if (required) throw new Error(`Required input not found: ${p}`);
+    return null;
+  }
+  try {
+    return JSON.parse(fs.readFileSync(p, "utf8"));
+  } catch (err) {
+    if (required) throw new Error(`Cannot parse ${p}: ${err.message}`);
+    console.warn(`[summarize-news] ignoring unreadable ${p}: ${err.message}`);
+    return null;
+  }
 };
 
-const exists = (p) => fs.existsSync(p);
+// Write via a temp file and rename, so a crash never leaves a half-written summary.
+function writeFileAtomicSync(dest, data) {
+  const tmp = `${dest}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, data, "utf8");
+  fs.renameSync(tmp, dest);
+}
+
 const root = process.cwd();
 
 const recPath   = path.join(root, "recommendations.json");
 const metricsPath = path.join(root, "pools-metrics.json");
 const newsFeatPath = path.join(root, "data", "news-features.json");
 
-const rec = readJSON(recPath) || {};
+const rec = readJSON(recPath, { required: true });
 const metrics = readJSON(metricsPath) || {};
 const newsFeat = readJSON(newsFeatPath) || {};
 
@@ -128,7 +146,7 @@ for (const [market, buckets] of Object.entries(rec)) {
 
 // ---- Write JSON
 const jsonPath = path.join(root, "summary.json");
-fs.writeFileSync(jsonPath, JSON.stringify(out, null, 2), "utf8");
+writeFileAtomicSync(jsonPath, JSON.stringify(out, null, 2));
 
 // ---- Write Markdown (grouped by market/bucket)
 let md = `# Stock News Summary (no-LLM)\n\n- Generated: **${lastUpdated} (KST)**\n- Sources: recommendations.json, pools-metrics.json, data/news-features.json\n\n`;
@@ -151,6 +169,6 @@ for (const market of Object.keys(byMarket).sort()) {
   }
 }
 const mdPath = path.join(root, "summary.md");
-fs.writeFileSync(mdPath, md, "utf8");
+writeFileAtomicSync(mdPath, md);
 
 console.log(`Wrote:\n- ${jsonPath}\n- ${mdPath}`);

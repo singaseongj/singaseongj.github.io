@@ -9,6 +9,13 @@
 const MAX_CONCURRENCY = Number(process.env.MAX_CONCURRENCY || 2);
 const REQ_TIMEOUT_MS = Number(process.env.REQ_TIMEOUT_MS || 12000);
 
+// Credential query values must never reach logs or error text. Applied to every URL and
+// provider message before it is built or printed (the CI logs come from fetchStockInfo.js).
+const SECRET_PARAM_RE = /(?<![A-Za-z0-9_])(token|apikey|api_key|serviceKey|authkey)=[^&\s#"'<>]*/gi;
+export function redactSecrets(text) {
+  return String(text ?? '').replace(SECRET_PARAM_RE, (_m, name) => `${name}=REDACTED`);
+}
+
 function toTicker(s) { return String(s || '').trim().toUpperCase(); }
 
 function normalizeQuote(raw) {
@@ -30,8 +37,16 @@ function mergeQuotes(list) {
   for (const item of (list || []).filter(Boolean)) {
     const q = normalizeQuote(item);
     if (!q || !q.symbol) continue;
-    const ex = by.get(q.symbol) || {};
-    by.set(q.symbol, { ...ex, ...q });
+    const ex = by.get(q.symbol);
+    if (!ex) { by.set(q.symbol, { ...q }); continue; }
+    // A later provider's missing value (null, NaN, or the 0 that normalizeQuote writes for absent numbers)
+    // must not erase a real value already held from an earlier provider.
+    const merged = { ...ex };
+    for (const [key, value] of Object.entries(q)) {
+      const missing = value == null || (typeof value === 'number' && (!Number.isFinite(value) || value === 0));
+      if (!missing || merged[key] == null) merged[key] = value;
+    }
+    by.set(q.symbol, merged);
   }
   return [...by.values()];
 }
@@ -42,21 +57,22 @@ function abortableFetch(url, opts = {}, timeoutMs = REQ_TIMEOUT_MS) {
   return fetch(url, { ...opts, signal: ctrl.signal }).finally(() => clearTimeout(t));
 }
 
-async function fetchJSON(url, { retries = 2, timeoutMs = REQ_TIMEOUT_MS, retryOn = s => s === 429 || s >= 500 } = {}) {
+async function fetchJSON(url, { retries = 2, timeoutMs = REQ_TIMEOUT_MS, headers, retryOn = s => s === 429 || s >= 500 } = {}) {
+  const safeUrl = redactSecrets(url);
   let last;
   for (let i = 0; i <= retries; i++) {
     try {
-      const res = await abortableFetch(url, {}, timeoutMs);
+      const res = await abortableFetch(url, headers ? { headers } : {}, timeoutMs);
       if (!res.ok) {
         const body = await res.text().catch(() => '');
-        const err = new Error(`HTTP ${res.status} for ${url}: ${body.slice(0, 160)}`);
+        const err = new Error(`HTTP ${res.status} for ${safeUrl}: ${redactSecrets(body.slice(0, 160))}`);
         err.status = res.status;
         throw err;
       }
       const ct = res.headers.get('content-type') || '';
       if (/json|javascript/i.test(ct)) return res.json();
       const text = await res.text();
-      try { return JSON.parse(text); } catch { throw new Error(`Non-JSON from ${url}`); }
+      try { return JSON.parse(text); } catch { throw new Error(`Non-JSON from ${safeUrl}`); }
     } catch (e) {
       last = e;
       if (i < retries && retryOn(e.status || 0)) {
@@ -95,10 +111,11 @@ async function finnhubQuotes(tickers) {
     while (i < filtered.length) {
       const t = filtered[i++]; // take next
       try {
-        const j = await fetchJSON(`https://finnhub.io/api/v1/quote?symbol=${encodeURIComponent(t)}&token=${key}`);
+        const j = await fetchJSON(`https://finnhub.io/api/v1/quote?symbol=${encodeURIComponent(t)}`,
+          { headers: { 'X-Finnhub-Token': key } });
         out.push({ quote: { symbol: toTicker(t), c: j.c, pc: j.pc } });
       } catch (e) {
-        console.warn(`[finnhub] ${t} failed: ${e.message || e}`);
+        console.warn(`[finnhub] ${t} failed: ${redactSecrets(e.message || e)}`);
       }
     }
   }
@@ -109,8 +126,8 @@ async function finnhubQuotes(tickers) {
 async function twelvedataQuotes(tickers) {
   const key = process.env.TWELVEDATA_API_KEY;
   if (!key || !tickers.length) return [];
-  const url = `https://api.twelvedata.com/price?symbol=${encodeURIComponent(tickers.join(','))}&apikey=${key}`;
-  const json = await fetchJSON(url);
+  const url = `https://api.twelvedata.com/price?symbol=${encodeURIComponent(tickers.join(','))}`;
+  const json = await fetchJSON(url, { headers: { Authorization: `apikey ${key}` } });
   const out = [];
   if (Array.isArray(json?.data)) {
     for (const it of json.data) out.push({ quote: { symbol: toTicker(it.symbol), price: Number(it.price) } });
@@ -138,7 +155,7 @@ export async function fetchByTickers(tickers, { prefer = ['yahoo', 'finnhub', 't
       else if (src === 'finnhub') results.push(...await finnhubQuotes(unique));
       else if (src === 'twelvedata') results.push(...await twelvedataQuotes(unique));
     } catch (e) {
-      console.warn(`[fetchByTickers] ${src} failed: ${e.message || e}`);
+      console.warn(`[fetchByTickers] ${src} failed: ${redactSecrets(e.message || e)}`);
     }
   }
   return mergeQuotes(results);

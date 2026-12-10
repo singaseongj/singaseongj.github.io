@@ -1,7 +1,16 @@
+// Checks that the core modules exist and export the names the rest of the
+// project relies on. Importing a module must have no side effects (no writes,
+// no network calls), so this script only inspects export names. It must never
+// run a data pipeline.
 import { existsSync } from 'fs';
 import path from 'path';
-import { pathToFileURL } from 'url';
+import { fileURLToPath, pathToFileURL } from 'url';
 
+// Repository root (this file lives in tools/), so the check does not depend
+// on the directory it is started from.
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+// Module path (relative to the repository root) -> named exports it must have.
 const required = {
   'src/config.js': ['CONFIG','PATHS','HEADERS_HTML','HEADERS_JSON'],
   'src/util.js': ['sleep','nowKSTISO','seededRandom','pickDeterministic','chunkArray','withTimeout'],
@@ -15,21 +24,29 @@ const required = {
   'src/index.js': []
 };
 
-let errors = [];
+const errors = [];
 
-for (const [file, exports] of Object.entries(required)) {
-  if (!existsSync(file)) {
+for (const [file, exportNames] of Object.entries(required)) {
+  const absPath = path.join(ROOT, file);
+  if (!existsSync(absPath)) {
     errors.push(`Missing file: ${file}`);
     continue;
   }
-  const mod = await import(pathToFileURL(path.resolve(file)));
-  for (const e of exports) {
-    if (!(e in mod)) errors.push(`Missing export ${e} in ${file}`);
+  let mod;
+  try {
+    mod = await import(pathToFileURL(absPath).href);
+  } catch (e) {
+    errors.push(`Failed to load ${file}: ${e.message}`);
+    continue;
+  }
+  for (const name of exportNames) {
+    if (!(name in mod)) errors.push(`Missing export ${name} in ${file}`);
   }
 }
 
 if (errors.length) {
-  errors.forEach(e => console.error(e));
+  console.error(`Structure check failed: ${errors.length} problem(s)`);
+  for (const line of errors) console.error(`  - ${line}`);
   process.exit(1);
 }
 
