@@ -323,9 +323,18 @@
       }
     }
 
+    // A price older than a day gets its date, so a carried last-good value is never read as today's price.
+    function priceDateSuffix(iso) {
+      const at = Date.parse(iso);
+      if (!Number.isFinite(at) || Date.now() - at < 24 * 60 * 60 * 1000) return '';
+      const day = new Date(at).toLocaleDateString('ko-KR', { year: 'numeric', month: '2-digit', day: '2-digit' });
+      return ' (' + day + ' 기준)';
+    }
+
     function buildPriceText(item) {
       const currency = resolveCurrency(item);
-      const nowText = formatPriceValue(item.currentPrice, currency) ?? copy.priceUnavailable;
+      const current = formatPriceValue(item.currentPrice, currency);
+      const nowText = current == null ? copy.priceUnavailable : current + priceDateSuffix(item.priceAsOf);
       const pastText = formatPriceValue(item.price1yAgo, currency) ?? copy.priceUnavailable;
       return `${nowText} / ${pastText}`;
     }

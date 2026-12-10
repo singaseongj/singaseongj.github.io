@@ -37,8 +37,16 @@ function mergeQuotes(list) {
   for (const item of (list || []).filter(Boolean)) {
     const q = normalizeQuote(item);
     if (!q || !q.symbol) continue;
-    const ex = by.get(q.symbol) || {};
-    by.set(q.symbol, { ...ex, ...q });
+    const ex = by.get(q.symbol);
+    if (!ex) { by.set(q.symbol, { ...q }); continue; }
+    // A later provider's missing value (null, NaN, or the 0 that normalizeQuote writes for absent numbers)
+    // must not erase a real value already held from an earlier provider.
+    const merged = { ...ex };
+    for (const [key, value] of Object.entries(q)) {
+      const missing = value == null || (typeof value === 'number' && (!Number.isFinite(value) || value === 0));
+      if (!missing || merged[key] == null) merged[key] = value;
+    }
+    by.set(q.symbol, merged);
   }
   return [...by.values()];
 }

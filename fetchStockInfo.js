@@ -10,7 +10,7 @@
 //   - Does NOT remove or alter your existing logic; this block runs only with --enhanced.
 // ==========================================================================
 import fs, { writeFile, rename, readFile } from 'fs/promises';
-import { existsSync } from 'fs';
+import { existsSync, realpathSync } from 'fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { nowKSTISO } from './utils/time.js';
@@ -24,10 +24,24 @@ import {
   expandOverseasSymbolCandidates
 } from './utils/kis.js';
 
-// True only when this file is the entry point (node fetchStockInfo.js ...). Importing the module
-// (for example from tests) runs nothing and writes nothing.
-const IS_DIRECT_RUN = Boolean(process.argv[1]) &&
-  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+// The real location of a script path. Symlinks are followed, and an extensionless entry point such as
+// `node fetchStockInfo` is matched to its .js file when the bare path does not exist. Falls back to the
+// resolved path when the real location cannot be read.
+function realEntryPath(p) {
+  const abs = path.resolve(String(p));
+  let target = abs;
+  if (!existsSync(abs) && !/\.js$/i.test(abs) && existsSync(`${abs}.js`)) target = `${abs}.js`;
+  try { return realpathSync(target); } catch { return target; }
+}
+
+// True only when the entry script (process.argv[1]) and this module are the same real file. Both sides are
+// compared by real path, so symlinked and extensionless invocations match. Importing the module runs nothing.
+export function isDirectRunEntry(entryArg, moduleUrl) {
+  if (!entryArg) return false;
+  return realEntryPath(entryArg) === realEntryPath(fileURLToPath(moduleUrl));
+}
+
+const IS_DIRECT_RUN = isDirectRunEntry(process.argv[1], import.meta.url);
 
 async function readJSON(p, fallback=null){
   try { return JSON.parse(await fs.readFile(p, 'utf8')); }
@@ -491,6 +505,10 @@ function isValidPrice(value) {
   return Number.isFinite(value) && value > 0;
 }
 
+function isValidTimestamp(value) {
+  return typeof value === 'string' && Number.isFinite(Date.parse(value));
+}
+
 // Price record for one quote. currentPrice is only a live price from this quote: when there is none
 // it stays null. previousClose is kept as its own field and is never copied into currentPrice.
 export function priceInfoFromQuote(q, now = new Date()) {
@@ -516,14 +534,39 @@ export function currentPriceFields(info) {
   };
 }
 
+// Last-good price from the previous committed run (recommendations.json). It is carried only when this run
+// found no price for the symbol: no live quote and no dated bar. The previous currentPrice is kept together
+// with that run's ORIGINAL priceAsOf, so the time of this run is never written and the value stays visibly
+// dated. A previous value without a valid priceAsOf is not carried, so currentPrice stays null. Returns the
+// fields to assign onto the price record, or null when nothing is carried.
+// A carried price expires after this age, so a long outage cannot keep an old price indefinitely.
+const CARRIED_PRICE_MAX_AGE_MS = 14 * 24 * 3600 * 1000;
+
+export function lastGoodPriceFields(info, previous) {
+  if (isValidPrice(Number(info?.currentPrice))) return null;
+  const carriedPrice = Number(previous?.currentPrice);
+  if (!isValidPrice(carriedPrice) || !isValidTimestamp(previous?.priceAsOf)) return null;
+  const carriedAt = Date.parse(previous.priceAsOf);
+  if (!Number.isFinite(carriedAt) || Date.now() - carriedAt > CARRIED_PRICE_MAX_AGE_MS) return null;
+  return { currentPrice: carriedPrice, currentPriceAsOf: previous.priceAsOf, priceAsOf: previous.priceAsOf };
+}
+
+function normalizeSymbolKey(value) {
+  return String(value ?? '').trim().toUpperCase();
+}
+
 async function attachPrices(data, cache) {
   const tickers = new Set();
+  const capEntries = [];
   for (const market of Object.keys(data || {})) {
     for (const bucket of ['safe', 'aggressive']) {
       const entries = data[market]?.[bucket];
       if (!Array.isArray(entries)) continue;
       for (const entry of entries) {
         if (entry?.ticker) tickers.add(entry.ticker);
+        if (isUsMegaIndexMarket(market) && entry?.ticker && entry?.name) {
+          capEntries.push({ market, name: entry.name, ticker: entry.ticker });
+        }
       }
     }
   }
@@ -541,6 +584,7 @@ async function attachPrices(data, cache) {
   } catch (e) {
     console.warn('[PRICE] failed to fetch quotes:', e.message || e);
   }
+  recordRealMarketCaps(capEntries, quotes);
   const priceMap = {};
   for (const q of quotes) {
     if (!q?.symbol) continue;
@@ -750,9 +794,10 @@ async function attachPrices(data, cache) {
     if (!priceMap[symbol]) {
       priceMap[symbol] = { currency: previous.priceCurrency || deriveCurrency(symbol) };
     }
-    // The previous run's currentPrice is not carried forward. It is not a price fetched in this run, and
-    // an earlier run may have written a value that was not a live price. currentPrice stays null unless
-    // a source gave a price in this run.
+    // Last-good price: used only when this run found no price for the symbol, and it keeps the previous
+    // run's own priceAsOf. See lastGoodPriceFields.
+    const carried = lastGoodPriceFields(priceMap[symbol], previous);
+    if (carried) Object.assign(priceMap[symbol], carried);
     if (!isValidPrice(priceMap[symbol].price1yAgo) && isValidPrice(previous.price1yAgo)) {
       priceMap[symbol].price1yAgo = Number(previous.price1yAgo);
     }
@@ -922,6 +967,76 @@ export function realMarketCap(metrics) {
 // Real market cap for a market entry, or null when none is recorded.
 export function marketCapForName(market, name) {
   return realMarketCap(getMetricsForEntry(market, name));
+}
+
+// Records each quote's real marketCap on the metrics entry that realMarketCap reads. entries are
+// { market, name, ticker }. Only a positive finite cap is recorded: quote providers report a missing cap as 0
+// (see normalizeQuote in src/data/quotes.js), so 0 is never written, and a real value is never replaced by a
+// missing one. Caps are recorded only for USD listings, because the cap scale in the scores is USD and no FX
+// conversion is made here. Returns how many metrics entries were updated.
+export function recordRealMarketCaps(entries, quotes, lookupMetrics = getMetricsForEntry) {
+  const capBySymbol = new Map();
+  for (const q of quotes || []) {
+    const symbol = normalizeSymbolKey(q?.symbol);
+    const cap = Number(q?.marketCap);
+    if (symbol && Number.isFinite(cap) && cap > 0 && deriveCurrency(symbol) === 'USD') {
+      capBySymbol.set(capKey(symbol), cap);
+    }
+  }
+  let recorded = 0;
+  for (const entry of entries || []) {
+    const cap = capBySymbol.get(capKey(entry?.ticker));
+    if (cap === undefined || !entry?.market || !entry?.name) continue;
+    const metrics = lookupMetrics(entry.market, entry.name) || lookupMetrics(entry.market, entry.ticker);
+    if (!metrics || typeof metrics !== 'object') continue;
+    metrics.marketCap = cap;
+    recorded++;
+  }
+  return recorded;
+}
+
+// Symbol key used to match a quote to an entry. Yahoo writes a share class as BRK-B and the index data may
+// write BRK.B, so the dot is read as a dash on both sides.
+function capKey(value) {
+  return normalizeSymbolKey(value).replace('.', '-');
+}
+
+// Ticker for a metrics key without a search: the static name map (TICKER_MAP plus index names), or a key that
+// is itself a US ticker. Only US keys reach this (see loadRealMarketCapsBeforeSelection).
+function tickerForMetricName(name) {
+  const key = String(name || '').trim();
+  const normalized = normalizeKey(key);
+  const mapped = Object.hasOwn(STATIC_MAP, normalized) ? STATIC_MAP[normalized] : '';
+  if (mapped) return capKey(mapped);
+  return /^[A-Z]{1,5}([.-][A-Z]{1,2})?$/.test(key) ? capKey(key) : '';
+}
+
+// The selection rules read marketCap before attachPrices runs, so the real caps for the metrics keys of the US
+// mega-index markets are looked up first. Only Yahoo is asked, because it is the keyless provider that returns
+// marketCap. KOSPI and KOSDAQ caps are in KRW and are never recorded, so those markets are not looked up.
+// Keys without a known US ticker keep no cap, and the cap terms stay absent for them.
+const CAP_LOOKUP_CHUNK = 100;
+async function loadRealMarketCapsBeforeSelection(markets) {
+  const entries = [];
+  for (const market of markets) {
+    if (!isUsMegaIndexMarket(market)) continue;
+    for (const name of metricNamesForMarket(market)) {
+      const ticker = tickerForMetricName(name);
+      if (ticker) entries.push({ market, name, ticker });
+    }
+  }
+  const tickers = [...new Set(entries.map(e => e.ticker))];
+  const quotes = [];
+  for (let i = 0; i < tickers.length; i += CAP_LOOKUP_CHUNK) {
+    try {
+      quotes.push(...await fetchByTickers(tickers.slice(i, i + CAP_LOOKUP_CHUNK), { prefer: ['yahoo'] }));
+    } catch (e) {
+      console.warn('[MARKET_CAP] lookup failed:', e?.message || e);
+    }
+  }
+  const recorded = recordRealMarketCaps(entries, quotes);
+  console.log(`[MARKET_CAP] real market caps recorded for ${recorded} of ${entries.length} metric entries`);
+  return recorded;
 }
 
 function isLargeCapSafeCandidate(market, name) {
@@ -1904,6 +2019,8 @@ async function tryFetchAndEnrich() {
   const POOLS = await loadPools();
   const data = {};
   const log = {};
+  // Real caps must be on the metrics entries before selection reads them (see loadRealMarketCapsBeforeSelection).
+  await loadRealMarketCapsBeforeSelection(Object.keys(POOLS || {}));
 
   // Select highest-score stocks for each market from pools + pools-metrics.
   for (const [market, buckets] of Object.entries(POOLS)) {
