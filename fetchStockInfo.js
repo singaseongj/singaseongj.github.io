@@ -12,6 +12,7 @@
 import fs, { writeFile, rename, readFile } from 'fs/promises';
 import { existsSync } from 'fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { nowKSTISO } from './utils/time.js';
 import { fetchByTickers } from './src/data/quotes.js';
 import {
@@ -22,6 +23,11 @@ import {
   fetchOverseasPriceDetail,
   expandOverseasSymbolCandidates
 } from './utils/kis.js';
+
+// True only when this file is the entry point (node fetchStockInfo.js ...). Importing the module
+// (for example from tests) runs nothing and writes nothing.
+const IS_DIRECT_RUN = Boolean(process.argv[1]) &&
+  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 
 async function readJSON(p, fallback=null){
   try { return JSON.parse(await fs.readFile(p, 'utf8')); }
@@ -63,7 +69,7 @@ export async function enhancedBuildStockInfo() {
   console.log(`[enhancedStockInfo] wrote ${items.length} items to ${outFile}`);
 }
 
-if (process.argv.includes('--enhanced')) {
+if (IS_DIRECT_RUN && process.argv.includes('--enhanced')) {
   enhancedBuildStockInfo().catch(e => {
     console.error('[enhancedStockInfo] failed:', e?.message || e);
     process.exitCode = 1;
@@ -124,22 +130,6 @@ const KIS_BUDGET_MS = Number(process.env.KIS_BUDGET_MS || 25000);
 const KIS_MAX_ERRORS = Number(process.env.KIS_MAX_ERRORS || 6);
 const US_LARGE_CAP_SAFE_THRESHOLD = Number(process.env.US_LARGE_CAP_SAFE_THRESHOLD || 1e11);
 const US_AGGRESSIVE_LARGE_CAP_CUTOFF = Number(process.env.US_AGGRESSIVE_LARGE_CAP_CUTOFF || 2e11);
-const FALLBACK_MARKET_CAPS = {
-  AAPL: 3.2e12, MSFT: 3.1e12, NVDA: 2.9e12, AMZN: 2.1e12,
-  GOOGL: 2.1e12, GOOG: 2.1e12, META: 1.4e12, TSLA: 1.0e12,
-  AVGO: 9e11, 'BRK-B': 1.0e12, JPM: 7e11, LLY: 7e11,
-  V: 6e11, UNH: 5e11, XOM: 5e11, MA: 5e11,
-  JNJ: 4e11, PG: 4e11, COST: 4e11, HD: 4e11,
-};
-const FALLBACK_MARKET_CAP_NAME_PATTERNS = [
-  [/\bapple\b/i, FALLBACK_MARKET_CAPS.AAPL],
-  [/\bmicrosoft\b/i, FALLBACK_MARKET_CAPS.MSFT],
-  [/\bnvidia\b/i, FALLBACK_MARKET_CAPS.NVDA],
-  [/\bamazon\b/i, FALLBACK_MARKET_CAPS.AMZN],
-  [/\bmeta\b/i, FALLBACK_MARKET_CAPS.META],
-  [/\btesla\b/i, FALLBACK_MARKET_CAPS.TSLA],
-];
-
 const KIS_OVERSEAS_HINTS = {
   'BRK-B': 'NYS',
   'BRK-A': 'NYS',
@@ -501,6 +491,31 @@ function isValidPrice(value) {
   return Number.isFinite(value) && value > 0;
 }
 
+// Price record for one quote. currentPrice is only a live price from this quote: when there is none
+// it stays null. previousClose is kept as its own field and is never copied into currentPrice.
+export function priceInfoFromQuote(q, now = new Date()) {
+  const live = isValidPrice(Number(q?.regularMarketPrice));
+  const previousClose = Number(q?.regularMarketPreviousClose);
+  const asOf = live ? now.toISOString() : null;
+  return {
+    currentPrice: live ? Number(q.regularMarketPrice) : null,
+    currentPriceAsOf: asOf,
+    previousClose: isValidPrice(previousClose) ? previousClose : null,
+    priceAsOf: asOf,
+    currency: deriveCurrency(q?.symbol)
+  };
+}
+
+// The currentPrice and priceAsOf written to recommendations.json. Both are null when no current price
+// is known. priceAsOf is always the timestamp of the currentPrice it accompanies, never a stand-in.
+export function currentPriceFields(info) {
+  const live = isValidPrice(Number(info?.currentPrice));
+  return {
+    currentPrice: live ? Number(info.currentPrice) : null,
+    priceAsOf: live ? (info.currentPriceAsOf || null) : null
+  };
+}
+
 async function attachPrices(data, cache) {
   const tickers = new Set();
   for (const market of Object.keys(data || {})) {
@@ -529,22 +544,9 @@ async function attachPrices(data, cache) {
   const priceMap = {};
   for (const q of quotes) {
     if (!q?.symbol) continue;
-    const symbol = q.symbol;
-    const marketPrice = Number(q.regularMarketPrice);
-    const previousClose = Number(q.regularMarketPreviousClose);
-    const current = isValidPrice(marketPrice)
-      ? Number(q.regularMarketPrice)
-      : (isValidPrice(previousClose) ? previousClose : null);
-    const prevClose = isValidPrice(previousClose)
-      ? Number(q.regularMarketPreviousClose)
-      : null;
-    if (!isValidPrice(current) && !isValidPrice(prevClose)) continue;
-    priceMap[symbol] = {
-      currentPrice: current,
-      previousClose: prevClose,
-      priceAsOf: now.toISOString(),
-      currency: deriveCurrency(symbol)
-    };
+    const info = priceInfoFromQuote(q, now);
+    if (!isValidPrice(info.currentPrice) && !isValidPrice(info.previousClose)) continue;
+    priceMap[q.symbol] = info;
   }
 
   if (kisEnabled) {
@@ -589,6 +591,7 @@ async function attachPrices(data, cache) {
           priceMap[symbol].currency = 'KRW';
           if (isValidPrice(Number(snapshot.current))) {
             priceMap[symbol].currentPrice = Number(snapshot.current);
+            priceMap[symbol].currentPriceAsOf = priceAsOf;
           }
           if (isValidPrice(Number(snapshot.previousClose))) {
             priceMap[symbol].previousClose = Number(snapshot.previousClose);
@@ -610,6 +613,7 @@ async function attachPrices(data, cache) {
               priceMap[symbol].currency = 'KRW';
               if (!isValidPrice(priceMap[symbol].currentPrice)) {
                 priceMap[symbol].currentPrice = Number(latest.price);
+                priceMap[symbol].currentPriceAsOf = asOf;
               }
             }
           } catch (err) {
@@ -661,6 +665,7 @@ async function attachPrices(data, cache) {
           }
           if (isValidPrice(Number(detail.current))) {
             priceMap[symbol].currentPrice = Number(detail.current);
+            priceMap[symbol].currentPriceAsOf = priceAsOf;
           }
           if (isValidPrice(Number(detail.previousClose))) {
             priceMap[symbol].previousClose = Number(detail.previousClose);
@@ -680,6 +685,7 @@ async function attachPrices(data, cache) {
               priceMap[symbol].priceAsOf = asOf;
               if (!isValidPrice(priceMap[symbol].currentPrice)) {
                 priceMap[symbol].currentPrice = Number(latest.price);
+                priceMap[symbol].currentPriceAsOf = asOf;
               }
             }
           } catch (err) {
@@ -728,10 +734,12 @@ async function attachPrices(data, cache) {
       if (!priceMap[symbol]) {
         priceMap[symbol] = { currency: deriveCurrency(symbol) };
       }
-      priceMap[symbol].currentPrice = Number(info.price);
-      priceMap[symbol].priceAsOf = Number.isFinite(info.timestamp)
+      const asOf = Number.isFinite(info.timestamp)
         ? new Date(info.timestamp).toISOString()
         : now.toISOString();
+      priceMap[symbol].currentPrice = Number(info.price);
+      priceMap[symbol].currentPriceAsOf = asOf;
+      priceMap[symbol].priceAsOf = asOf;
       if (!priceMap[symbol].currency) priceMap[symbol].currency = deriveCurrency(symbol);
     }
   }
@@ -742,17 +750,14 @@ async function attachPrices(data, cache) {
     if (!priceMap[symbol]) {
       priceMap[symbol] = { currency: previous.priceCurrency || deriveCurrency(symbol) };
     }
-    if (!isValidPrice(priceMap[symbol].currentPrice) && isValidPrice(previous.currentPrice)) {
-      priceMap[symbol].currentPrice = Number(previous.currentPrice);
-    }
+    // The previous run's currentPrice is not carried forward. It is not a price fetched in this run, and
+    // an earlier run may have written a value that was not a live price. currentPrice stays null unless
+    // a source gave a price in this run.
     if (!isValidPrice(priceMap[symbol].price1yAgo) && isValidPrice(previous.price1yAgo)) {
       priceMap[symbol].price1yAgo = Number(previous.price1yAgo);
     }
     if (!priceMap[symbol].price1yDate && previous.price1yDate) {
       priceMap[symbol].price1yDate = previous.price1yDate;
-    }
-    if (!priceMap[symbol].priceAsOf && previous.priceAsOf) {
-      priceMap[symbol].priceAsOf = previous.priceAsOf;
     }
     if (!priceMap[symbol].currency && previous.priceCurrency) {
       priceMap[symbol].currency = previous.priceCurrency;
@@ -766,12 +771,12 @@ async function attachPrices(data, cache) {
       for (const entry of entries) {
         const symbol = entry?.ticker;
         const info = symbol ? priceMap[symbol] : null;
+        const current = currentPriceFields(info);
+        entry.currentPrice = current.currentPrice;
+        entry.priceAsOf = current.priceAsOf;
         if (!info) continue;
-        if (isValidPrice(info.currentPrice)) entry.currentPrice = info.currentPrice;
-        else if (isValidPrice(info.previousClose)) entry.currentPrice = info.previousClose;
         if (isValidPrice(info.price1yAgo)) entry.price1yAgo = info.price1yAgo;
         if (info.price1yDate) entry.price1yDate = info.price1yDate;
-        if (info.priceAsOf) entry.priceAsOf = info.priceAsOf;
         if (info.currency) entry.priceCurrency = info.currency;
       }
     }
@@ -907,27 +912,26 @@ function isUsMegaIndexMarket(market) {
   return m === 'S&P 500' || m === 'NASDAQ 100';
 }
 
-function fallbackMarketCapForName(market, name) {
-  const metrics = getMetricsForEntry(market, name);
-  const rawSym = metrics?.sym || metrics?.ticker || TICKER_MAP[name] || TICKER_MAP[normalizeKey(name)] || name;
-  const sym = canonSymbol(String(rawSym || '')).replace('.', '-');
-  if (FALLBACK_MARKET_CAPS[sym]) return FALLBACK_MARKET_CAPS[sym];
-  const text = String(name || '');
-  const matched = FALLBACK_MARKET_CAP_NAME_PATTERNS.find(([pattern]) => pattern.test(text));
-  return matched ? matched[1] : 0;
+// Real market cap only: the positive marketCap recorded on a metrics entry, otherwise null. There is no
+// built-in or guessed cap table. When no real cap exists the market-cap term is absent.
+export function realMarketCap(metrics) {
+  const direct = Number(metrics?.marketCap);
+  return Number.isFinite(direct) && direct > 0 ? direct : null;
 }
 
-function effectiveMarketCap(market, name, metrics = null) {
-  const direct = Number(metrics?.marketCap);
-  return Number.isFinite(direct) && direct > 0 ? direct : fallbackMarketCapForName(market, name);
+// Real market cap for a market entry, or null when none is recorded.
+export function marketCapForName(market, name) {
+  return realMarketCap(getMetricsForEntry(market, name));
 }
 
 function isLargeCapSafeCandidate(market, name) {
-  return isUsMegaIndexMarket(market) && effectiveMarketCap(market, name) >= US_LARGE_CAP_SAFE_THRESHOLD;
+  const cap = marketCapForName(market, name);
+  return isUsMegaIndexMarket(market) && cap !== null && cap >= US_LARGE_CAP_SAFE_THRESHOLD;
 }
 
 function isTooLargeForAggressive(market, name) {
-  return isUsMegaIndexMarket(market) && effectiveMarketCap(market, name) >= US_AGGRESSIVE_LARGE_CAP_CUTOFF;
+  const cap = marketCapForName(market, name);
+  return isUsMegaIndexMarket(market) && cap !== null && cap >= US_AGGRESSIVE_LARGE_CAP_CUTOFF;
 }
 
 function largeMetricNamesForMarket(market) {
@@ -939,13 +943,24 @@ function largeMetricNamesForMarket(market) {
   return [...preferred, ...metricLarge];
 }
 
-function metricScoreForSelection(market, name, bucket = 'safe') {
-  const metrics = getMetricsForEntry(market, name);
-  if (!metrics) return -Infinity;
+// Orders items by score, highest first. Items with no score (null) sort last, in their original order.
+function byScoreDescLast(a, b) {
+  const aKnown = Number.isFinite(a.score);
+  const bKnown = Number.isFinite(b.score);
+  if (aKnown !== bKnown) return aKnown ? -1 : 1;
+  if (aKnown && a.score !== b.score) return b.score - a.score;
+  return a.idx - b.idx;
+}
 
-  const baseScore = Number.isFinite(metricScoreFor(market, name))
-    ? metricScoreFor(market, name)
-    : (Number.isFinite(deriveRawMetricsScore(metrics)) ? deriveRawMetricsScore(metrics) : 50);
+// Selection score for ranking. null means unknown: the entry has no metrics, or no score to start from.
+// It is never replaced by a default base of 50.
+export function metricScoreForSelection(market, name, bucket = 'safe') {
+  const metrics = getMetricsForEntry(market, name);
+  if (!metrics) return null;
+
+  const scoreFromMetrics = metricScoreFor(market, name);
+  const baseScore = Number.isFinite(scoreFromMetrics) ? scoreFromMetrics : deriveRawMetricsScore(metrics);
+  if (!Number.isFinite(baseScore)) return null;
 
   // Global signals that make ranking more dynamic than a single static score.
   const naverPopularity = clamp(Number(metrics.naverPopularity) || 0, 0, 1);
@@ -953,7 +968,9 @@ function metricScoreForSelection(market, name, bucket = 'safe') {
   const naverSpike = clamp(Number(metrics.naverSpike) || 0, 0, 1);
   const unified = clamp((Number(metrics.unifiedScoreData?.score) || 0) / 100, 0, 1);
   const adv = normalizeADV(metrics.adv20);
-  const marketCapScore = normalizeMarketCap(effectiveMarketCap(market, name, metrics));
+  // The market-cap term is absent (0) when no real cap is recorded. A guessed cap is never used.
+  const realCap = realMarketCap(metrics);
+  const marketCapScore = realCap !== null ? normalizeMarketCap(realCap) : 0;
   const sentiment = normalizeSentiment(metrics.sentiment, metrics.posHits, metrics.negHits);
   const ret20 = normalizeFinancialMetric(metrics.ret20, { min: -10, max: 15 });
 
@@ -1041,11 +1058,14 @@ function normalizeSentiment(sentiment, posHits, negHits) {
   return sentimentScore;
 }
 
-function recalculateAttractivenessScoreByRegion(market = '', ticker = '', metrics = {}, seedKey = '') {
-  if (!metrics || typeof metrics !== 'object') {
-    const rnd = seededRandom(String(seedKey || 'default'));
-    return Math.round(clamp(80 + (rnd() - 0.5) * 20, 80, 100));
-  }
+function hasMetricValues(metrics) {
+  return Boolean(metrics) && typeof metrics === 'object' && Object.keys(metrics).length > 0;
+}
+
+// Attractiveness score (80-100) computed from real metrics. Missing metrics give null (unknown): there is
+// no random or default number. Callers rank a null score last and never treat it as zero.
+export function recalculateAttractivenessScoreByRegion(market = '', ticker = '', metrics = {}, seedKey = '') {
+  if (!hasMetricValues(metrics)) return null;
 
   const isKoreanMarket = /^(KOSPI|KOSDAQ)$/i.test(market);
   if (isKoreanMarket) return calculateKoreanStockScore(metrics, seedKey);
@@ -1171,10 +1191,7 @@ function calculateUSStockScore(metrics, seedKey = '') {
 }
 
 function recalculateAttractivenessScore(metrics, seedKey = '') {
-  if (!metrics || typeof metrics !== 'object') {
-    const rnd = seededRandom(String(seedKey || 'default'));
-    return Math.round(clamp(80 + (rnd() - 0.5) * 20, 80, 100));
-  }
+  if (!hasMetricValues(metrics)) return null;
   return calculateUSStockScore(metrics, seedKey);
 }
 
@@ -1968,9 +1985,10 @@ async function tryFetchAndEnrich() {
       score: metricScoreForSelection(market, toName(entry), 'safe')
     })).filter(x => x.name && !isTooLargeForAggressive(market, x.name));
 
-    for (const ag of aggrWithScore.slice().sort((a, b) => b.score - a.score || a.idx - b.idx)) {
+    for (const ag of aggrWithScore.slice().sort(byScoreDescLast)) {
+      // Only a safe pick with a known score can be demoted by this rule; a null score is not selected by it.
       const lowestSafe = safeWithScore
-        .slice()
+        .filter(s => Number.isFinite(s.score))
         .sort((a, b) => a.score - b.score || a.idx - b.idx)
         .find(s => !normalizeMetricKey(s.name).includes(normalizeMetricKey(ag.name)) && normalizeMetricKey(s.name) !== normalizeMetricKey(ag.name));
       if (!lowestSafe) continue;
@@ -1990,7 +2008,7 @@ async function tryFetchAndEnrich() {
     const finalSafeSet = new Set(finalSafe.map(x => normalizeMetricKey(toName(x))));
     let finalAggrScored = aggrWithScore
       .filter(x => !finalSafeSet.has(normalizeMetricKey(x.name)))
-      .sort((a, b) => b.score - a.score || a.idx - b.idx);
+      .sort(byScoreDescLast);
     if (finalAggrScored.length < 5) {
       const already = new Set(finalAggrScored.map(x => normalizeMetricKey(x.name)));
       const extraAggressive = rankByMetricScore(uniqueCandidates([...poolsAggressive, ...metricNamesForMarket(market)]), 'aggressive')
@@ -2076,7 +2094,7 @@ async function tryFetchAndEnrich() {
           const baseScore = recalculateAttractivenessScoreByRegion(
             market,
             ticker || sym || rawName,
-            enrichedMetrics,
+            metrics ? enrichedMetrics : null,
             `${market}:${group}:${rawName}`
           );
 
@@ -2127,7 +2145,7 @@ async function tryFetchAndEnrich() {
           const baseScore = recalculateAttractivenessScoreByRegion(
             market,
             rawName,
-            enrichedMetrics,
+            metrics ? enrichedMetrics : null,
             `${market}:${group}:${rawName}`
           );
           const sentiment = Number.isFinite(metrics?.sentiment) ? +metrics.sentiment.toFixed(2) : 0;
@@ -2228,10 +2246,13 @@ async function main() {
   }
 }
 
-main().catch(err => {
-  console.error('[FATAL]', err);
-  process.exit(1);
-});
+// Run the producer only when this file is the entry point, never on import.
+if (IS_DIRECT_RUN) {
+  main().catch(err => {
+    console.error('[FATAL]', err);
+    process.exit(1);
+  });
+}
 
 // The enhanced quote path is only started by the explicit --enhanced flag (see
 // enhancedBuildStockInfo above). A former unconditional copy of that path ran on
