@@ -1,4 +1,5 @@
-// Offline tests for fetchFxRates.js: per-currency provider fallback and the CNY history backfill.
+// Offline tests for fetchFxRates.js: per-currency provider fallback, the CNY history backfill, and which
+// snapshot items are written to history.
 // No network: fetch is replaced on globalThis for the tests that need it, and every file is written
 // under a temp directory.
 import { test } from 'node:test';
@@ -13,6 +14,7 @@ import {
   backfillCnyHistory,
   collectProviderItems,
   fetchFrankfurterKrwSeries,
+  historyItemsToRecord,
   itemsFromRates,
   missingCnyDayPoints,
   readYearHistory,
@@ -259,6 +261,37 @@ test('a failed CNY backfill request leaves the history file byte-for-byte unchan
     restore();
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test('historyItemsToRecord keeps only the fresh items, and skips a fresh item whose krw is null', () => {
+  const freshUsd = { label: '1 USD', amount: 1, from: 'USD', to: 'KRW', krw: 1378.36 };
+  const freshCny = { label: '1 CNY', amount: 1, from: 'CNY', to: 'KRW', krw: null };
+  const carriedEur = { label: '1 EUR', amount: 1, from: 'EUR', to: 'KRW', krw: 1490.2 };
+  const kept = historyItemsToRecord([freshUsd, freshCny, carriedEur], new Set([freshUsd, freshCny]));
+  assert.equal(kept.length, 1);
+  assert.equal(kept[0], freshUsd);
+});
+
+test('an item carried from the previous snapshot is not recorded, even when its krw is finite', () => {
+  const freshGold = { label: 'Gold (1 g)', amount: 1, from: 'GOLD', to: 'KRW', krw: 150000 };
+  const carriedUsd = { label: '1 USD', amount: 1, from: 'USD', to: 'KRW', krw: 1300 };
+  const kept = historyItemsToRecord([carriedUsd, freshGold], new Set([freshGold]));
+  assert.equal(kept.length, 1);
+  assert.equal(kept[0], freshGold);
+  assert.deepEqual(historyItemsToRecord([carriedUsd], new Set()), []);
+});
+
+test('without a fresh set, historyItemsToRecord keeps every item with a finite krw, as before', () => {
+  const withValue = { krw: 1 };
+  const zero = { krw: 0 };
+  const missing = { krw: null };
+  const text = { krw: '5' };
+  const infinite = { krw: Infinity };
+  assert.deepEqual(historyItemsToRecord([withValue, missing, zero, null, text, infinite]), [withValue, zero]);
+  assert.deepEqual(historyItemsToRecord([withValue, missing], undefined), [withValue]);
+  assert.deepEqual(historyItemsToRecord([withValue, missing], null), [withValue]);
+  assert.deepEqual(historyItemsToRecord([withValue, missing], ['not a set']), [withValue]);
+  assert.deepEqual(historyItemsToRecord(undefined), []);
 });
 
 test('importing fetchFxRates.js runs nothing: no output, no files written, clean exit', async () => {

@@ -1423,6 +1423,15 @@ function upsertPoint(arr, iso, val) {
   }
 }
 
+// Picks the snapshot items whose krw is written to history. A finite krw is always required. When freshItems
+// is a Set, only the items in that set are kept, so a value carried over from an earlier snapshot is not stored
+// again as a new observation at this run's time. Without a Set, every finite item is kept, as before.
+export function historyItemsToRecord(items, freshItems) {
+  const list = Array.isArray(items) ? items : [];
+  const onlyFresh = freshItems instanceof Set;
+  return list.filter(it => it && Number.isFinite(it.krw) && (!onlyFresh || freshItems.has(it)));
+}
+
 async function updateHistory(snapshot, options = {}) {
   const manifest = await readManifest();
   const items = Array.isArray(snapshot?.items) ? snapshot.items : [];
@@ -1494,8 +1503,7 @@ async function updateHistory(snapshot, options = {}) {
   }
 
   if (lastUpdated) {
-    for (const it of items) {
-      if (!it || !Number.isFinite(it.krw)) continue;
+    for (const it of historyItemsToRecord(items, options?.freshItems)) {
       const key = keyFromItem(it);
       yearHistory.series[key] ??= [];
       upsertPoint(yearHistory.series[key], lastUpdated, it.krw);
@@ -1635,6 +1643,14 @@ async function main(){
 
   let items = await collectProviderItems(providers);
 
+  // Items whose krw was fetched in this run. updateHistory records only these. Only finite values are added:
+  // a null provider value can be carried from the previous snapshot later in main, and a carried value must
+  // not be recorded as a new observation.
+  const freshItems = new Set();
+  for (const item of items ?? []) {
+    if (Number.isFinite(item?.krw)) freshItems.add(item);
+  }
+
   if (!items) {
     if (Array.isArray(previousSnapshot?.items)) {
       console.warn('FX: all providers failed; falling back to previous snapshot');
@@ -1679,11 +1695,16 @@ async function main(){
     return found;
   };
 
+  // A missing rate (null, undefined or empty) is missing. Number(null) is 0, which is finite, so it used to
+  // block the carry-forward from the previous snapshot.
+  const isKrwNumber = (v) => v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v));
+
   const setItemValue = (code, fallbackLabel, value) => {
     const item = ensureItem(code, fallbackLabel);
     if (Number.isFinite(value)) {
       item.krw = value;
-    } else if (!Number.isFinite(Number(item.krw))) {
+      freshItems.add(item);
+    } else if (!isKrwNumber(item.krw)) {
       const prev = previousValueFor(code);
       if (Number.isFinite(prev)) {
         item.krw = prev;
@@ -1698,8 +1719,7 @@ async function main(){
   setItemValue('KOSPI', 'KOSPI (KR index)', commodityData?.latestKospi?.v);
 
   for (const item of items) {
-    const numeric = Number(item?.krw);
-    if (!Number.isFinite(numeric)) {
+    if (!isKrwNumber(item?.krw)) {
       const prev = previousValueFor(item);
       if (Number.isFinite(prev)) {
         item.krw = prev;
@@ -1740,6 +1760,7 @@ async function main(){
     extraSeries,
     extraYear: commodityData?.year ?? null,
     extraLastUpdateds: commodityData?.extraLastUpdateds ?? [],
+    freshItems,
   });
 }
 
