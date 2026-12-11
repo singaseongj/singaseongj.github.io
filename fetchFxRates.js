@@ -778,6 +778,123 @@ function maxIso(...values) {
   return max;
 }
 
+// -------- Upbit KRW-BTC daily candles (real KRW closes from a public, keyless API) --------
+const UPBIT_DAY_CANDLES_URL = 'https://api.upbit.com/v1/candles/days';
+const UPBIT_PAGE_COUNT = 200;
+const UPBIT_MAX_PAGES = 4;
+const UPBIT_PAGE_GAP_MS = 250;
+const UPBIT_TIMEOUT_MS = 15000;
+
+// candle_date_time_utc has no zone suffix ("2026-12-11T00:00:00") and is UTC.
+function parseUpbitUtcMs(stamp) {
+  if (typeof stamp !== 'string' || !stamp) return NaN;
+  return Date.parse(stamp.endsWith('Z') ? stamp : `${stamp}Z`);
+}
+
+// Upbit's "to" is exclusive and takes ISO-8601 UTC. Milliseconds are dropped to keep the format plain.
+function toUpbitToParam(date) {
+  return date.toISOString().replace(/\.\d{3}Z$/, 'Z');
+}
+
+// Turns Upbit daily candles into { t, v } day points for `year`. A candle belongs to the UTC date in
+// candle_date_time_utc, the same UTC day that Yahoo's daily bars use. v is the KRW close rounded to 2 decimals.
+// The result has one point per day, sorted ascending. If a day appears twice, the first candle seen wins.
+export function upbitCandlesToDayPoints(candles, year) {
+  const targetYear = Number.isFinite(year) ? Math.trunc(year) : null;
+  const byDay = new Map();
+  for (const candle of Array.isArray(candles) ? candles : []) {
+    const stamp = candle?.candle_date_time_utc;
+    if (typeof stamp !== 'string') continue;
+    const day = stamp.split('T')[0];
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) continue;
+    if (targetYear !== null && Number(day.slice(0, 4)) !== targetYear) continue;
+    const price = Number(candle?.trade_price);
+    if (!Number.isFinite(price) || price <= 0) continue;
+    const v = Number(price.toFixed(2));
+    if (!Number.isFinite(v) || v <= 0) continue;
+    if (byDay.has(day)) continue;
+    byDay.set(day, { t: `${day}T00:00:00+09:00`, v });
+  }
+  return Array.from(byDay.values()).sort((a, b) => a.t.localeCompare(b.t));
+}
+
+// "today" is a KST day string (YYYY-MM-DD), or a Date read as a real instant and shifted to KST.
+function kstDayFromInput(value) {
+  if (value instanceof Date) {
+    const ms = value.getTime();
+    if (!Number.isFinite(ms)) return null;
+    return new Date(ms + 9 * 3600 * 1000).toISOString().slice(0, 10);
+  }
+  if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
+  return null;
+}
+
+// Adds an Upbit point for each day that `series` has no point for, and only for days up to and including
+// today (KST). An existing point is never replaced or removed, even when Upbit's value differs. The points
+// get no extra fields. The result is a new array sorted ascending, and the inputs are not modified.
+export function fillBitcoinDaysFromUpbit(series, dayPoints, today) {
+  const merged = Array.isArray(series) ? series.slice() : [];
+  const todayDay = kstDayFromInput(today);
+  if (todayDay) {
+    const haveDays = new Set();
+    for (const point of merged) {
+      if (point && typeof point.t === 'string') haveDays.add(point.t.slice(0, 10));
+    }
+    for (const point of Array.isArray(dayPoints) ? dayPoints : []) {
+      const day = typeof point?.t === 'string' ? point.t.slice(0, 10) : '';
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) continue;
+      if (day > todayDay) continue;
+      if (haveDays.has(day)) continue;
+      if (!Number.isFinite(point.v) || point.v <= 0) continue;
+      haveDays.add(day);
+      merged.push({ t: `${day}T00:00:00+09:00`, v: point.v });
+    }
+  }
+  return merged.sort((a, b) => new Date(a.t) - new Date(b.t));
+}
+
+// Pages backwards from `now` (a real instant: Date or epoch ms) through the candles, until the oldest candle
+// is on or before Jan 1 of `year`, a page comes back empty, or UPBIT_MAX_PAGES pages were read. Any failure
+// throws, so the caller can warn and keep its own series. options.fetchImpl and options.sleepImpl exist for tests.
+export async function fetchUpbitBitcoinDayPoints(year, now, options = {}) {
+  if (!Number.isFinite(year)) throw new Error('Upbit fetch: invalid year');
+  const instant = new Date(now);
+  if (!Number.isFinite(instant.getTime())) throw new Error('Upbit fetch: invalid reference time');
+  const fetchImpl = options.fetchImpl ?? ((input, init) => fetch(input, init));
+  const sleepImpl = options.sleepImpl ?? sleep;
+  const yearStartMs = Date.UTC(Math.trunc(year), 0, 1);
+
+  const candles = [];
+  let cursor = instant;
+  for (let pageIndex = 0; pageIndex < UPBIT_MAX_PAGES; pageIndex++) {
+    if (pageIndex > 0) await sleepImpl(UPBIT_PAGE_GAP_MS);
+    const url = new URL(UPBIT_DAY_CANDLES_URL);
+    url.searchParams.set('market', 'KRW-BTC');
+    url.searchParams.set('count', String(UPBIT_PAGE_COUNT));
+    url.searchParams.set('to', toUpbitToParam(cursor));
+    const res = await fetchImpl(url.toString(), {
+      headers: { Accept: 'application/json' },
+      signal: AbortSignal.timeout(UPBIT_TIMEOUT_MS),
+    });
+    if (!res.ok) throw new Error(`Upbit HTTP ${res.status}`);
+    const page = await res.json();
+    if (!Array.isArray(page)) throw new Error('Upbit response is not a candle list');
+    if (page.length === 0) break;
+    candles.push(...page);
+
+    let oldestMs = Infinity;
+    for (const candle of page) {
+      const ms = parseUpbitUtcMs(candle?.candle_date_time_utc);
+      if (Number.isFinite(ms) && ms < oldestMs) oldestMs = ms;
+    }
+    if (!Number.isFinite(oldestMs)) throw new Error('Upbit page has no readable candle time');
+    if (oldestMs <= yearStartMs) break;
+    if (oldestMs >= cursor.getTime()) throw new Error('Upbit paging did not move back in time');
+    cursor = new Date(oldestMs);
+  }
+  return upbitCandlesToDayPoints(candles, year);
+}
+
 async function fetchGoldBitcoinKRW() {
   const now = nowKST();
   const year = now.getFullYear();
@@ -844,6 +961,14 @@ async function fetchGoldBitcoinKRW() {
   let bitcoinSeries = (btcData && usdMap.size)
     ? convertUsdSeriesToKrw(btcData.points, usdMap, year)
     : [];
+  // Upbit KRW-BTC daily closes fill the days Yahoo did not return. Only missing days are added. If the request
+  // fails, one warning is logged and bitcoinSeries stays as it was; the fallbacks below still run.
+  try {
+    const upbitDayPoints = await fetchUpbitBitcoinDayPoints(year, new Date());
+    bitcoinSeries = fillBitcoinDaysFromUpbit(bitcoinSeries, upbitDayPoints, formatDateYYYYMMDD(now));
+  } catch (err) {
+    console.warn(`[FX] Upbit BTC gap fill skipped: ${err.message}`);
+  }
   // ✅ Use raw USD index values (no KRW conversion)
   let sp500Series = [];
   if (sp500Data?.points?.length) {
@@ -983,6 +1108,13 @@ async function fetchGoldBitcoinKRW() {
     latestKospi,
     extraLastUpdateds,
   };
+}
+
+// A history timestamp is written in KST (for example 2026-01-01T00:00:00+09:00). Its year is the leading
+// four digits, so the year does not depend on the timezone of the machine that runs the job.
+export function yearOfPointTime(t) {
+  const m = /^(\d{4})-/.exec(String(t ?? ''));
+  return m ? Number(m[1]) : NaN;
 }
 
 function fillRecentBitcoinGaps(series) {
@@ -1369,8 +1501,7 @@ async function migrateLegacyHistory(legacy) {
       const points = Array.isArray(legacy.series[key]) ? legacy.series[key] : [];
       for (const point of points) {
         if (!point || typeof point.t !== 'string' || typeof point.v !== 'number') continue;
-        const d = new Date(point.t);
-        const year = Number.isFinite(d.getTime()) ? d.getFullYear() : NaN;
+        const year = yearOfPointTime(point.t);
         if (!Number.isFinite(year)) continue;
         if (!perYear.has(year)) {
           perYear.set(year, { year, updatedAt: null, series: blankSeries() });
@@ -1512,7 +1643,7 @@ async function updateHistory(snapshot, options = {}) {
 
   for (const key of SERIES_KEYS) {
     const sorted = (yearHistory.series[key] ?? [])
-      .filter(p => p && typeof p.t === 'string' && typeof p.v === 'number' && new Date(p.t).getFullYear() === year)
+      .filter(p => p && typeof p.t === 'string' && typeof p.v === 'number' && yearOfPointTime(p.t) === year)
       .sort((a, b) => new Date(a.t) - new Date(b.t));
     const deduped = [];
     for (const point of sorted) {

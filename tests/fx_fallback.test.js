@@ -14,10 +14,13 @@ import {
   backfillCnyHistory,
   collectProviderItems,
   fetchFrankfurterKrwSeries,
+  fetchUpbitBitcoinDayPoints,
+  fillBitcoinDaysFromUpbit,
   historyItemsToRecord,
   itemsFromRates,
   missingCnyDayPoints,
   readYearHistory,
+  upbitCandlesToDayPoints,
 } from '../fetchFxRates.js';
 
 const execFileP = promisify(execFile);
@@ -309,4 +312,217 @@ test('importing fetchFxRates.js runs nothing: no output, no files written, clean
   } finally {
     await rm(cwd, { recursive: true, force: true });
   }
+});
+
+// ---- Upbit KRW-BTC day points (no network: candles are built in the test, fetch is injected) ----
+
+const DAY_MS = 24 * 3600 * 1000;
+
+function upbitCandle(stamp, price) {
+  return { candle_date_time_utc: stamp, trade_price: price };
+}
+
+// Like the real endpoint: up to `count` daily candles that start strictly before `toParam`, newest first.
+function upbitDailyCandlesBefore(toParam, count) {
+  const to = Date.parse(toParam);
+  let start = Math.floor(to / DAY_MS) * DAY_MS;
+  if (start >= to) start -= DAY_MS;
+  const candles = [];
+  for (let i = 0; i < count; i++) {
+    const ms = start - i * DAY_MS;
+    candles.push({ candle_date_time_utc: new Date(ms).toISOString().slice(0, 19), trade_price: 1000 + i });
+  }
+  return candles;
+}
+
+// An injected fetch that records each call (URL and init) and answers with respond(url, callNumber).
+function recordingFetch(respond) {
+  const calls = [];
+  const fetchImpl = async (input, init) => {
+    calls.push({ url: new URL(String(input)), init });
+    return respond(calls[calls.length - 1].url, calls.length);
+  };
+  return { fetchImpl, calls };
+}
+
+test('upbitCandlesToDayPoints uses the UTC date of each candle and the KST-midnight point format', () => {
+  const points = upbitCandlesToDayPoints([
+    upbitCandle('2026-12-10T23:00:00', 150000000.567), // UTC 12-10 (KST would be 12-11)
+    upbitCandle('2026-12-09T00:00:00', 149000000),
+  ], 2026);
+  assert.deepEqual(points, [
+    { t: '2026-12-09T00:00:00+09:00', v: 149000000 },
+    { t: '2026-12-10T00:00:00+09:00', v: 150000000.57 },
+  ]);
+});
+
+test('upbitCandlesToDayPoints keeps only candles in the requested year', () => {
+  const points = upbitCandlesToDayPoints([
+    upbitCandle('2027-01-01T00:00:00', 1),
+    upbitCandle('2026-01-01T00:00:00', 2),
+    upbitCandle('2025-12-31T00:00:00', 3),
+  ], 2026);
+  assert.deepEqual(points, [{ t: '2026-01-01T00:00:00+09:00', v: 2 }]);
+});
+
+test('upbitCandlesToDayPoints drops zero, negative, NaN and missing prices, and prices that round to zero', () => {
+  const points = upbitCandlesToDayPoints([
+    upbitCandle('2026-03-01T00:00:00', 0),
+    upbitCandle('2026-03-02T00:00:00', -5),
+    upbitCandle('2026-03-03T00:00:00', Number.NaN),
+    upbitCandle('2026-03-04T00:00:00', 'not a number'),
+    upbitCandle('2026-03-05T00:00:00', null),
+    upbitCandle('2026-03-07T00:00:00', 0.004),
+    upbitCandle('2026-03-06T00:00:00', 123),
+  ], 2026);
+  assert.deepEqual(points, [{ t: '2026-03-06T00:00:00+09:00', v: 123 }]);
+});
+
+test('upbitCandlesToDayPoints de-duplicates days (first candle wins) and rounds to 2 decimals', () => {
+  const points = upbitCandlesToDayPoints([
+    upbitCandle('2026-04-02T00:00:00', 100.126),
+    upbitCandle('2026-04-02T00:00:00', 999),
+    upbitCandle('2026-04-01T00:00:00', 100.124),
+  ], 2026);
+  assert.deepEqual(points, [
+    { t: '2026-04-01T00:00:00+09:00', v: 100.12 },
+    { t: '2026-04-02T00:00:00+09:00', v: 100.13 },
+  ]);
+});
+
+test('fillBitcoinDaysFromUpbit adds only days that have no point', () => {
+  const series = [
+    { t: '2026-12-01T00:00:00+09:00', v: 100 },
+    { t: '2026-12-03T00:00:00+09:00', v: 300 },
+  ];
+  const upbit = [
+    { t: '2026-12-01T00:00:00+09:00', v: 111 },
+    { t: '2026-12-02T00:00:00+09:00', v: 222 },
+    { t: '2026-12-03T00:00:00+09:00', v: 333 },
+    { t: '2026-12-04T00:00:00+09:00', v: 444 },
+  ];
+  assert.deepEqual(fillBitcoinDaysFromUpbit(series, upbit, '2026-12-11'), [
+    { t: '2026-12-01T00:00:00+09:00', v: 100 },
+    { t: '2026-12-02T00:00:00+09:00', v: 222 },
+    { t: '2026-12-03T00:00:00+09:00', v: 300 },
+    { t: '2026-12-04T00:00:00+09:00', v: 444 },
+  ]);
+});
+
+test('fillBitcoinDaysFromUpbit keeps an existing Yahoo point even when Upbit has a different value', () => {
+  const series = [{ t: '2026-12-05T00:00:00+09:00', v: 1000 }];
+  const upbit = [{ t: '2026-12-05T00:00:00+09:00', v: 2000 }];
+  assert.deepEqual(fillBitcoinDaysFromUpbit(series, upbit, '2026-12-11'), [
+    { t: '2026-12-05T00:00:00+09:00', v: 1000 },
+  ]);
+});
+
+test('fillBitcoinDaysFromUpbit never adds a day after today (KST), and accepts a Date as the instant', () => {
+  const upbit = [
+    { t: '2026-12-10T00:00:00+09:00', v: 10 },
+    { t: '2026-12-11T00:00:00+09:00', v: 11 },
+    { t: '2026-12-12T00:00:00+09:00', v: 12 },
+  ];
+  const expected = [
+    { t: '2026-12-10T00:00:00+09:00', v: 10 },
+    { t: '2026-12-11T00:00:00+09:00', v: 11 },
+  ];
+  assert.deepEqual(fillBitcoinDaysFromUpbit([], upbit, '2026-12-11'), expected);
+  // 2026-12-10T16:00Z is 2026-12-11 01:00 in KST, so today is 12-11.
+  assert.deepEqual(fillBitcoinDaysFromUpbit([], upbit, new Date('2026-12-10T16:00:00Z')), expected);
+  assert.deepEqual(fillBitcoinDaysFromUpbit([], upbit, 'not a day'), []);
+});
+
+test('fillBitcoinDaysFromUpbit returns the points sorted ascending and does not modify its inputs', () => {
+  const series = [
+    { t: '2026-12-05T00:00:00+09:00', v: 5 },
+    { t: '2026-12-02T00:00:00+09:00', v: 2 },
+  ];
+  const seriesBefore = structuredClone(series);
+  const upbit = [{ t: '2026-12-03T00:00:00+09:00', v: 3 }];
+  const result = fillBitcoinDaysFromUpbit(series, upbit, '2026-12-11');
+  assert.deepEqual(result.map(p => p.t.slice(0, 10)), ['2026-12-02', '2026-12-03', '2026-12-05']);
+  assert.deepEqual(series, seriesBefore);
+  assert.deepEqual(upbit, [{ t: '2026-12-03T00:00:00+09:00', v: 3 }]);
+});
+
+test('fetchUpbitBitcoinDayPoints pages back with "to" until Jan 1 of the year is covered', async () => {
+  const now = Date.UTC(2026, 11, 11, 12, 0, 0);
+  const sleeps = [];
+  const { fetchImpl, calls } = recordingFetch(url =>
+    jsonResponse(upbitDailyCandlesBefore(url.searchParams.get('to'), 200)));
+  const points = await fetchUpbitBitcoinDayPoints(2026, now, {
+    fetchImpl,
+    sleepImpl: async ms => sleeps.push(ms),
+  });
+
+  assert.equal(calls.length, 2, 'page 2 is needed: 200 days do not reach Jan 1');
+  const first = calls[0].url;
+  assert.equal(`${first.origin}${first.pathname}`, 'https://api.upbit.com/v1/candles/days');
+  assert.equal(first.searchParams.get('market'), 'KRW-BTC');
+  assert.equal(first.searchParams.get('count'), '200');
+  assert.equal(first.searchParams.get('to'), '2026-12-11T12:00:00Z');
+  assert.equal(calls[1].url.searchParams.get('to'), new Date(Date.UTC(2026, 11, 11) - 199 * DAY_MS).toISOString().replace(/\.\d{3}Z$/, 'Z'), 'page 2 starts at the oldest candle of page 1');
+  for (const call of calls) {
+    assert.equal(call.init.headers.Accept, 'application/json');
+    assert.ok(call.init.signal instanceof AbortSignal, 'each request has a timeout signal');
+  }
+  assert.deepEqual(sleeps, [250], 'one 250 ms pause between the two pages');
+
+  assert.equal(points[0].t, '2026-01-01T00:00:00+09:00');
+  assert.equal(points[points.length - 1].t, '2026-12-11T00:00:00+09:00');
+  assert.equal(points.length, 345, 'Jan 1 through Dec 11 inclusive, and no 2025 days');
+});
+
+test('fetchUpbitBitcoinDayPoints stops at an empty page and keeps the points already read', async () => {
+  const { fetchImpl, calls } = recordingFetch((url, callNumber) =>
+    jsonResponse(callNumber === 1 ? upbitDailyCandlesBefore(url.searchParams.get('to'), 200) : []));
+  const points = await fetchUpbitBitcoinDayPoints(2026, Date.UTC(2026, 11, 11, 12), {
+    fetchImpl,
+    sleepImpl: async () => {},
+  });
+  assert.equal(calls.length, 2);
+  assert.equal(points.length, 200);
+});
+
+test('fetchUpbitBitcoinDayPoints reads at most 4 pages when Jan 1 is never reached', async () => {
+  const sleeps = [];
+  const { fetchImpl, calls } = recordingFetch(url =>
+    jsonResponse(upbitDailyCandlesBefore(url.searchParams.get('to'), 200)));
+  const points = await fetchUpbitBitcoinDayPoints(1900, Date.UTC(2026, 11, 11, 12), {
+    fetchImpl,
+    sleepImpl: async ms => sleeps.push(ms),
+  });
+  assert.equal(calls.length, 4);
+  assert.deepEqual(sleeps, [250, 250, 250]);
+  assert.deepEqual(points, [], 'no 1900 candles exist in this fake data');
+});
+
+test('fetchUpbitBitcoinDayPoints throws on a non-OK status, so the caller can warn', async () => {
+  const { fetchImpl } = recordingFetch(() =>
+    new Response('{"error":{"name":"too_many_requests"}}', { status: 429 }));
+  await assert.rejects(
+    fetchUpbitBitcoinDayPoints(2026, Date.UTC(2026, 11, 11, 12), { fetchImpl, sleepImpl: async () => {} }),
+    /Upbit HTTP 429/,
+  );
+});
+
+test('fetchUpbitBitcoinDayPoints throws when a later page fails, instead of returning the partial read', async () => {
+  const { fetchImpl, calls } = recordingFetch((url, callNumber) => callNumber === 1
+    ? jsonResponse(upbitDailyCandlesBefore(url.searchParams.get('to'), 200))
+    : new Response('oops', { status: 500 }));
+  await assert.rejects(
+    fetchUpbitBitcoinDayPoints(2026, Date.UTC(2026, 11, 11, 12), { fetchImpl, sleepImpl: async () => {} }),
+    /Upbit HTTP 500/,
+  );
+  assert.equal(calls.length, 2);
+});
+
+// A KST-midnight timestamp keeps its KST year even on a machine whose local timezone is behind KST.
+test('yearOfPointTime reads the KST year from the timestamp, not the local timezone', async () => {
+  const { yearOfPointTime } = await import('../fetchFxRates.js');
+  assert.equal(yearOfPointTime('2026-01-01T00:00:00+09:00'), 2026);
+  assert.equal(yearOfPointTime('2025-12-31T23:59:59+09:00'), 2025);
+  assert.ok(Number.isNaN(yearOfPointTime('not a date')));
+  assert.ok(Number.isNaN(yearOfPointTime(null)));
 });
