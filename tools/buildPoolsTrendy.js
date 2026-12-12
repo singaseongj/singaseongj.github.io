@@ -61,7 +61,7 @@ const ASVI_NEGATIVE_FLOOR = cfg('naver.asvi.negativeFloor', 0);  // 음수 처�
 const VERBOSE = cfg('flags.verbose', false);
 const log = (...a) => VERBOSE && console.log(...a);
 
-const UA = 'Mozilla/5.0 (compatible; TrendPools/1.0; +https://singaseongj.github.io/stocks.html)';
+const UA = 'Mozilla/5.0 (compatible; TrendPools/1.0; +https://singaseong.uk/stocks.html)';
 const fetchText = u => fetch(u, {
   headers: {
     'User-Agent': UA,

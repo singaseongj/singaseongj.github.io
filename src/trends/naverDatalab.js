@@ -5,7 +5,7 @@ import crypto from 'crypto';
 const NAVER_ID = process.env.NAVER_CLIENT_ID || '';
 const NAVER_SECRET = process.env.NAVER_CLIENT_SECRET || '';
 const NAVER_URL = 'https://openapi.naver.com/v1/datalab/search';
-const NAVER_UA = 'Mozilla/5.0 (compatible; SingaseongTrends/1.0; +https://singaseongj.github.io/)';
+const NAVER_UA = 'Mozilla/5.0 (compatible; SingaseongTrends/1.0; +https://singaseong.uk/)';
 const MAX_GROUPS_PER_REQ = 5; // DataLab hard limit
 const DEFAULT_TTL_MS = Number(process.env.NAVER_TRENDS_CACHE_TTL_MS || 6 * 60 * 60 * 1000);
 
