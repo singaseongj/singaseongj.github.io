@@ -426,13 +426,27 @@ function updateLeaderboard() {
               })
             : '';
 
-        div.innerHTML = `
-            <span>${trophy}${entry.name}</span>
-            <span style="display: flex; flex-direction: column; align-items: flex-end;">
-                <span style="font-weight: bold;">${entry.score} pts</span>
-                <span style="font-size: 0.8rem; opacity: 0.7;">${dateLabel}</span>
-            </span>
-        `;
+        // Names and scores come from a public leaderboard that anyone can post to,
+        // so they are set as text, never as HTML.
+        const nameSpan = document.createElement('span');
+        nameSpan.textContent = `${trophy}${entry.name == null ? '' : String(entry.name)}`;
+
+        const right = document.createElement('span');
+        right.style.display = 'flex';
+        right.style.flexDirection = 'column';
+        right.style.alignItems = 'flex-end';
+
+        const scoreSpan = document.createElement('span');
+        scoreSpan.style.fontWeight = 'bold';
+        scoreSpan.textContent = `${Number(entry.score) || 0} pts`;
+
+        const dateSpan = document.createElement('span');
+        dateSpan.style.fontSize = '0.8rem';
+        dateSpan.style.opacity = '0.7';
+        dateSpan.textContent = dateLabel;
+
+        right.append(scoreSpan, dateSpan);
+        div.append(nameSpan, right);
         list.appendChild(div);
     });
 }
