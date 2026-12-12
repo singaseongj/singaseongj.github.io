@@ -6,7 +6,7 @@ import { execFile } from 'node:child_process';
 
 const OFFLINE = process.env.OFFLINE === '1' || process.env.NO_NET === '1';
 const OUT_DIR = 'data/indexes';
-const UA = 'Mozilla/5.0 (compatible; stock-recs/1.0; +https://singaseongj.github.io)';
+const UA = 'Mozilla/5.0 (compatible; stock-recs/1.0; +https://singaseong.uk)';
 const SOURCES = {
   sp500: ['https://en.wikipedia.org/wiki/List_of_S%26P_500_companies'],
   nasdaq100: ['https://en.wikipedia.org/wiki/Nasdaq-100'],
