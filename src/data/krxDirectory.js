@@ -3,7 +3,7 @@ import fs from "fs/promises";
 import path from "path";
 
 const KRX_BASE = "https://apis.data.go.kr/1160100/service/GetKrxListedInfoService/getItemInfo";
-const UA = "Mozilla/5.0 (compatible; SingaseongKRX/1.0; +https://singaseongj.github.io/)";
+const UA = "Mozilla/5.0 (compatible; SingaseongKRX/1.0; +https://singaseong.uk/)";
 const CACHE_PATH = path.join("cache", "krx-directory.json");
 
 function portalKeyRaw() {

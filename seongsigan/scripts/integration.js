@@ -1,4 +1,4 @@
-const API_BASE = "https://solitary-base-9458.seongj1589.workers.dev";
+const API_BASE = "/seongsigan/api"; // the 성시간 Worker, served on this site by a Workers route
 
 export async function sendToLLM(userMessage){
   try{

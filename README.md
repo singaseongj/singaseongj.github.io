@@ -2,7 +2,7 @@
 
 `stocks` is a daily Korean stock report. Scheduled scripts collect stock recommendations, market indexes, news, FX rates and keyword data. `src/build.js` renders them into `stocks.html`, the main page. The page reads its JSON data files from the same site. Each page load makes one request to the visit counter and loads the AdSense script.
 
-The GitHub repository is still named `singaseongj.github.io`. The project is called `stocks`.
+The site is served at singaseong.uk. The project is called `stocks`.
 
 ## What the page shows
 
