@@ -162,6 +162,29 @@
     <noscript><p class="empty">자바스크립트를 활성화하면 추천 종목이 표시됩니다.</p></noscript>
   </section>
 
+  <section id="stockChat" aria-label="AI 도우미">
+    <h2>AI 도우미</h2>
+    <div class="chat-model">
+      <label for="chatModel">모델</label>
+      <select id="chatModel" aria-label="AI 모델 선택" disabled></select>
+    </div>
+    <div id="chatLog" class="chat-log" role="log" aria-live="polite" aria-label="대화 내용"></div>
+    <p id="chatStatus" class="chat-status" role="status"></p>
+    <p class="chat-note">투자 권유가 아닙니다. 가격 정보는 이 페이지에 표시된 데이터 기준입니다.</p>
+    <form id="chatForm" class="chat-form">
+      <label for="chatInput" class="visually-hidden">질문 입력</label>
+      <input id="chatInput" type="text" maxlength="500" autocomplete="off" aria-label="질문 입력" placeholder="예: 안전주와 공격주는 어떻게 다른가요?" />
+      <button id="chatSend" type="submit">보내기</button>
+    </form>
+    <form id="chatKeyForm" class="chat-key" hidden>
+      <p>API 키는 이 브라우저에만 저장되며 페이지에 표시되지 않습니다.</p>
+      <label for="chatKeyInput">API 키</label>
+      <input id="chatKeyInput" type="password" autocomplete="off" spellcheck="false" />
+      <button id="chatKeySave" type="submit">저장</button>
+    </form>
+    <noscript><p class="empty">자바스크립트를 활성화하면 AI 도우미를 사용할 수 있습니다.</p></noscript>
+  </section>
+
   <script>
     const translations = {
       ko: {
@@ -239,6 +262,8 @@
     let metricsPromise = null;
     let isRefreshing = false;
     let aiReasonPopoverSeq = 0;
+    // Data the page has loaded and shown, or null when nothing valid is on screen. The AI 도우미 reads it for its snapshot.
+    const loadedPageData = { recommendations: null, indexes: null, news: null };
 
     // ---------- Helpers: escaping, validation, formatting ----------
 
@@ -461,6 +486,7 @@
     }
 
     function renderMarketIndexes(data) {
+      loadedPageData.indexes = data;
       const tbody = document.getElementById('marketBody');
       const updatedEl = document.getElementById('marketUpdated');
       const items = data.items.filter(isPlainObject);
@@ -483,6 +509,7 @@
         renderMarketIndexes(data);
       } catch (err) {
         console.warn('Unable to load market-indexes.json', err);
+        loadedPageData.indexes = null;
         const tbody = document.getElementById('marketBody');
         if (tbody) tbody.innerHTML = '';
         const updatedEl = document.getElementById('marketUpdated');
@@ -544,6 +571,10 @@
       }
 
       const items = normalizeNewsItems(data);
+      // Sample headlines are placeholders, so the AI 도우미 never reads them as live news.
+      loadedPageData.news = items && !usingSample
+        ? { items, lastUpdated: isPlainObject(data) ? data.lastUpdated : null }
+        : null;
       if (!items) {
         if (listEl) listEl.innerHTML = '';
         setMessage(errorEl, copy.newsError);
@@ -786,6 +817,7 @@
     }
 
     function renderRecommendations(data, { fromCache = false } = {}) {
+      loadedPageData.recommendations = { data, fromCache };
       const container = document.getElementById('recommendations');
       if (!container) return;
       container.innerHTML = orderedMarketKeys(data).map(market => {
@@ -841,6 +873,7 @@
         if (cached) {
           renderRecommendations(cached, { fromCache: true });
         } else {
+          loadedPageData.recommendations = null;
           if (container) container.innerHTML = '';
           const updatedEl = document.getElementById('portfolioUpdated');
           if (updatedEl) updatedEl.textContent = '';
@@ -1080,6 +1113,517 @@
     }
 
     document.addEventListener('DOMContentLoaded', init);
+  </script>
+  <script>
+    // ---------- AI 도우미: chat panel (Ollama-compatible worker, streamed replies) ----------
+    (function setupStockChat() {
+      'use strict';
+
+      const CHAT_BASE = 'https://pi-ollama.ww14xeyppf.workers.dev';
+      const KEY_STORAGE = 'stocks.chat.apiKey';
+      const MODEL_STORAGE = 'stocks.chat.model';
+      const CONTEXT_URL = 'data/chat-context.md';
+      const SNAPSHOT_LIMIT = 2000;
+      const HISTORY_LIMIT = 8;
+      const LOOKUP_TIMEOUT_MS = 15000;
+      const CHAT_TIMEOUT_MS = 90000;
+      const SYSTEM_PROMPT = [
+        '당신은 stocks.html 주식 리포트의 도우미입니다.',
+        '사용자가 다른 언어로 쓰지 않는 한 한국어로 답하세요.',
+        '이 사이트와 데이터에 관한 사실은 SITE CONTEXT와 LIVE DATA 섹션을 근거로 답하세요.',
+        '두 섹션으로 답할 수 없으면 그렇다고 밝히고, 일반 지식으로 답할 때는 일반 지식임을 분명히 표시하세요.',
+        '개인 맞춤 투자 조언은 하지 마세요. 매수나 매도를 권하지 마세요.',
+        'API 키, 토큰, 비밀번호 같은 비밀 정보는 어떤 경우에도 공개하지 마세요.'
+      ].join('\n');
+      const TEXT = {
+        noKey: 'API 키를 입력하세요',
+        badKey: 'API 키가 올바르지 않습니다',
+        unreachable: '도우미에 연결할 수 없습니다',
+        noResponse: '응답을 받지 못했습니다. 잠시 후 다시 시도하세요.',
+        loadingModels: '모델 목록을 불러오는 중입니다...',
+        noModels: '사용 가능한 모델이 없습니다.',
+        noModelChosen: '모델을 선택하세요.',
+        emptyQuestion: '질문을 입력하세요.',
+        preparing: '답변을 준비하는 중입니다...',
+        answering: '답변을 작성하는 중입니다...',
+        contextMissing: '사이트 설명 파일을 불러오지 못해 페이지 데이터만으로 답변합니다.',
+        storageOff: '이 브라우저에 저장할 수 없어 이번 방문에서만 키를 사용합니다.',
+        streamError: '도우미 오류: ',
+        you: '나',
+        bot: '도우미'
+      };
+
+      const el = {
+        log: document.getElementById('chatLog'),
+        status: document.getElementById('chatStatus'),
+        form: document.getElementById('chatForm'),
+        input: document.getElementById('chatInput'),
+        send: document.getElementById('chatSend'),
+        model: document.getElementById('chatModel'),
+        keyForm: document.getElementById('chatKeyForm'),
+        keyInput: document.getElementById('chatKeyInput')
+      };
+      // If the markup is incomplete, the panel stays inert and the rest of the page is untouched.
+      if (Object.keys(el).some(key => !el[key])) return;
+
+      let apiKey = (readStored(KEY_STORAGE) || '').trim();
+      let modelsLoaded = false;
+      let modelsRequest = null;
+      let contextRequest = null;
+      let contextMissing = false;
+      let sending = false;
+      const chatHistory = [];
+
+      class AuthError extends Error {}
+      class HttpError extends Error {
+        constructor(status) {
+          super('HTTP ' + status);
+          this.status = status;
+        }
+      }
+      class ReplyError extends Error {}
+
+      // ---------- Storage and small helpers ----------
+
+      // localStorage can be missing or blocked (private mode, disabled site data). Every access is guarded.
+      function readStored(key) {
+        try {
+          const store = window.localStorage;
+          return store ? store.getItem(key) : null;
+        } catch {
+          return null;
+        }
+      }
+
+      function writeStored(key, value) {
+        try {
+          const store = window.localStorage;
+          if (!store) return false;
+          store.setItem(key, value);
+          return true;
+        } catch {
+          return false;
+        }
+      }
+
+      // Aborts a request after ms milliseconds. stop() clears the timer once the work is finished.
+      function startTimeout(ms) {
+        if (typeof AbortController !== 'function') return { signal: undefined, stop() {} };
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), ms);
+        return { signal: controller.signal, stop() { clearTimeout(timer); } };
+      }
+
+      function setStatus(text) {
+        el.status.textContent = text || '';
+      }
+
+      function showKeyForm(message, focus) {
+        el.keyForm.hidden = false;
+        setStatus(message);
+        if (focus) el.keyInput.focus();
+      }
+
+      // Adds one bubble to the log. Text goes in with textContent only.
+      function addMessage(role, text) {
+        const wrap = document.createElement('div');
+        wrap.className = 'chat-msg chat-msg-' + role;
+        const who = document.createElement('p');
+        who.className = 'chat-who';
+        who.textContent = role === 'user' ? TEXT.you : TEXT.bot;
+        const body = document.createElement('p');
+        body.className = 'chat-text';
+        if (text) body.textContent = text;
+        wrap.append(who, body);
+        el.log.append(wrap);
+        el.log.scrollTop = el.log.scrollHeight;
+        return { wrap, body };
+      }
+
+      // ---------- Models (GET /api/tags) ----------
+
+      // One request for the model list. Returns a result code and never throws.
+      async function requestModels() {
+        const timeout = startTimeout(LOOKUP_TIMEOUT_MS);
+        try {
+          const res = await fetch(CHAT_BASE + '/api/tags', {
+            headers: { Authorization: 'Bearer ' + apiKey },
+            cache: 'no-store',
+            signal: timeout.signal
+          });
+          if (res.status === 401) return { code: 'auth' };
+          if (!res.ok) return { code: 'http', status: res.status };
+          const data = await res.json();
+          const list = data && Array.isArray(data.models) ? data.models : [];
+          const names = [];
+          for (const model of list) {
+            const name = model && typeof model.name === 'string' ? model.name.trim() : '';
+            if (name && !names.includes(name)) names.push(name);
+          }
+          return { code: 'ok', names };
+        } catch {
+          return { code: 'network' };
+        } finally {
+          timeout.stop();
+        }
+      }
+
+      // Fills the select. The saved model is kept when the worker still lists it; otherwise the first one is used.
+      function applyModels(names) {
+        const saved = readStored(MODEL_STORAGE);
+        const chosen = names.includes(saved) ? saved : names[0];
+        el.model.replaceChildren(...names.map(name => {
+          const option = document.createElement('option');
+          option.value = name;
+          option.textContent = name;
+          return option;
+        }));
+        el.model.value = chosen;
+        el.model.disabled = false;
+        writeStored(MODEL_STORAGE, chosen);
+      }
+
+      async function refreshModels() {
+        setStatus(TEXT.loadingModels);
+        const result = await requestModels();
+        if (result.code === 'auth') {
+          modelsLoaded = false;
+          showKeyForm(TEXT.badKey, false);
+          return false;
+        }
+        if (result.code === 'http') {
+          setStatus(TEXT.unreachable + ' (HTTP ' + result.status + ')');
+          return false;
+        }
+        if (result.code !== 'ok') {
+          setStatus(TEXT.unreachable);
+          return false;
+        }
+        if (!result.names.length) {
+          setStatus(TEXT.noModels);
+          return false;
+        }
+        applyModels(result.names);
+        modelsLoaded = true;
+        setStatus('');
+        return true;
+      }
+
+      // Loads the model list once. A failed load is retried on the next use. Resolves to true when models are ready.
+      function ensureModels() {
+        if (modelsLoaded) return Promise.resolve(true);
+        if (!modelsRequest) {
+          modelsRequest = refreshModels()
+            .catch(() => {
+              setStatus(TEXT.unreachable);
+              return false;
+            })
+            .finally(() => {
+              modelsRequest = null;
+            });
+        }
+        return modelsRequest;
+      }
+
+      // ---------- Site context (fetched once, on the first question) ----------
+
+      function loadSiteContext() {
+        if (!contextRequest) {
+          contextRequest = (async () => {
+            const timeout = startTimeout(LOOKUP_TIMEOUT_MS);
+            try {
+              const res = await fetch(CONTEXT_URL, { cache: 'no-store', signal: timeout.signal });
+              return res.ok ? (await res.text()).trim() : '';
+            } catch {
+              return '';
+            } finally {
+              timeout.stop();
+            }
+          })().then(text => {
+            contextMissing = text === '';
+            // A failed fetch is not kept: the next question tries again.
+            if (contextMissing) contextRequest = null;
+            return text;
+          });
+        }
+        return contextRequest;
+      }
+
+      // ---------- Live snapshot from data the page has already loaded ----------
+
+      // A missing value is left out. Nothing is invented.
+      function recommendationLines(recs) {
+        if (!recs || !isPlainObject(recs.data)) return [];
+        const lines = [];
+        orderedMarketKeys(recs.data).forEach(market => {
+          const info = recs.data[market];
+          [['safe', copy.safe], ['aggressive', copy.aggressive]].forEach(([bucket, label]) => {
+            const top = rankBucket(info[bucket]).shown.slice(0, 3).map(item => {
+              const name = displayName(item);
+              const shownName = FULL_NAME_MAP[name] || name;
+              const score = scoreOf(item);
+              return Number.isFinite(score) ? shownName + ' (' + score + ')' : shownName;
+            });
+            if (top.length) lines.push('- ' + market + ' ' + label + ': ' + top.join(', '));
+          });
+        });
+        if (!lines.length) return [];
+        const stamp = formatDateTime(recs.data.lastUpdated, 'ko-KR');
+        const note = (stamp ? ', 기준 ' + stamp : '') + (recs.fromCache ? ', 저장된 데이터' : '');
+        return ['[매력점수 상위 3개' + note + ']'].concat(lines);
+      }
+
+      function indexLines(indexes) {
+        if (!isPlainObject(indexes) || !Array.isArray(indexes.items)) return [];
+        const lines = [];
+        indexes.items.filter(isPlainObject).forEach(item => {
+          const label = cleanText(item.label) || cleanText(item.key);
+          if (!label) return;
+          const locale = indexLocale(item.key);
+          const parts = [];
+          const price = formatFixed(item.price, locale, 2);
+          if (price !== null) {
+            const unit = cleanText(item.unit);
+            const stale = item.stale === true ? ' ' + copy.staleValue : '';
+            parts.push(price + (unit ? ' ' + unit : '') + stale);
+          }
+          const change = formatSignedPercent(item.changePct, locale);
+          if (change !== null) parts.push('전일 대비 ' + change);
+          if (parts.length) lines.push('- ' + label + ': ' + parts.join(', '));
+        });
+        if (!lines.length) return [];
+        const stamp = formatDateTime(indexes.lastUpdated, 'ko-KR');
+        return ['[주요 지수' + (stamp ? ', 기준 ' + stamp : '') + ']'].concat(lines);
+      }
+
+      function newsLines(news) {
+        if (!isPlainObject(news) || !Array.isArray(news.items)) return [];
+        const titles = news.items.map(item => cleanText(item && item.title)).filter(Boolean).slice(0, 5);
+        if (!titles.length) return [];
+        const stamp = formatDateTime(news.lastUpdated, 'ko-KR');
+        const head = '[최신 마켓 뉴스 제목 ' + titles.length + '개' + (stamp ? ', 기준 ' + stamp : '') + ']';
+        return [head].concat(titles.map((title, i) => (i + 1) + '. ' + title));
+      }
+
+      // Whole lines only, so the snapshot never ends in a cut-off line.
+      function buildLiveSnapshot() {
+        try {
+          const data = typeof loadedPageData === 'object' && loadedPageData ? loadedPageData : {};
+          const lines = [].concat(
+            recommendationLines(data.recommendations),
+            indexLines(data.indexes),
+            newsLines(data.news)
+          );
+          let text = '';
+          for (const line of lines) {
+            const next = text ? text + '\n' + line : line;
+            if (next.length > SNAPSHOT_LIMIT) break;
+            text = next;
+          }
+          return text;
+        } catch {
+          return '';
+        }
+      }
+
+      function buildSystemMessage(siteContext, snapshot) {
+        return [
+          SYSTEM_PROMPT,
+          '',
+          'SITE CONTEXT',
+          siteContext || '(not available)',
+          '',
+          'LIVE DATA',
+          snapshot || '(not available)'
+        ].join('\n');
+      }
+
+      // ---------- Reply stream (NDJSON, one JSON object per line) ----------
+
+      // Calls onText for each piece of text. Resolves when a line has done: true.
+      // Throws ReplyError when the worker reports an error, and a TypeError when the stream ends before done.
+      async function readReply(res, onText) {
+        const handleLine = line => {
+          const text = line.trim();
+          if (!text) return false;
+          let chunk;
+          try {
+            chunk = JSON.parse(text);
+          } catch {
+            // A partial or malformed line carries no complete message, so it is skipped.
+            return false;
+          }
+          if (!chunk || typeof chunk !== 'object') return false;
+          if (typeof chunk.error === 'string') throw new ReplyError(chunk.error);
+          const piece = chunk.message && typeof chunk.message.content === 'string' ? chunk.message.content : '';
+          if (piece) onText(piece);
+          return chunk.done === true;
+        };
+
+        if (!res.body || typeof res.body.getReader !== 'function') {
+          for (const line of (await res.text()).split('\n')) {
+            if (handleLine(line)) return;
+          }
+          throw new TypeError('reply ended before done');
+        }
+
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let pending = '';
+        try {
+          for (;;) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            pending += decoder.decode(value, { stream: true });
+            const lines = pending.split('\n');
+            pending = lines.pop();
+            for (const line of lines) {
+              if (handleLine(line)) return;
+            }
+          }
+          // The last line may arrive without a newline.
+          pending += decoder.decode();
+          if (handleLine(pending)) return;
+          throw new TypeError('reply ended before done');
+        } finally {
+          reader.cancel().catch(() => {});
+        }
+      }
+
+      // ---------- Sending a question ----------
+
+      async function sendQuestion() {
+        if (sending) return;
+        const question = el.input.value.trim();
+        if (!question) {
+          setStatus(TEXT.emptyQuestion);
+          el.input.focus();
+          return;
+        }
+        if (!apiKey) {
+          showKeyForm(TEXT.noKey, true);
+          return;
+        }
+
+        sending = true;
+        el.send.disabled = true;
+        let timeout = null;
+        let userTurn = null;
+        let assistantTurn = null;
+        let answer = '';
+        try {
+          setStatus(TEXT.preparing);
+          if (!(await ensureModels())) {
+            if (!el.keyForm.hidden) el.keyInput.focus();
+            return;
+          }
+          const model = el.model.value;
+          if (!model) {
+            setStatus(TEXT.noModelChosen);
+            return;
+          }
+          const siteContext = await loadSiteContext();
+          const messages = [
+            { role: 'system', content: buildSystemMessage(siteContext, buildLiveSnapshot()) },
+            ...chatHistory.slice(-HISTORY_LIMIT),
+            { role: 'user', content: question }
+          ];
+
+          // Clear the box only if it still holds this question, so text typed while waiting is kept.
+          if (el.input.value.trim() === question) el.input.value = '';
+          userTurn = addMessage('user', question);
+          assistantTurn = addMessage('assistant', '');
+          el.log.setAttribute('aria-busy', 'true');
+          setStatus([contextMissing ? TEXT.contextMissing : '', TEXT.answering].filter(Boolean).join(' '));
+
+          timeout = startTimeout(CHAT_TIMEOUT_MS);
+          const res = await fetch(CHAT_BASE + '/api/chat', {
+            method: 'POST',
+            headers: { Authorization: 'Bearer ' + apiKey, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ model, messages, stream: true, think: false }),
+            signal: timeout.signal
+          });
+          if (res.status === 401) throw new AuthError('unauthorized');
+          if (!res.ok) throw new HttpError(res.status);
+
+          await readReply(res, piece => {
+            answer += piece;
+            assistantTurn.body.append(document.createTextNode(piece));
+            el.log.scrollTop = el.log.scrollHeight;
+          });
+
+          chatHistory.push({ role: 'user', content: question }, { role: 'assistant', content: answer });
+          if (chatHistory.length > HISTORY_LIMIT) chatHistory.splice(0, chatHistory.length - HISTORY_LIMIT);
+          setStatus(contextMissing ? TEXT.contextMissing : '');
+        } catch (err) {
+          if (err instanceof AuthError) {
+            modelsLoaded = false;
+            showKeyForm(TEXT.badKey, true);
+          } else if (err instanceof HttpError) {
+            setStatus('도우미 응답 오류 (HTTP ' + err.status + ')');
+          } else if (err instanceof ReplyError) {
+            setStatus(TEXT.streamError + String(err.message).slice(0, 200));
+          } else {
+            setStatus(TEXT.noResponse);
+          }
+          // Nothing was answered: take this turn out of the log and give the question back.
+          if (!answer) {
+            if (userTurn) userTurn.wrap.remove();
+            if (assistantTurn) assistantTurn.wrap.remove();
+            if (!el.input.value) el.input.value = question;
+          }
+        } finally {
+          if (timeout) timeout.stop();
+          el.log.setAttribute('aria-busy', 'false');
+          sending = false;
+          el.send.disabled = false;
+        }
+      }
+
+      // ---------- Key form ----------
+
+      function saveKey(event) {
+        event.preventDefault();
+        const value = el.keyInput.value.trim();
+        el.keyInput.value = '';
+        if (!value) {
+          showKeyForm(TEXT.noKey, true);
+          return;
+        }
+        apiKey = value;
+        const saved = writeStored(KEY_STORAGE, value);
+        el.keyForm.hidden = true;
+        modelsLoaded = false;
+        ensureModels().then(ready => {
+          if (ready && !saved) setStatus(TEXT.storageOff);
+        });
+      }
+
+      // ---------- Start ----------
+
+      function init() {
+        el.form.addEventListener('submit', event => {
+          event.preventDefault();
+          sendQuestion().catch(() => setStatus(TEXT.noResponse));
+        });
+        el.keyForm.addEventListener('submit', saveKey);
+        el.model.addEventListener('change', () => writeStored(MODEL_STORAGE, el.model.value));
+        if (apiKey) {
+          // The model list is fetched on first use, not on every page view, so visits do not reach the worker.
+          const loadOnFirstUse = () => { if (!modelsLoaded) ensureModels(); };
+          el.input.addEventListener('focus', loadOnFirstUse);
+          el.model.addEventListener('focus', loadOnFirstUse);
+        } else {
+          showKeyForm(TEXT.noKey, false);
+        }
+      }
+
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', init);
+      } else {
+        init();
+      }
+    })();
   </script>
   <div id="visitCounts" style="text-align:center;margin-top:20px;font-size:0.8rem;color:#64748b;"></div>
   <div id="fx-ticker" class="fx-ticker">

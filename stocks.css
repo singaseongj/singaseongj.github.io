@@ -495,3 +495,208 @@ button[aria-disabled="true"] {
     gap: 0;
   }
 }
+
+/* ---- AI 도우미 (chat panel) ---- */
+
+/* Colours are scoped to the panel: the stylesheet has no :root palette. Dark values follow prefers-color-scheme. */
+#stockChat {
+  --chat-bg: #ffffff;
+  --chat-fg: #2c3e50;
+  --chat-muted: #6b7280;
+  --chat-border: #d1d5db;
+  --chat-field-bg: #ffffff;
+  --chat-surface: #f8f9fa;
+  --chat-user-bg: #eff6ff;
+  --chat-note-bg: #fff3cd;
+  --chat-note-fg: #856404;
+  --chat-note-border: #ffeaa7;
+  --chat-accent: #1d4ed8;
+  --chat-accent-hover: #1e40af;
+  color-scheme: light;
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+  margin: 20px 0;
+  padding: 20px;
+  border-radius: 8px;
+  background: var(--chat-bg);
+  color: var(--chat-fg);
+  box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+  overflow-wrap: anywhere;
+}
+
+@media (prefers-color-scheme: dark) {
+  #stockChat {
+    --chat-bg: #1f2937;
+    --chat-fg: #e5e7eb;
+    --chat-muted: #9ca3af;
+    --chat-border: #4b5563;
+    --chat-field-bg: #111827;
+    --chat-surface: #273244;
+    --chat-user-bg: #1e3a5f;
+    --chat-note-bg: #422006;
+    --chat-note-fg: #fde68a;
+    --chat-note-border: #92400e;
+    color-scheme: dark;
+  }
+}
+
+#stockChat h2 {
+  margin-top: 0;
+  color: var(--chat-fg);
+}
+
+#stockChat .chat-note {
+  margin: 0.5rem 0;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--chat-note-border);
+  border-radius: 6px;
+  background: var(--chat-note-bg);
+  color: var(--chat-note-fg);
+  font-size: 0.9rem;
+}
+
+#stockChat .chat-model {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0 0 0.75rem;
+}
+
+#stockChat .chat-log {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-height: 6rem;
+  max-height: 24rem;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0.5rem;
+  border: 1px solid var(--chat-border);
+  border-radius: 6px;
+  background: var(--chat-surface);
+}
+
+#stockChat .chat-msg {
+  padding: 0.5rem 0.65rem;
+  border-radius: 6px;
+  background: var(--chat-bg);
+}
+
+#stockChat .chat-msg-user {
+  margin-left: 1.5rem;
+  background: var(--chat-user-bg);
+}
+
+#stockChat .chat-msg-assistant {
+  margin-right: 1.5rem;
+}
+
+#stockChat .chat-who {
+  margin: 0;
+  color: var(--chat-muted);
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+#stockChat .chat-text {
+  margin: 0.15rem 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+#stockChat .chat-status {
+  min-height: 1.5em;
+  margin: 0.5rem 0;
+  color: var(--chat-muted);
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+
+#stockChat .chat-status:empty {
+  min-height: 0;
+  margin: 0;
+}
+
+#stockChat .chat-form {
+  display: flex;
+  gap: 0.5rem;
+  align-items: stretch;
+  margin: 0;
+}
+
+#stockChat .chat-key {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0.75rem 0 0;
+  padding: 0.75rem;
+  border: 1px solid var(--chat-border);
+  border-radius: 6px;
+}
+
+#stockChat .chat-key p {
+  margin: 0;
+  color: var(--chat-muted);
+  font-size: 0.9rem;
+}
+
+#stockChat input[type="text"],
+#stockChat input[type="password"],
+#stockChat select {
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 2.75rem;
+  padding: 0.5rem 0.65rem;
+  border: 1px solid var(--chat-border);
+  border-radius: 6px;
+  background: var(--chat-field-bg);
+  color: var(--chat-fg);
+  font: inherit;
+  font-size: 1rem;
+}
+
+#stockChat .chat-form input {
+  flex: 1 1 auto;
+}
+
+#stockChat .chat-model select {
+  flex: 1 1 12rem;
+  max-width: 100%;
+}
+
+#stockChat .chat-key input {
+  width: 100%;
+}
+
+#stockChat button {
+  min-height: 2.75rem;
+  min-width: 4.5rem;
+  white-space: nowrap;
+  margin: 0;
+  padding: 0.5rem 1rem;
+  background-color: var(--chat-accent);
+  color: #ffffff;
+  font-size: 1rem;
+}
+
+#stockChat button:hover {
+  background-color: var(--chat-accent-hover);
+}
+
+/* Written after the hover rule, so the in-progress grey still wins while a reply is pending. */
+#stockChat button:disabled {
+  background-color: #94a3b8;
+  cursor: wait;
+}
+
+#stockChat .chat-key button {
+  justify-self: start;
+}
+
+@media (max-width: 768px) {
+  #stockChat {
+    padding: 15px;
+  }
+}

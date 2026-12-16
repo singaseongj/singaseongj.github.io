@@ -1,5 +1,6 @@
 // src/build.js
 // Generates stocks.html, the main stock report page, from src/template.html.
+// It also writes data/chat-context.md (src/chatContext.js). A failure there only warns.
 //
 // Usage
 //   node src/build.js              normal build
@@ -13,6 +14,7 @@ import { realpathSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { writeKeywordSnapshot } from './keywordCloud.js';
+import { CHAT_CONTEXT_FILE, writeChatContext } from './chatContext.js';
 import { validateRecommendations as validateRecommendationRules } from '../tools/validate-recs.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -300,6 +302,14 @@ async function main() {
 
   // Keyword snapshot first, as before. A failure here is fatal unless OFFLINE=1 and tags are absent.
   reportSource(await prepareKeywordSnapshot(offline));
+
+  // The chat context is a side output. If it cannot be written, warn and keep building.
+  try {
+    const length = await writeChatContext(ROOT);
+    console.log(`[build] chat context: ${relativeToRoot(path.join(ROOT, CHAT_CONTEXT_FILE))} written (${length} characters)`);
+  } catch (err) {
+    console.warn(`[build] warning: chat context not written: ${String(err?.message ?? err).replace(/\s*\n\s*/g, ' ')}`);
+  }
 
   let template;
   try {
