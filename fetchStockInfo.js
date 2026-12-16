@@ -542,12 +542,12 @@ export function currentPriceFields(info) {
 // A carried price expires after this age, so a long outage cannot keep an old price indefinitely.
 const CARRIED_PRICE_MAX_AGE_MS = 14 * 24 * 3600 * 1000;
 
-export function lastGoodPriceFields(info, previous) {
+export function lastGoodPriceFields(info, previous, nowMs = Date.now()) {
   if (isValidPrice(Number(info?.currentPrice))) return null;
   const carriedPrice = Number(previous?.currentPrice);
   if (!isValidPrice(carriedPrice) || !isValidTimestamp(previous?.priceAsOf)) return null;
   const carriedAt = Date.parse(previous.priceAsOf);
-  if (!Number.isFinite(carriedAt) || Date.now() - carriedAt > CARRIED_PRICE_MAX_AGE_MS) return null;
+  if (!Number.isFinite(carriedAt) || nowMs - carriedAt > CARRIED_PRICE_MAX_AGE_MS) return null;
   return { currentPrice: carriedPrice, currentPriceAsOf: previous.priceAsOf, priceAsOf: previous.priceAsOf };
 }
 

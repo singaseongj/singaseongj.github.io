@@ -91,9 +91,11 @@ test('a live quote sets currentPrice with the time it was read', () => {
   assert.equal(info.previousClose, 190.5);
 });
 
+const RUN_AT_MS = Date.parse('2026-12-09T20:00:00.000Z'); // fixed clock: the test must not depend on the date it runs
+
 test('carry-forward keeps the previous currentPrice and its original priceAsOf when this run found no price', () => {
   const previousAsOf = '2026-12-01T20:00:00.000Z';
-  const carried = mod.lastGoodPriceFields({ currency: 'USD', currentPrice: null }, { currentPrice: 100, priceAsOf: previousAsOf });
+  const carried = mod.lastGoodPriceFields({ currency: 'USD', currentPrice: null }, { currentPrice: 100, priceAsOf: previousAsOf }, RUN_AT_MS);
   assert.notEqual(carried, null);
   const fields = mod.currentPriceFields({ currentPrice: null, currentPriceAsOf: null, ...carried });
   assert.deepEqual(fields, { currentPrice: 100, priceAsOf: previousAsOf });
@@ -169,4 +171,11 @@ test('the direct-run check matches a symlink to the module and the extensionless
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('a carried price expires after 14 days, measured from the run time', () => {
+  const fresh = mod.lastGoodPriceFields({ currentPrice: null }, { currentPrice: 100, priceAsOf: new Date(RUN_AT_MS - 13 * 86400000).toISOString() }, RUN_AT_MS);
+  assert.notEqual(fresh, null);
+  const expired = mod.lastGoodPriceFields({ currentPrice: null }, { currentPrice: 100, priceAsOf: new Date(RUN_AT_MS - 15 * 86400000).toISOString() }, RUN_AT_MS);
+  assert.equal(expired, null);
 });
