@@ -11,7 +11,7 @@ test('cache keys exclude each provider credential and preserve query identity', 
     ['https://newsapi.org/v2/everything', 'apiKey'],
     ['https://serpapi.com/search.json', 'api_key'],
     ['https://gnews.io/api/v4/search', 'apikey'],
-    ['https://newsdata.io/api/1/archive', 'apikey'],
+    ['https://newsdata.io/api/2/news', 'apikey'],
     ['https://apis.data.go.kr/B410001/kotra_overseasMarketNews/ovseaMrktNews', 'serviceKey'],
   ];
 

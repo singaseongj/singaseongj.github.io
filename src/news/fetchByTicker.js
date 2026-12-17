@@ -10,6 +10,7 @@ import { fetchKotraRecent } from "./kotraOverseas.js";
 import { getCompanyNameByYahooSymbol } from "../data/krxDirectory.js";
 import { tokenBucket, circuitBreaker } from "./helpers/rate.js";
 import { cachedNewsJson } from "./helpers/jsonCache.js";
+import { createNewsDataClient, newsDataKeywordQuery, normalizeNewsDataArticle, stripHtml, toUniqueStrings } from "./helpers/newsdata.js";
 import { computeReputation } from './reputation.js';
 // for CLI-only cache builders
 import { fetchNaverTrends, buildBasketsFromUniverse } from '../trends/naverDatalab.js';
@@ -47,7 +48,8 @@ const POLYGON_API_KEY = process.env.POLYGON_API_KEY || '';
 const polygonRest = POLYGON_API_KEY ? restClient(POLYGON_API_KEY) : null;
 const DEEPS_API_KEY = process.env.DEEPSEARCH_API_KEY || process.env.DEEPS_API_KEY || '';
 const DEEPS_US_EXCHANGE = process.env.DEEPS_US_EXCHANGE || 'NASDAQ';
-const NEWSDATA_API_KEY = process.env.NEWSDATA_API_KEY || '';
+const NEWSDATA_API_KEY = (process.env.NEWSDATA_API_KEY || '').trim();
+const fetchNewsDataArticles = createNewsDataClient({ apiKey: NEWSDATA_API_KEY, timeoutMs: REQ_TIMEOUT_MS });
 const DEEPL_API_KEY = (process.env.DEEPL_API_KEY || '').trim();
 const DEEPL_API_URL = (process.env.DEEPL_API_URL || '').trim();
 const NAVER_CLIENT_ID = (process.env.NAVER_CLIENT_ID || '').trim();
@@ -853,7 +855,6 @@ export function newsScoreFromFeatures(f) {
 const buckets = {
   deepsearch: tokenBucket({capacity:3, refillPerSec:2}),
   newsapi: tokenBucket({capacity:3, refillPerSec:2}),
-  newsdata: tokenBucket({capacity:3, refillPerSec:2}),
   serpapi: tokenBucket({capacity:2, refillPerSec:1.5}),
   finnhub: tokenBucket({capacity:2, refillPerSec:1}),
   gdelt: tokenBucket({capacity:2, refillPerSec:1}),
@@ -1199,86 +1200,32 @@ async function newsFromGoogleNewsRss(sym, name){
   return { count: Math.min(items, 30), sentiment: 0, blogMentions: 0 };
 }
 
-async function newsdataArchiveFetch({
-  q, qInTitle, languages = ['en', 'ko'],
-  fromDate, toDate,
-  size = Number(process.env.NEWSDATA_SIZE || 25),
-  pageLimit = Number(process.env.NEWSDATA_PAGE_LIMIT || 3),
-}) {
-  if (!NEWSDATA_API_KEY) return [];
-
-  // Newsdata allows multiple languages comma-separated and uses `page` token from `nextPage`
-  const base = new URL('https://newsdata.io/api/1/archive');
-  base.searchParams.set('apikey', NEWSDATA_API_KEY);
-  base.searchParams.set('size', String(size));
-  base.searchParams.set('language', languages.join(','));
-  if (fromDate) base.searchParams.set('from_date', fromDate);
-  if (toDate)   base.searchParams.set('to_date', toDate);
-  if (qInTitle) base.searchParams.set('qInTitle', qInTitle);
-  else if (q)   base.searchParams.set('q', q); // q and qInTitle are mutually exclusive
-
-  let url = base.toString();
-  const items = [];
-  let pages = 0;
-
-  while (url && pages < pageLimit) {
-    await buckets.newsdata?.();
-    const j = await withRetry(
-      () => cachedJson(url, (u) => safeGetJson(u, defaultUA), 20 * 60 * 1000, true),
-      {
-        max: 2,
-        baseMs: 1000,
-        onError: (err) => isRateLimitError(err) ? retryAfterMsFromError(err, 5000) : 0
-      }
-    );
-    const arr = Array.isArray(j?.results) ? j.results : [];
-    items.push(...arr.map(normalizeNewsDataArticle).filter(Boolean));
-
-    const next = j?.nextPage; // use `page=<token>` to go to next page
-    pages++;
-    if (next) {
-      const nxt = new URL(base);
-      nxt.searchParams.set('page', next);
-      url = nxt.toString();
-    } else {
-      url = null;
-    }
-  }
-
-  return dedupeArticles(items);
+// Both callers share the same cache and credit guard.
+async function newsdataFetch(opts) {
+  const items = await fetchNewsDataArticles(opts);
+  return dedupeArticles(items.map(normalizeNewsDataArticle).filter(Boolean));
 }
 
-// Prefer searching by company *name* in title with a 7d archive window
+// Preserve the existing seven-day company-name search using the v2 Free endpoint.
 async function newsFromNewsData(sym, name, opts) {
   if (!NEWSDATA_API_KEY) return null;
 
-  const windowDays = Number(process.env.NEWSDATA_DATE_WINDOW_DAYS || 7);
-  const from = daysAgo(windowDays);
-  const to   = daysAgo(0);
-
-  const items = await newsdataArchiveFetch({
-    qInTitle: String(name || sym).slice(0, 300),
+  const items = await newsdataFetch({
+    qInTitle: String(name || sym),
     languages: ['en', 'ko'],
-    fromDate: from,
-    toDate: to,
   });
 
   const keyz = (opts?.keywords && Array.isArray(opts.keywords[sym])) ? opts.keywords[sym] : null;
   if (keyz && keyz.length) {
-    const kwQ = keyz.map(k => `"${String(k).trim()}"`).join(' OR ');
-    const more = await newsdataArchiveFetch({
-      q: kwQ,
-      languages: ['en', 'ko'],
-      fromDate: from,
-      toDate: to,
-    }).catch(() => []);
-    items.push(...more);
+    const q = newsDataKeywordQuery(keyz);
+    if (q) {
+      const more = await newsdataFetch({ q, languages: ['en', 'ko'] }).catch(() => []);
+      items.push(...more);
+    }
   }
 
-  const unique = dedupeArticles(items);
-
   return {
-    count: Math.min(unique.length, 30),
+    count: Math.min(dedupeArticles(items).length, 30),
     sentiment: 0,
     blogMentions: 0,
   };
@@ -2083,32 +2030,6 @@ function normalizeDeepSearchArticle(it){
   };
 }
 
-function normalizeNewsDataArticle(it) {
-  const title = it?.title || "";
-  const url = it?.link || "";
-  if (!title || !url) return null;
-
-  const tz = (it?.pubDateTZ || '').toUpperCase();
-  const iso = it?.pubDate
-    ? (tz === 'UTC' ? it.pubDate.replace(' ', 'T') + 'Z' : new Date(it.pubDate).toISOString())
-    : new Date().toISOString();
-
-  const source = it?.source_name || it?.source_id || "NewsData";
-  const summary = stripHtml(it?.description || it?.content || it?.full_description || "");
-  const body = stripHtml(it?.content || it?.full_content || it?.full_description || "");
-  return {
-    title,
-    url,
-    source,
-    publishedAt: iso,
-    summary,
-    body,
-    tickers: toUniqueStrings(it?.tickers || it?.symbols),
-    keywords: toUniqueStrings(it?.keywords),
-    tags: toUniqueStrings(it?.categories || it?.tags)
-  };
-}
-
 function normalizePolygonArticle(it) {
   const title = it?.title || '';
   const url = it?.article_url || it?.url || '';
@@ -2234,25 +2155,18 @@ async function getTickerArticlesPrimary(ticker) {
       out.push(...arr.map(normalizeGNewsArticle).filter(Boolean));
     } catch {}
   }
-  const NEWSDATA = process.env.NEWSDATA_API_KEY || "";
-  if (NEWSDATA) {
+  if (NEWSDATA_API_KEY) {
     try {
       const langList = isKR(ticker) ? ['ko','en'] : ['en','ko'];
-      const from = daysAgo(Number(process.env.NEWSDATA_DATE_WINDOW_DAYS || 7));
-      const to   = daysAgo(0);
       let qTitle = ticker.replace(/\.[A-Z]+$/,'');
       try {
         const nm = (require('./symbolNames.json') || {})[ticker];
         if (nm) qTitle = nm;
       } catch {}
 
-      const ndItems = await newsdataArchiveFetch({
+      const ndItems = await newsdataFetch({
         qInTitle: qTitle,
         languages: langList,
-        fromDate: from,
-        toDate: to,
-        size: Number(process.env.NEWSDATA_SIZE || 25),
-        pageLimit: Number(process.env.NEWSDATA_PAGE_LIMIT || 2)
       });
 
       out.push(...ndItems);
