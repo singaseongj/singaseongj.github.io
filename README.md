@@ -94,6 +94,8 @@ npm test
 
 `npm test` runs `node --test tests/*.test.js`, so it runs every test file in `tests/`. The suite covers the build, the market index fetcher, the committed data-file contracts, the recommendations validator, the keyword cloud, and the Apple app-site-association file. `tests/apple_association.test.js` prints `All tests passed` when that file is valid. `npm test` exits with a non-zero code if any test fails.
 
+`npm run lint` runs ESLint with one rule as an error: `no-undef`, a name that is used but never declared or imported. CI runs it on every pull request.
+
 Node.js 18 or newer is required (see `engines` in `package.json`). CI uses Node 24.
 
 ## Updating recommendation data

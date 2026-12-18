@@ -1209,16 +1209,15 @@ async function newsFromGNews(sym, q, GNEWS_API){
   return { count: Math.min(arr.length, 30), sentiment: 0, blogMentions: 0 };
 }
 
-async function newsFromGoogleNewsRss(sym, name){
-  const isKr = isKR(sym);
-  const hl = isKr ? 'ko' : 'en-US';
-  const gl = isKr ? 'KR' : 'US';
-  const ceid = isKr ? 'KR:ko' : 'US:en';
-  const q = `"${name}" OR ${sym}`;
-  const url = `https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=${hl}&gl=${gl}&ceid=${ceid}`;
-  const txt = await withRetry(() => cachedText(url, (u)=>safeGetText(u, defaultUA), 20*60*1000, true), { max:1, baseMs:600 });
-  const items = (txt.match(/<item>/g) || []).length;
-  return { count: Math.min(items, 30), sentiment: 0, blogMentions: 0 };
+// Google News RSS provider. It has never returned data: it called two text-fetch helpers
+// (cachedText and safeGetText) that were never written, so every call threw and the caller
+// moved on to the next provider. The call is now an explicit error with the same effect.
+// To enable the provider, fetch
+//   https://news.google.com/rss/search?q="<name>" OR <symbol>&hl=<ko|en-US>&gl=<KR|US>&ceid=<KR:ko|US:en>
+// as text through the same cache and request guard as cachedJson and safeGetJson, and return
+// { count: <number of <item> elements, at most 30>, sentiment: 0, blogMentions: 0 }.
+async function newsFromGoogleNewsRss() {
+  throw new Error('google_rss provider is not implemented');
 }
 
 // Both callers share the same cache and credit guard.

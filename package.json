@@ -6,6 +6,7 @@
   "scripts": {
     "build": "node src/build.js",
     "test": "node --test tests/*.test.js",
+    "lint": "eslint .",
     "stocks:refresh": "node fetchStockInfo.js --force",
     "build:recs": "node src/index.js --force",
     "build:indexes": "node fetchMarketIndexes.js",
@@ -33,5 +34,9 @@
   },
   "optionalDependencies": {
     "open-korean-text-node": "^2.2.0"
+  },
+  "devDependencies": {
+    "eslint": "^10.17.0",
+    "globals": "^17.15.0"
   }
 }
