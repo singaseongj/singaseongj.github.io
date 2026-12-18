@@ -2,7 +2,7 @@
  * Server-side fetcher for the market index strip on stocks.html.
  *
  * Writes data/market-indexes.json:
- *   { lastUpdated, items: [KOSPI, KOSDAQ, S&P 500, NASDAQ 100] }
+ *   { lastUpdated, prevCloseBasis, items: [KOSPI, KOSDAQ, S&P 500, NASDAQ 100] }
  *
  *   node fetchMarketIndexes.js            live fetch (Yahoo, Naver fallback for KOSPI/KOSDAQ)
  *   node fetchMarketIndexes.js --offline  write the sample values, no network calls.
@@ -12,9 +12,24 @@
  *   - Never invent numbers. A symbol with no live value keeps its last good
  *     value from the existing output file (stale: true, source: "cache", original
  *     asOf). With no last good value it is written as null with source "none".
+ *   - prevClose is the close of the session before the one the price belongs to,
+ *     so change and changePct are the daily change. When that close cannot be
+ *     established, prevClose, change and changePct are null and the price is
+ *     still written.
  *   - Sample values (source "sample") are never reused as last good values.
  *   - --offline never writes to the default output file, so sample values cannot
  *     replace live data by accident.
+ *
+ * Previous close from Yahoo:
+ *   meta.chartPreviousClose is the close before the first bar of the requested
+ *   range. With range=1d that is the previous session close. With range=5d it is
+ *   the close from before the five-day window, which is a different number. Each
+ *   symbol is requested with both ranges and the previous close is derived twice:
+ *     meta  chartPreviousClose of the range=1d response (previousCloseFromMeta).
+ *     bars  close of the latest daily bar in the range=5d response that is dated
+ *           before the session of the published price (previousCloseFromBars).
+ *   resolvePreviousClose decides: the two agree, or only one has an answer, and
+ *   the value is written. They differ, or neither has an answer, and it is null.
  *
  * Environment:
  *   MARKET_INDEXES_OUT     output path (default data/market-indexes.json). Required with --offline.
@@ -36,6 +51,19 @@ export const INDEX_DEFS = Object.freeze([
   Object.freeze({ key: 'S&P 500', symbol: '^GSPC', naverCode: null }),
   Object.freeze({ key: 'NASDAQ 100', symbol: '^NDX', naverCode: null }),
 ]);
+
+// Top-level marker of the live payload: every prevClose in the file is a previous
+// session close. Files written before the marker existed took prevClose from the
+// range=5d chartPreviousClose, so mergeWithCache does not reuse their prevClose.
+export const PREV_CLOSE_BASIS = 'previous-session';
+
+// The two derivations of the previous close count as equal when they differ by
+// at most 0.01 %. Yahoo sends the bar closes as 32-bit floats (5153.66015625 for
+// 5153.66), which is a relative difference of about 0.000003 %.
+const PREV_CLOSE_TOLERANCE = 1e-4;
+
+const YAHOO_RANGES = Object.freeze(['1d', '5d']);
+const SECONDS_PER_DAY = 86_400;
 
 const REQUEST_TIMEOUT_MS = 10_000;
 const MAX_ATTEMPTS = 2;
@@ -78,8 +106,12 @@ export function formatSeoulIso(date) {
   return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}:${parts.second}+09:00`;
 }
 
+function isFiniteNumber(value) {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
 function positiveNumberOrNull(value) {
-  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null;
+  return isFiniteNumber(value) && value > 0 ? value : null;
 }
 
 // Round to 2 decimals, half away from zero, without float noise (e.g. 1.005 -> 1.01, 64.585 -> 64.59).
@@ -98,7 +130,7 @@ function dropFloatNoise(x) {
 }
 
 function epochSecondsToIso(seconds) {
-  if (typeof seconds !== 'number' || !Number.isFinite(seconds) || seconds <= 0) return null;
+  if (!isFiniteNumber(seconds) || seconds <= 0) return null;
   return formatSeoulIso(new Date(seconds * 1000));
 }
 
@@ -108,30 +140,198 @@ function dateStringToIso(value) {
   return Number.isFinite(ms) ? formatSeoulIso(new Date(ms)) : null;
 }
 
+// meta object of the first result in a Yahoo v8 chart response, or null.
+function chartMeta(json) {
+  const meta = json?.chart?.result?.[0]?.meta;
+  return meta && typeof meta === 'object' ? meta : null;
+}
+
+// Number of the calendar day that an epoch-seconds time falls on at the exchange.
+// offsetSeconds is the exchange's UTC offset (meta.gmtoffset). Two times have the
+// same number exactly when they are on the same local date.
+function localDay(epochSeconds, offsetSeconds) {
+  return Math.floor((epochSeconds + offsetSeconds) / SECONDS_PER_DAY);
+}
+
+// "YYYY-MM-DD" for a day number from localDay. Used in log lines only.
+function dayToDateString(day) {
+  return new Date(day * SECONDS_PER_DAY * 1000).toISOString().slice(0, 10);
+}
+
+// Local day of the session that meta.regularMarketPrice belongs to, or null when
+// regularMarketTime or gmtoffset is missing.
+function sessionDayOf(meta) {
+  if (!meta || !isFiniteNumber(meta.gmtoffset)) return null;
+  if (!isFiniteNumber(meta.regularMarketTime) || meta.regularMarketTime <= 0) return null;
+  return localDay(meta.regularMarketTime, meta.gmtoffset);
+}
+
+// A derivation that could not establish a previous close. note says why, for the log.
+function noAnswer(note) {
+  return { value: null, note };
+}
+
 /**
- * Parse a Yahoo v8 chart response.
- * Returns { price, prevClose, asOf, currency } or null when the payload has no
- * usable price. Other fields that are missing or non-finite come back as null.
+ * Read the quote fields from the meta of one Yahoo v8 chart response.
+ * Returns { price, asOf, currency } or null when the payload has no usable price.
+ * asOf and currency come back as null when missing or malformed.
+ * The previous close is not read here, because its meaning depends on the range
+ * of the response: see previousCloseFromMeta and previousCloseFromBars.
  */
 export function parseYahooChart(json) {
-  const meta = json?.chart?.result?.[0]?.meta;
-  if (!meta || typeof meta !== 'object') return null;
+  const meta = chartMeta(json);
+  if (!meta) return null;
   const price = positiveNumberOrNull(meta.regularMarketPrice);
   if (price === null) return null;
-  const prevClose = positiveNumberOrNull(meta.chartPreviousClose) ?? positiveNumberOrNull(meta.previousClose);
   const currency = typeof meta.currency === 'string' && meta.currency.trim() ? meta.currency.trim() : null;
   return {
     price,
-    prevClose,
     asOf: epochSecondsToIso(meta.regularMarketTime),
     currency,
   };
 }
 
 /**
+ * Previous session close from the meta of a range=1d chart response.
+ * chartPreviousClose is the close before the first bar of the response's range, so
+ * it is used only when the response says its range is one day. A response that
+ * names another range gives no answer, whatever was requested.
+ * Returns { value, note }: value is a positive number, or null with the reason in note.
+ */
+export function previousCloseFromMeta(json) {
+  const meta = chartMeta(json);
+  if (!meta) return noAnswer('no chart meta');
+  if (Object.hasOwn(meta, 'range') && meta.range !== '1d') {
+    return noAnswer(`the response range is ${JSON.stringify(meta.range)}, not "1d"`);
+  }
+  const value = positiveNumberOrNull(meta.chartPreviousClose);
+  if (value === null) return noAnswer('no chartPreviousClose');
+  return { value, note: 'chartPreviousClose of the 1d range' };
+}
+
+/**
+ * Previous session close from the daily bars of a chart response.
+ *
+ * barsJson   the range=5d response.
+ * quoteJson  the response whose meta supplies the published price. Its
+ *            regularMarketTime and gmtoffset give the session date. Taking the
+ *            date from this response keeps the price and its previous close on
+ *            the same session even if the two responses were built on different
+ *            sides of a session change. Defaults to barsJson.
+ *
+ * The answer is the close of the latest bar dated before the session date. Bars
+ * on the session date (Yahoo can list the running session twice) and bars after
+ * it are skipped. If that bar has no positive close there is no answer: an older
+ * bar would turn the result into a two-day change.
+ * Returns { value, note }: value is a positive number, or null with the reason in note.
+ */
+export function previousCloseFromBars(barsJson, quoteJson = barsJson) {
+  const result = barsJson?.chart?.result?.[0];
+  const meta = chartMeta(barsJson);
+  if (!meta) return noAnswer('no chart meta');
+  if (Object.hasOwn(meta, 'dataGranularity') && meta.dataGranularity !== '1d') {
+    return noAnswer(`the bars are ${JSON.stringify(meta.dataGranularity)}, not daily`);
+  }
+  const sessionDay = sessionDayOf(chartMeta(quoteJson));
+  if (sessionDay === null || !isFiniteNumber(meta.gmtoffset)) {
+    return noAnswer('regularMarketTime or gmtoffset is missing');
+  }
+
+  const times = result.timestamp;
+  const closes = result.indicators?.quote?.[0]?.close;
+  if (!Array.isArray(times) || !Array.isArray(closes) || times.length === 0 || times.length !== closes.length) {
+    return noAnswer('no daily bars');
+  }
+  // A bar that cannot be dated might be the previous session, so nothing is derived.
+  if (!times.every(time => isFiniteNumber(time) && time > 0)) return noAnswer('a bar has no valid timestamp');
+
+  let previous = null;
+  times.forEach((time, i) => {
+    const day = localDay(time, meta.gmtoffset);
+    if (day < sessionDay && (previous === null || time > previous.time)) {
+      previous = { time, day, close: closes[i] };
+    }
+  });
+  const sessionDate = dayToDateString(sessionDay);
+  if (previous === null) return noAnswer(`no bar before the ${sessionDate} session`);
+
+  const barDate = dayToDateString(previous.day);
+  const value = positiveNumberOrNull(previous.close);
+  if (value === null) return noAnswer(`the ${barDate} bar has no close`);
+  return { value, note: `close of the ${barDate} bar, the last one before the ${sessionDate} session` };
+}
+
+/**
+ * Decide the previous close from the two derivations. Each argument is a positive
+ * number, or null when that derivation has no answer.
+ * Returns { prevClose, basis }:
+ *   "meta+bars"  both agree within PREV_CLOSE_TOLERANCE. The meta value is used:
+ *                it is the figure Yahoo publishes, and the bar value is the same
+ *                number stored as a 32-bit float.
+ *   "meta"       only the range=1d meta has an answer.
+ *   "bars"       only the daily bars have an answer.
+ *   "conflict"   both have an answer and they differ. One of the two assumptions
+ *                is wrong and nothing says which, so prevClose is null.
+ *   "none"       neither has an answer, so prevClose is null.
+ */
+export function resolvePreviousClose(fromMeta, fromBars) {
+  const meta = positiveNumberOrNull(fromMeta);
+  const bars = positiveNumberOrNull(fromBars);
+  if (meta !== null && bars !== null) {
+    const agree = Math.abs(meta - bars) <= PREV_CLOSE_TOLERANCE * Math.max(meta, bars);
+    return agree ? { prevClose: meta, basis: 'meta+bars' } : { prevClose: null, basis: 'conflict' };
+  }
+  if (meta !== null) return { prevClose: meta, basis: 'meta' };
+  if (bars !== null) return { prevClose: bars, basis: 'bars' };
+  return { prevClose: null, basis: 'none' };
+}
+
+/**
+ * Build one quote from the two Yahoo chart responses of a symbol.
+ * oneDay and fiveDay are the parsed range=1d and range=5d responses, or null for
+ * a request that failed. Price, asOf and currency come from the range=1d meta,
+ * or from the range=5d meta when the range=1d response has no usable price.
+ * Returns null when neither response has a usable price. Otherwise returns
+ * { price, prevClose, asOf, currency, basis, fromMeta, fromBars }, where basis is
+ * the resolvePreviousClose result and fromMeta and fromBars are the two
+ * derivations as { value, note }.
+ */
+export function yahooQuoteFromCharts(oneDay, fiveDay) {
+  const oneDayQuote = parseYahooChart(oneDay);
+  const quote = oneDayQuote ?? parseYahooChart(fiveDay);
+  if (!quote) return null;
+
+  // The meta derivation is tied to the range=1d price. Without that price the
+  // quote comes from the range=5d response, whose chartPreviousClose is never used.
+  const fromMeta = oneDayQuote ? previousCloseFromMeta(oneDay) : noAnswer('no usable range=1d response');
+  const fromBars = fiveDay === null || fiveDay === undefined
+    ? noAnswer('no range=5d response')
+    : previousCloseFromBars(fiveDay, oneDayQuote ? oneDay : fiveDay);
+  const { prevClose, basis } = resolvePreviousClose(fromMeta.value, fromBars.value);
+  return { ...quote, prevClose, basis, fromMeta, fromBars };
+}
+
+// One log line that states where the previous close of a Yahoo quote came from.
+function yahooBasisLine(key, quote) {
+  const { basis, fromMeta, fromBars } = quote;
+  switch (basis) {
+    case 'meta+bars':
+      return `${key}: prevClose ${quote.prevClose}, basis: Yahoo 1d meta, confirmed by the 5d bars (${fromBars.note}: ${fromBars.value})`;
+    case 'meta':
+      return `${key}: prevClose ${quote.prevClose}, basis: Yahoo 1d meta only (5d bars: ${fromBars.note})`;
+    case 'bars':
+      return `${key}: prevClose ${quote.prevClose}, basis: Yahoo 5d bars only (${fromBars.note}; 1d meta: ${fromMeta.note})`;
+    case 'conflict':
+      return `${key}: prevClose null, basis: none (Yahoo 1d meta ${fromMeta.value} and 5d bars ${fromBars.value} disagree)`;
+    default:
+      return `${key}: prevClose null, basis: none (1d meta: ${fromMeta.note}; 5d bars: ${fromBars.note})`;
+  }
+}
+
+/**
  * Parse a Naver polling realtime response for KOSPI or KOSDAQ.
  * nv (current) and cv (change) are scaled by 100, so divide by 100.
- * prevClose = (nv - cv) / 100. Returns the same shape as parseYahooChart, or null.
+ * prevClose = (nv - cv) / 100. Returns { price, prevClose, asOf, currency }, or null.
  */
 export function parseNaverRealtime(json) {
   const row = json?.result?.areas?.[0]?.datas?.[0];
@@ -170,6 +370,7 @@ function emptyItem(key, symbol) {
  * "cache" or "sample". Without a usable price and a known source the item is
  * empty (all null, source "none"), so "source none" always means no value.
  * change = price - prevClose; changePct = change / prevClose * 100; both rounded to 2 decimals.
+ * Without a usable prevClose, change and changePct are null.
  */
 export function buildIndexItem(key, symbol, quote) {
   const price = positiveNumberOrNull(quote?.price);
@@ -217,17 +418,29 @@ function reusableCacheByKey(cachedPayload) {
  * Replace each item that has no live value with the last good value from the
  * cached payload (stale: true, source: "cache", original asOf). Items with no
  * usable cached value stay empty. Order and length are preserved.
+ *
+ * The cached prevClose is reused only when the cached payload carries the
+ * PREV_CLOSE_BASIS marker. Without it the basis of the cached prevClose is
+ * unknown, so the price and asOf are reused and prevClose, change and changePct
+ * are null. warn is called once for each prevClose that is left out this way.
  */
-export function mergeWithCache(items, cachedPayload) {
+export function mergeWithCache(items, cachedPayload, { warn = () => {} } = {}) {
   const byKey = reusableCacheByKey(cachedPayload);
+  const prevCloseIsPreviousSession = cachedPayload?.prevCloseBasis === PREV_CLOSE_BASIS;
   return items.map(item => {
     if (item.price !== null) return item;
     const last = byKey.get(item.key);
     if (!last) return item;
+    if (!prevCloseIsPreviousSession && positiveNumberOrNull(last.prevClose) !== null) {
+      warn(
+        `${item.key}: cached prevClose ${last.prevClose} not reused, because the cache file has no ` +
+        `prevCloseBasis "${PREV_CLOSE_BASIS}" marker`
+      );
+    }
     return {
       ...buildIndexItem(item.key, item.symbol, {
         price: last.price,
-        prevClose: last.prevClose,
+        prevClose: prevCloseIsPreviousSession ? last.prevClose : null,
         asOf: last.asOf,
         source: 'cache',
       }),
@@ -236,8 +449,15 @@ export function mergeWithCache(items, cachedPayload) {
   });
 }
 
-export function yahooChartUrl(symbol) {
-  return `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?range=5d&interval=1d`;
+/**
+ * URL of the daily-bar chart of one symbol. range must be "1d" or "5d". It has
+ * no default, because the meaning of meta.chartPreviousClose depends on it.
+ */
+export function yahooChartUrl(symbol, range) {
+  if (!YAHOO_RANGES.includes(range)) {
+    throw new RangeError(`yahooChartUrl: range must be one of ${YAHOO_RANGES.join(', ')}, got ${JSON.stringify(range)}`);
+  }
+  return `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?range=${range}&interval=1d`;
 }
 
 export function naverRealtimeUrl(code) {
@@ -263,41 +483,70 @@ async function fetchJsonWithRetry(fetchImpl, url, headers, delay) {
   throw lastError;
 }
 
-// One symbol: Yahoo first, then Naver for the Korean indices only.
-async function fetchIndexItem(def, { fetchImpl, delay, warn }) {
+// One Yahoo chart range of one symbol. A failed request is reported and gives null.
+async function fetchYahooChart(def, range, { fetchImpl, delay, warn }) {
   try {
-    const json = await fetchJsonWithRetry(fetchImpl, yahooChartUrl(def.symbol), YAHOO_HEADERS, delay);
-    const quote = parseYahooChart(json);
-    if (quote) return buildIndexItem(def.key, def.symbol, { ...quote, source: 'yahoo' });
-    warn(`${def.key}: Yahoo response had no usable price`);
+    return await fetchJsonWithRetry(fetchImpl, yahooChartUrl(def.symbol, range), YAHOO_HEADERS, delay);
   } catch (err) {
-    warn(`${def.key}: Yahoo failed (${err.message})`);
+    warn(`${def.key}: Yahoo range=${range} failed (${err.message})`);
+    return null;
   }
+}
+
+// One symbol: Yahoo first (both ranges in parallel), then Naver for the Korean
+// indices only. log receives one line per symbol that states the prevClose basis.
+async function fetchIndexItem(def, { fetchImpl, delay, warn, log }) {
+  const [oneDay, fiveDay] = await Promise.all([
+    fetchYahooChart(def, '1d', { fetchImpl, delay, warn }),
+    fetchYahooChart(def, '5d', { fetchImpl, delay, warn }),
+  ]);
+  const yahoo = yahooQuoteFromCharts(oneDay, fiveDay);
+  if (yahoo) {
+    if (yahoo.basis === 'conflict') {
+      warn(
+        `${def.key}: the two previous close derivations disagree (Yahoo 1d meta ${yahoo.fromMeta.value}, ` +
+        `5d bars ${yahoo.fromBars.value}: ${yahoo.fromBars.note}). prevClose, change and changePct are written as null`
+      );
+    }
+    log(yahooBasisLine(def.key, yahoo));
+    return buildIndexItem(def.key, def.symbol, { ...yahoo, source: 'yahoo' });
+  }
+  if (oneDay !== null || fiveDay !== null) warn(`${def.key}: Yahoo response had no usable price`);
 
   if (def.naverCode) {
     try {
       const json = await fetchJsonWithRetry(fetchImpl, naverRealtimeUrl(def.naverCode), NAVER_HEADERS, delay);
       const quote = parseNaverRealtime(json);
-      if (quote) return buildIndexItem(def.key, def.symbol, { ...quote, source: 'naver' });
+      if (quote) {
+        log(
+          quote.prevClose === null
+            ? `${def.key}: prevClose null, basis: none (the Naver response has no change value)`
+            : `${def.key}: prevClose ${quote.prevClose}, basis: Naver price minus Naver change`
+        );
+        return buildIndexItem(def.key, def.symbol, { ...quote, source: 'naver' });
+      }
       warn(`${def.key}: Naver response had no usable price`);
     } catch (err) {
       warn(`${def.key}: Naver failed (${err.message})`);
     }
   }
 
+  log(`${def.key}: prevClose null, basis: none (no live value)`);
   return buildIndexItem(def.key, def.symbol, null);
 }
 
 /**
  * Fetch every index from the network (no cache merge). Returns items in contract order.
- * fetchImpl and delay can be injected for tests.
+ * fetchImpl and delay can be injected for tests. warn receives problems, and log
+ * receives one line per symbol that states the basis of its prevClose.
  */
 export async function collectIndexItems({
   fetchImpl = globalThis.fetch,
   delay = sleep,
   warn = console.warn,
+  log = console.log,
 } = {}) {
-  return Promise.all(INDEX_DEFS.map(def => fetchIndexItem(def, { fetchImpl, delay, warn })));
+  return Promise.all(INDEX_DEFS.map(def => fetchIndexItem(def, { fetchImpl, delay, warn, log })));
 }
 
 /**
@@ -308,10 +557,15 @@ export async function buildLivePayload({
   fetchImpl = globalThis.fetch,
   delay = sleep,
   warn = console.warn,
+  log = console.log,
   now = new Date(),
 } = {}) {
-  const items = await collectIndexItems({ fetchImpl, delay, warn });
-  return { lastUpdated: formatSeoulIso(now), items: mergeWithCache(items, cached) };
+  const items = await collectIndexItems({ fetchImpl, delay, warn, log });
+  return {
+    lastUpdated: formatSeoulIso(now),
+    prevCloseBasis: PREV_CLOSE_BASIS,
+    items: mergeWithCache(items, cached, { warn }),
+  };
 }
 
 /**
