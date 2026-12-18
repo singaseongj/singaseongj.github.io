@@ -10,6 +10,11 @@ This project is named `stocks` (`package.json`). It builds `stocks.html`, a Kore
   npm test
   ```
   `npm test` runs `node --test tests/*.test.js`, so it runs every file in `tests/`. It exits with a non-zero code if any test fails.
+- Run the lint check before you push:
+  ```bash
+  npm run lint
+  ```
+  It runs ESLint with one rule as an error: `no-undef`, a name that is used but never declared or imported. CI runs it on every pull request. The configuration is `eslint.config.mjs`.
 - To run one file while you work on it:
   ```bash
   node --test tests/build.test.js
@@ -43,6 +48,7 @@ Notes:
 - `node src/news/fetchByTicker.js --build-caches` also merges per-ticker keywords into `data/tags.json` under `tickerKeywords`. No page reads them. A failure in that part is logged and does not stop the run. Its terms are sent to the translation service only when `TICKER_KEYWORDS_TRANSLATE=1` is set.
 - `node fetchMarketIndexes.js --offline` writes sample values from `data/sample_market_data.json`, and every item has `source: "sample"`. Use it only for local layout checks. Set `MARKET_INDEXES_OUT` to a scratch path so real data is not overwritten, and never commit sample output.
 - `node fetchNews.js` has no freshness check of its own. The six-hour schedule is in `stock-recs.yml`.
+- News searches use company names. `src/data/krxDirectory.js` takes a name from `src/maps.indexes.json` first, then from `recommendations.json`. Only a Korean symbol found in neither is looked up in the KRX directory on data.go.kr, with an 8-second timeout and one request per process.
 
 ## Building the stock page
 - Regenerate the page with:
