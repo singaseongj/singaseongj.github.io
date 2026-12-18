@@ -53,6 +53,43 @@ test('attractiveness score from real metrics is deterministic and stays in range
   assert.ok(first >= 80 && first <= 100, `expected 80-100, got ${first}`);
 });
 
+const SCORE_MARKETS = [['KOSPI', '005930'], ['KOSDAQ', '035720'], ['NASDAQ 100', 'AAPL'], ['S&P 500', 'MSFT']];
+
+test('attractiveness score does not depend on the seed key: no name-based or random offset', () => {
+  const metrics = { ret5: 3, ret20: 4, vol20: 0.02, turnover: 0.8, adv20: 5e8, naverPopularity: 0.5 };
+  for (const [market, ticker] of SCORE_MARKETS) {
+    const scores = new Set();
+    for (let i = 0; i < 300; i += 1) {
+      scores.add(mod.recalculateAttractivenessScoreByRegion(market, ticker, metrics, `${market}:safe:name-${i}`));
+    }
+    assert.equal(scores.size, 1, `${market}: expected one score for identical metrics, got ${[...scores].join(', ')}`);
+  }
+});
+
+test('attractiveness score stays on the 80 to 100 scale for the worst and the best inputs', () => {
+  const worst = {
+    ret5: -100, ret20: -100, vol20: 1, turnover: 0, adv20: 0,
+    naverPopularity: 0, naverAsvi: 0, naverCount: 0,
+    rawNewsCount: 0, newsScore: 0, sentiment: -1, posHits: 0, negHits: 10, reputationScore: 0,
+  };
+  const best = {
+    ret5: 100, ret20: 100, vol20: 0.001, turnover: 5, adv20: 1e13,
+    naverPopularity: 1, naverAsvi: 1, naverCount: 20, naverSpike: 1, naverPersist: true,
+    naverDataQuality: { confidence: 1 },
+    rawNewsCount: 20, googleNewsCount: 20, newsCount: 20, newsScore: 1,
+    sentiment: 1, posHits: 10, negHits: 0, reputationScore: 1,
+  };
+  for (const [market, ticker] of SCORE_MARKETS) {
+    const low = mod.recalculateAttractivenessScoreByRegion(market, ticker, worst, 'x');
+    const high = mod.recalculateAttractivenessScoreByRegion(market, ticker, best, 'x');
+    for (const score of [low, high]) {
+      assert.ok(Number.isInteger(score), `${market}: expected a whole number, got ${score}`);
+      assert.ok(score >= 80 && score <= 100, `${market}: expected 80-100, got ${score}`);
+    }
+    assert.ok(high > low, `${market}: best inputs (${high}) must score above worst inputs (${low})`);
+  }
+});
+
 test('selection score is null for an entry with no metrics', () => {
   assert.equal(mod.metricScoreForSelection('NASDAQ 100', 'No Such Company Zzz', 'safe'), null);
   assert.equal(mod.metricScoreForSelection('NO_SUCH_MARKET', 'Apple', 'aggressive'), null);
