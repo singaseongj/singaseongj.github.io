@@ -48,6 +48,7 @@ Notes:
 - `node src/news/fetchByTicker.js --build-caches` also merges per-ticker keywords into `data/tags.json` under `tickerKeywords`. No page reads them. A failure in that part is logged and does not stop the run. Its terms are sent to the translation service only when `TICKER_KEYWORDS_TRANSLATE=1` is set.
 - `node fetchMarketIndexes.js --offline` writes sample values from `data/sample_market_data.json`, and every item has `source: "sample"`. Use it only for local layout checks. Set `MARKET_INDEXES_OUT` to a scratch path so real data is not overwritten, and never commit sample output.
 - `node fetchNews.js` has no freshness check of its own. The six-hour schedule is in `stock-recs.yml`.
+- When a scheduled publish does not succeed, the job `report-failure` in `stock-recs.yml` opens an issue labelled `publish-failure`, or comments on the open one. The next publish that succeeds closes it. `.github/workflows/publish-watchdog.yml` runs four times a day and opens the same issue when `lastUpdated` in `recommendations.json` is 13 hours old or more, which covers runs that never start.
 - News searches use company names. `src/data/krxDirectory.js` takes a name from `src/maps.indexes.json` first, then from `recommendations.json`. Only a Korean symbol found in neither is looked up in the KRX directory on data.go.kr, with an 8-second timeout and one request per process.
 
 ## Building the stock page

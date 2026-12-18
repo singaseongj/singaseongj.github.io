@@ -737,3 +737,68 @@ jobs:
       - name: "Show last commit (debug)"
         if: always()
         run: git log -1 --name-only --pretty=fuller || true
+
+  # Tells the owner when a scheduled publish did not succeed. It opens one issue
+  # labelled publish-failure, or comments on the one that is already open. GitHub
+  # notifies the repository owner about new issues and comments. A run started by
+  # hand is not reported: the person who started it sees its result.
+  report-failure:
+    name: Report a failed publish
+    needs: build-publish
+    if: ${{ always() && github.event_name == 'schedule' && needs.build-publish.result != 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Open or update the publish-failure issue
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RESULT: ${{ needs.build-publish.result }}
+        run: |
+          set -euo pipefail
+          gh label create publish-failure --color B60205 \
+            --description "The scheduled stocks publish did not succeed, or the data is old" --force
+          number="$(gh issue list --state open --label publish-failure --limit 1 --json number --jq '.[0].number // empty')"
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --body "The scheduled publish did not succeed again (result: ${RESULT}). Run: ${RUN_URL}"
+          else
+            gh issue create --title "The stocks publish is failing" --label publish-failure --body "$(printf '%s\n' \
+              "A scheduled run of the publish workflow did not succeed (result: ${RESULT}), so the site keeps its last data." \
+              "" \
+              "Run: ${RUN_URL}" \
+              "" \
+              "Open the run and read the first failed step. This issue is closed automatically by the next publish that succeeds.")"
+          fi
+
+  # Closes the publish-failure issue once a publish succeeds again.
+  close-failure-issue:
+    name: Close the publish-failure issue
+    needs: build-publish
+    if: ${{ needs.build-publish.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # A problem here must not turn a successful publish into a failed run.
+    continue-on-error: true
+    permissions:
+      issues: write
+    steps:
+      - name: Close open publish-failure issues
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          numbers="$(gh issue list --state open --label publish-failure --json number --jq '.[].number')"
+          if [ -z "$numbers" ]; then
+            echo "No open publish-failure issue."
+            exit 0
+          fi
+          for number in $numbers; do
+            gh issue close "$number" --comment "A publish succeeded: ${RUN_URL}"
+          done
