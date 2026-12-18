@@ -181,6 +181,8 @@ The market caps of the S&P 500 and NASDAQ 100 keys come from Yahoo quotes. Keys 
 
 Values are never invented. A symbol with no live value keeps its last good value, marked `stale: true` and `source: "cache"`. A symbol with no good value is written with `null` numbers and `source: "none"`.
 
+The daily change compares the price with the close of the previous session. The fetcher requests each symbol with `range=1d` and `range=5d` and derives that close twice: from the `range=1d` chart meta, and from the daily bars of the `range=5d` chart. If the two differ, or neither has an answer, `prevClose`, `change` and `changePct` are written as `null` and the page shows no change. The file carries `prevCloseBasis: "previous-session"`. A cached `prevClose` from a file without that marker is not reused.
+
 ```bash
 node fetchMarketIndexes.js            # live fetch
 MARKET_INDEXES_OUT=/tmp/market-indexes.sample.json node fetchMarketIndexes.js --offline  # sample values, for layout checks only
