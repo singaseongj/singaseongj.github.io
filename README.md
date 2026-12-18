@@ -177,6 +177,14 @@ node fetchNews.js
 
 The market caps of the S&P 500 and NASDAQ 100 keys come from Yahoo quotes. Keys that Yahoo returns no cap for are looked up in Finnhub's company profile with the `FINNHUB_API_KEY` secret, and the results are cached for 7 days in `data/cache/market-caps.json`. No cap is invented: a key that no source reports stays without a market cap.
 
+## Alerts
+
+A scheduled publish that does not succeed opens a GitHub issue labelled `publish-failure` (job `report-failure` in `.github/workflows/stock-recs.yml`). Later failures add a comment to the same issue, and the next publish that succeeds closes it.
+
+`.github/workflows/publish-watchdog.yml` runs four times a day. It opens the same issue when `lastUpdated` in `recommendations.json` is 13 hours old or more. This covers scheduled runs that never start.
+
+The page itself shows the data time in its header, and a notice when the data is more than 12 hours old.
+
 ## Market indexes
 
 `fetchMarketIndexes.js` writes `data/market-indexes.json` for KOSPI, KOSDAQ, S&P 500 and NASDAQ 100. It reads the Yahoo Finance chart API. For KOSPI and KOSDAQ it falls back to Naver's realtime API.

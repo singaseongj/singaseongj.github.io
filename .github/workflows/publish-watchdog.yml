@@ -1,0 +1,67 @@
+# yamllint disable rule:line-length rule:truthy
+---
+name: "Stocks: publish watchdog"
+
+# The publish workflow reports its own failed runs. This workflow covers the case it
+# cannot: runs that never start, or that succeed without new data. It reads the
+# time of the published recommendations and opens the publish-failure issue when
+# they are too old.
+
+on:
+  schedule:
+    # About an hour after each six-hourly publish slot (00, 06, 12 and 18 UTC).
+    - cron: '17 1,7,13,19 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: stocks-publish-watchdog
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Check the age of the published data
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Compare lastUpdated of recommendations.json with the clock
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          # Publishing is scheduled every 6 hours and scheduled runs can start hours late.
+          MAX_AGE_HOURS: "13"
+        run: |
+          set -euo pipefail
+          # Read the file from the default branch through the API. The repository is large, so there is no checkout.
+          updated="$(gh api "repos/${GH_REPO}/contents/recommendations.json" -H 'Accept: application/vnd.github.raw+json' | jq -r '.lastUpdated // empty')"
+          if [ -z "$updated" ]; then
+            echo "::error::recommendations.json has no lastUpdated"
+            exit 1
+          fi
+          updated_s="$(date -u -d "$updated" +%s)"
+          now_s="$(date -u +%s)"
+          age_hours=$(( (now_s - updated_s) / 3600 ))
+          echo "recommendations.json lastUpdated: ${updated} (${age_hours} hours ago)"
+          if [ "$age_hours" -lt "$MAX_AGE_HOURS" ]; then
+            echo "The published data is fresh."
+            exit 0
+          fi
+
+          echo "::warning::The published data is ${age_hours} hours old"
+          gh label create publish-failure --color B60205 \
+            --description "The scheduled stocks publish did not succeed, or the data is old" --force
+          number="$(gh issue list --state open --label publish-failure --limit 1 --json number --jq '.[0].number // empty')"
+          message="The published data is ${age_hours} hours old (recommendations.json lastUpdated: ${updated}). The limit is ${MAX_AGE_HOURS} hours."
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --body "$message"
+          else
+            gh issue create --title "The stocks data is not updating" --label publish-failure --body "$(printf '%s\n' \
+              "$message" \
+              "" \
+              "Check the latest runs of the workflow \"Stocks: build and publish recommendations\" in the Actions tab." \
+              "This issue is closed automatically by the next publish that succeeds.")"
+          fi
