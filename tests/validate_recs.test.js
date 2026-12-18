@@ -6,7 +6,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import { SCORE_MAX, SCORE_MIN, validateRecommendations } from '../tools/validate-recs.js';
+import { BUCKET_SIZE, SCORE_MAX, SCORE_MIN, validateRecommendations } from '../tools/validate-recs.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const VALIDATE_RECS_CLI = path.join(ROOT, 'tools', 'validate-recs.js');
@@ -47,11 +47,42 @@ function withTempDir(fn) {
   }
 }
 
-test('a valid fixture passes', () => {
+test('a valid fixture passes, with a warning for each list shorter than five', () => {
   const result = validateRecommendations(validFixture());
   assert.deepEqual(result.errors, []);
-  assert.deepEqual(result.warnings, []);
+  assert.deepEqual(result.warnings, [
+    'KOSPI.safe has 2 item(s), 5 expected',
+    'KOSPI.aggressive has 2 item(s), 5 expected',
+    'S&P 500.safe has 1 item(s), 5 expected',
+    'S&P 500.aggressive has 1 item(s), 5 expected',
+  ]);
   assert.match(result.summary, /2 market\(s\), 6 item\(s\)/);
+});
+
+test('full lists with distinct tickers give no warning', () => {
+  const names = ['Alpha', 'Bravo', 'Charlie', 'Delta', 'Echo', 'Foxtrot', 'Golf', 'Hotel', 'India', 'Juliett'];
+  const fixture = {
+    lastUpdated: '2026-12-10T05:01:09+09:00',
+    KOSPI: { safe: names.slice(0, 5).map(n => item(n)), aggressive: names.slice(5).map(n => item(n)) },
+  };
+  const result = validateRecommendations(fixture);
+  assert.deepEqual(result.errors, []);
+  assert.deepEqual(result.warnings, []);
+  assert.equal(BUCKET_SIZE, 5);
+});
+
+test('a ticker listed twice in one market is a warning, in one list or across both', () => {
+  const fixture = validFixture();
+  fixture.KOSPI.aggressive.push(item('Alpha Holdings', { ticker: 't-alpha' })); // the same ticker as Alpha, in other letter case
+  fixture['S&P 500'].safe.push(item('Echo Class B', { ticker: 'T-Echo' }));
+  const result = validateRecommendations(fixture);
+  assert.deepEqual(result.errors, []);
+  assert.ok(result.warnings.includes('KOSPI lists ticker T-ALPHA 2 times (safe, aggressive)'), JSON.stringify(result.warnings));
+  assert.ok(result.warnings.includes('S&P 500 lists ticker T-ECHO 2 times (safe, safe)'), JSON.stringify(result.warnings));
+  // The same ticker in two different markets is not a repeat: a company can be in two indexes.
+  const twoMarkets = validFixture();
+  twoMarkets['S&P 500'].safe.push(item('Alpha', { ticker: 'T-Alpha' }));
+  assert.ok(!validateRecommendations(twoMarkets).warnings.some(w => w.includes('lists ticker')));
 });
 
 test('duplicate names within one bucket fail', () => {

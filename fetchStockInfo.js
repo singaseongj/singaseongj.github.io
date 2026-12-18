@@ -2159,6 +2159,42 @@ function stripLegalSuffixForDedup(name) {
     .trim();
 }
 
+/**
+ * One key per company, so a ticker and the company's name count as the same candidate.
+ * A pool can hold a company twice, as "CPRT" and as "Copart". Ranked as two candidates,
+ * both could be chosen, and the later ticker de-duplication then left the list short.
+ *
+ * The key is the ticker when the name resolves to one: through the pool metrics entry,
+ * TICKER_MAP, the static map (which holds the index member names), the same maps after
+ * the legal suffix is stripped, or because the name is itself an index symbol. Otherwise
+ * it is the normalized name.
+ *
+ * deps is for tests. By default the module's own maps are used.
+ */
+export function companyKeyForName(market, name, deps = null) {
+  const raw = typeof name === 'string' ? name.trim() : '';
+  if (!raw) return '';
+  const metricsFor = deps?.metricsFor ?? getMetricsForEntry;
+  const tickerMap = deps?.tickerMap ?? TICKER_MAP;
+  const staticMap = deps?.staticMap ?? STATIC_MAP;
+  const indexSymbols = deps?.indexSymbols ?? INDEX_SYMBOL_SET;
+
+  const resolve = text => tickerMap[text] || tickerMap[normalizeKey(text)] || staticMap[normalizeKey(text)];
+  const metrics = metricsFor(market, raw);
+  const mapped = metrics?.sym || metrics?.ticker || resolve(raw);
+  if (mapped) return normalizeMetricKey(canonSymbol(mapped));
+
+  const stripped = stripLegalSuffixForDedup(raw);
+  if (stripped && stripped !== raw) {
+    const mappedStripped = resolve(stripped);
+    if (mappedStripped) return normalizeMetricKey(canonSymbol(mappedStripped));
+  }
+
+  const canon = canonSymbol(raw);
+  if (indexSymbols.has(canon) || looksLikeTickerShape(canon)) return normalizeMetricKey(canon);
+  return normalizeMetricKey(stripped || raw);
+}
+
 function dedupeMarketBuckets(marketData = {}) {
   const canonKey = entry => {
     const raw = typeof entry === 'string' ? entry : entry?.name;
@@ -2244,13 +2280,8 @@ async function tryFetchAndEnrich() {
       : [];
 
 
-    const candidateKey = (entry) => {
-      const name = typeof entry === 'string' ? entry : entry?.name;
-      if (!name) return '';
-      const metrics = getMetricsForEntry(market, name);
-      const ticker = metrics?.sym || metrics?.ticker || TICKER_MAP[name] || TICKER_MAP[normalizeKey(name)] || '';
-      return ticker ? normalizeMetricKey(canonSymbol(ticker)) : normalizeMetricKey(name);
-    };
+    // Candidates are compared by company, not by spelling: see companyKeyForName.
+    const candidateKey = (entry) => companyKeyForName(market, typeof entry === 'string' ? entry : entry?.name);
     const uniqueCandidates = (items = []) => {
       const seen = new Set();
       const out = [];
@@ -2289,10 +2320,10 @@ async function tryFetchAndEnrich() {
     const chosenSafe = rankedSafe.slice(0, 5).map(x => x.entry);
     data[market].safe = chosenSafe.map(n => (typeof n === 'string' ? { name: n } : n));
 
-    const safeNameSet = new Set(chosenSafe.map(n => normalizeMetricKey(typeof n === 'string' ? n : n?.name)));
+    const safeKeySet = new Set(chosenSafe.map(candidateKey));
     const rankedAggr = rankByMetricScore(uniqueCandidates(combinedAggressive).filter(n => {
       const nm = typeof n === 'string' ? n : n?.name;
-      return !safeNameSet.has(normalizeMetricKey(nm)) && !isTooLargeForAggressive(market, nm);
+      return !safeKeySet.has(candidateKey(n)) && !isTooLargeForAggressive(market, nm);
     }), 'aggressive');
     const chosenAggr = rankedAggr.slice(0, 5).map(x => x.entry);
 
@@ -2317,30 +2348,30 @@ async function tryFetchAndEnrich() {
       const lowestSafe = safeWithScore
         .filter(s => Number.isFinite(s.score))
         .sort((a, b) => a.score - b.score || a.idx - b.idx)
-        .find(s => !normalizeMetricKey(s.name).includes(normalizeMetricKey(ag.name)) && normalizeMetricKey(s.name) !== normalizeMetricKey(ag.name));
+        .find(s => !normalizeMetricKey(s.name).includes(normalizeMetricKey(ag.name)) && candidateKey(s.name) !== candidateKey(ag.name));
       if (!lowestSafe) continue;
       if (isLargeCapSafeCandidate(market, lowestSafe.name)) continue;
       if (!(Number.isFinite(ag.score) && Number.isFinite(lowestSafe.score) && ag.score > lowestSafe.score)) continue;
 
-      const safeIdx = safeWithScore.findIndex(x => normalizeMetricKey(x.name) === normalizeMetricKey(lowestSafe.name));
+      const safeIdx = safeWithScore.findIndex(x => candidateKey(x.name) === candidateKey(lowestSafe.name));
       if (safeIdx === -1) continue;
       const demoted = safeWithScore[safeIdx];
       safeWithScore[safeIdx] = { ...ag };
       aggrWithScore = aggrWithScore
-        .filter(x => normalizeMetricKey(x.name) !== normalizeMetricKey(ag.name))
+        .filter(x => candidateKey(x.name) !== candidateKey(ag.name))
         .concat([{ ...demoted }]);
     }
 
     const finalSafe = safeWithScore.slice(0, 5).map(x => x.entry);
-    const finalSafeSet = new Set(finalSafe.map(x => normalizeMetricKey(toName(x))));
+    const finalSafeSet = new Set(finalSafe.map(x => candidateKey(toName(x))));
     let finalAggrScored = aggrWithScore
-      .filter(x => !finalSafeSet.has(normalizeMetricKey(x.name)))
+      .filter(x => !finalSafeSet.has(candidateKey(x.name)))
       .sort(byScoreDescLast);
     if (finalAggrScored.length < 5) {
-      const already = new Set(finalAggrScored.map(x => normalizeMetricKey(x.name)));
+      const already = new Set(finalAggrScored.map(x => candidateKey(x.name)));
       const extraAggressive = rankByMetricScore(uniqueCandidates([...poolsAggressive, ...metricNamesForMarket(market)]), 'aggressive')
-        .filter(x => !finalSafeSet.has(normalizeMetricKey(x.name)))
-        .filter(x => !already.has(normalizeMetricKey(x.name)))
+        .filter(x => !finalSafeSet.has(candidateKey(x.name)))
+        .filter(x => !already.has(candidateKey(x.name)))
         .filter(x => !isTooLargeForAggressive(market, x.name));
       finalAggrScored = finalAggrScored.concat(extraAggressive);
     }
