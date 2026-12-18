@@ -438,12 +438,19 @@ const DOMAIN_LEXICON = new Set([
   'stocks'
 ]);
 
+// Term -> canonical spelling. Every entry maps to itself, so the map currently
+// canonicalises nothing. Add [variant, canonical] pairs to merge spellings.
 const CANONICAL_MAP = new Map([
-  ['주식'],
-  ['stocks'],
+  ['주식', '주식'],
+  ['stocks', 'stocks'],
 ]);
 
 const BLACKLIST = new Set(['최소','최대','속보','종합','오늘','어제','내일','최근','전문','사진','영상']);
+// Function words that are never a keyword on their own: an article tag, keyword
+// or ticker equal to one of them is dropped. Words that are also symbols in the
+// tracked indexes (ALL, ARE, HAS, NOW, ...) are left out so those tickers are kept.
+const STOPWORDS_KO = new Set(['그리고','그러나','하지만','또는','또한','및','등','으로','에서','이후','현재']);
+const STOPWORDS_EN = new Set(['an','the','and','or','but','of','to','in','at','by','for','with','from','as','is','was','be','this','that','these','those','its','not']);
 const ECON_SUFFIXES = ['산업','업','시장','수출','수입','무역수지','금리','환율','물가','지수','채권','유가','원자재',
   '실적','가이던스','수주','발주','배터리','전지','조선','해양','반도체','자동차','전장','디스플레이','철강','정유','석유화학','방산','바이오','제약','로봇','원자력','SMR','LNG',
   'market','markets','exports','imports','earnings','revenue','revenues','guidance','sales','demand','supply','inflation','rates','rate','yields','yield','forex','currency','currencies','sector','sectors','industry','industries','index','indices','production','manufacturing','chip','chips','battery','batteries','semiconductor','semiconductors','automotive'];
@@ -470,12 +477,12 @@ function isWhitelisted(term, lexicon = KEYWORD_WHITELIST) {
   );
 }
 
+// Returns the canonical spelling of a term, or the trimmed term itself when the
+// map has none. Anything that is not a string counts as an empty term.
 function canon(term) {
-  const t = term.trim();
-  if (CANONICAL_MAP.has(t)) return CANONICAL_MAP.get(t);
+  const t = typeof term === 'string' ? term.trim() : '';
   const collapsed = t.replace(/\s+/g, '');
-  if (CANONICAL_MAP.has(collapsed)) return CANONICAL_MAP.get(collapsed);
-  return t;
+  return CANONICAL_MAP.get(t) || CANONICAL_MAP.get(collapsed) || t;
 }
 
 function looksContenty(token) {
@@ -712,7 +719,8 @@ function pickRandomImportantTerms(scores, domainLexicon, count = 10) {
 }
 
 function extractKeywords(articles, domainLexicon) {
-  const docs = articles.map(a => ({
+  // Entries that are not objects (a null left by a failed fetch, for example) carry no text.
+  const docs = articles.filter(a => a && typeof a === 'object').map(a => ({
     title: a.title || '',
     url: a.url || '',
     text: [a.title, a.summary, a.body].filter(Boolean).join(' ')
@@ -740,7 +748,7 @@ function normalizeMetadataToken(token) {
 
 function shouldIncludeMetadataToken(token) {
   if (!token) return false;
-  const hasHangul = containsHangul(token);
+  const hasHangul = hasHangulText(token);
   if (hasHangul && STOPWORDS_KO.has(token)) return false;
   const lower = token.toLowerCase();
   if (!hasHangul && STOPWORDS_EN.has(lower)) return false;
@@ -779,7 +787,10 @@ function collectMetadataKeywords(articles) {
   return meta;
 }
 
-export async function buildNewsKeywords(articlesByTicker, { tagSnapshot = null } = {}) {
+// Builds the keyword list of every ticker from its articles. With translate
+// false (the default) no request is made: a term that has no stored Korean form
+// keeps its own text as term_ko.
+export async function buildNewsKeywords(articlesByTicker, { tagSnapshot = null, translate = false } = {}) {
   const output = {
     generated_at: new Date().toISOString(),
     version: '1.0',
@@ -788,8 +799,7 @@ export async function buildNewsKeywords(articlesByTicker, { tagSnapshot = null }
 
   const koLookup = buildTermKoLookup(tagSnapshot);
 
-  for (const [ticker, articles] of Object.entries(articlesByTicker || {})) {
-    if (!Array.isArray(articles) || !articles.length) continue;
+  const addTickerKeywords = async (ticker, articles) => {
     const metaMap = collectMetadataKeywords(articles);
     const metaKeywords = [...metaMap.values()]
       .map(entry => ({
@@ -819,14 +829,15 @@ export async function buildNewsKeywords(articlesByTicker, { tagSnapshot = null }
       const enriched = await Promise.all(combined.slice(0, 12).map(async item => {
         const rawTerm = String(item.term || '').trim();
         if (!rawTerm) return item;
-        const hasHangul = containsHangul(rawTerm);
+        const hasHangul = hasHangulText(rawTerm);
         const formattedTerm = hasHangul ? rawTerm : formatTagDisplay(rawTerm);
         const storedKo = lookupKoFromMap(koLookup, formattedTerm);
         if (storedKo) {
           setTranslationCache(formattedTerm, storedKo);
         }
-        const koTerm = storedKo || (hasHangul ? rawTerm : await translateTagToKo(formattedTerm));
-        if (koTerm && containsHangul(koTerm)) {
+        // Only translate: true may send a term to the translation service.
+        const koTerm = storedKo || (translate && !hasHangul ? await translateTagToKo(formattedTerm) : formattedTerm);
+        if (koTerm && hasHangulText(koTerm)) {
           setTranslationCache(formattedTerm, koTerm);
         }
         return {
@@ -836,6 +847,16 @@ export async function buildNewsKeywords(articlesByTicker, { tagSnapshot = null }
         };
       }));
       output.tickers[ticker] = { keywords: enriched };
+    }
+  };
+
+  for (const [ticker, articles] of Object.entries(articlesByTicker || {})) {
+    if (!Array.isArray(articles) || !articles.length) continue;
+    // A ticker whose articles cannot be processed is skipped, and the others are still returned.
+    try {
+      await addTickerKeywords(ticker, articles);
+    } catch (err) {
+      console.warn(`[keywords] ${ticker} skipped: ${err?.message || err}`);
     }
   }
   return output;
@@ -2322,31 +2343,40 @@ export async function buildNewsCachesCli() {
   const collectedArticleCount = Object.values(collectedArticles || {}).reduce((n, arr) => n + (Array.isArray(arr) ? arr.length : 0), 0);
   const filteredArticleCount = Object.values(collectedArticles || {}).reduce((n, arr) => n + (Array.isArray(arr) ? arr.filter(it => (it?.title || it?.summary || it?.body)).length : 0), 0);
   console.log(`[keywords] diagnostics collected_tickers=${collectedTickerCount}, collected_articles=${collectedArticleCount}, filtered_articles=${filteredArticleCount}`);
-  const keywordPayload = await buildNewsKeywords(collectedArticles, { tagSnapshot: tagSnapshotForKeywords });
-  const tickerCount = Object.keys(keywordPayload.tickers).length;
-  if (tickerCount) {
-    const existing = tagSnapshotForKeywords || readJsonSafe(TAG_OUTPUT_FILE) || {};
-    const merged = {
-      ...existing,
-      generatedAt: existing?.generatedAt || keywordPayload.generated_at,
-      timezone: existing?.timezone || 'Asia/Seoul',
-      updatedAt: existing?.updatedAt || {},
-      keywords: Array.isArray(existing?.keywords) ? existing.keywords : [],
-      markets: Array.isArray(existing?.markets) ? existing.markets : KEYWORD_MARKET_QUERIES.map(m => m.market),
-      tickerKeywords: keywordPayload.tickers,
-      tickerKeywordsMeta: {
-        generatedAt: keywordPayload.generated_at,
-        version: keywordPayload.version,
+  // No page reads tickerKeywords, so a failure here is reported and must not stop publishing.
+  try {
+    const keywordPayload = await buildNewsKeywords(collectedArticles, {
+      tagSnapshot: tagSnapshotForKeywords,
+      // Off by default: translating these terms would spend the translation quota the keyword cloud needs.
+      translate: process.env.TICKER_KEYWORDS_TRANSLATE === '1',
+    });
+    const tickerCount = Object.keys(keywordPayload.tickers).length;
+    if (tickerCount) {
+      const existing = tagSnapshotForKeywords || readJsonSafe(TAG_OUTPUT_FILE) || {};
+      const merged = {
+        ...existing,
+        generatedAt: existing?.generatedAt || keywordPayload.generated_at,
+        timezone: existing?.timezone || 'Asia/Seoul',
+        updatedAt: existing?.updatedAt || {},
+        keywords: Array.isArray(existing?.keywords) ? existing.keywords : [],
+        markets: Array.isArray(existing?.markets) ? existing.markets : KEYWORD_MARKET_QUERIES.map(m => m.market),
+        tickerKeywords: keywordPayload.tickers,
+        tickerKeywordsMeta: {
+          generatedAt: keywordPayload.generated_at,
+          version: keywordPayload.version,
+        }
+      };
+      ensureDirFor(TAG_OUTPUT_FILE);
+      await fsp.writeFile(TAG_OUTPUT_FILE, JSON.stringify(merged, null, 2));
+      console.log(`[news-caches] updated ${TAG_OUTPUT_FILE} with ${tickerCount} ticker keyword sets`);
+    } else {
+      console.log('[news-caches] no ticker keywords derived from collected articles');
+      if (filteredArticleCount > 0 && tagSnapshotForKeywords) {
+        console.log('[keywords] fallback: relaxing filter by using tag snapshot keywords only');
       }
-    };
-    ensureDirFor(TAG_OUTPUT_FILE);
-    await fsp.writeFile(TAG_OUTPUT_FILE, JSON.stringify(merged, null, 2));
-    console.log(`[news-caches] updated ${TAG_OUTPUT_FILE} with ${tickerCount} ticker keyword sets`);
-  } else {
-    console.log('[news-caches] no ticker keywords derived from collected articles');
-    if (filteredArticleCount > 0 && tagSnapshotForKeywords) {
-      console.log('[keywords] fallback: relaxing filter by using tag snapshot keywords only');
     }
+  } catch (err) {
+    console.warn('[news-caches] ticker keyword snapshot failed; publishing continues:', err?.message || err);
   }
 }
 
