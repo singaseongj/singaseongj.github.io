@@ -156,14 +156,16 @@ jobs:
       # actions/cache saves an entry only when its key is new. The run_id suffix makes
       # each run's key new, so every run saves its data/cache/market-caps.json. restore-keys
       # restores the newest earlier entry with the same prefix.
+      # The key does not include package-lock.json: these are data caches, and a dependency
+      # change must not empty them (the market-cap cache takes several runs to refill).
       - name: Cache pools data
         uses: actions/cache@v6
         with:
           path: |
             cache
             data/cache
-          key: pools-cache-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-${{ github.run_id }}
-          restore-keys: pools-cache-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-
+          key: pools-cache-${{ runner.os }}-${{ github.run_id }}
+          restore-keys: pools-cache-${{ runner.os }}-
 
       - name: Tune npm for CI
         run: |
