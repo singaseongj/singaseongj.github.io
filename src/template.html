@@ -235,6 +235,8 @@
         aggressive: '공격주',
         pickNote: '안전주는 시가총액과 인기도를 반영한 대형주, 공격주는 시가총액을 제외한 키워드와 인기도를 기반으로 한 종목입니다.',
         priceDayNote: '최근가격 기준일: {day}',
+        return5d: '5일 {value}',
+        return20d: '20일 {value}',
         noPicks: '추천 종목이 없습니다',
         topNote: '전체 {total}개 중 상위 {shown}개',
         aiSelectedTitle: 'AI 선정 트렌드 추천',
@@ -278,7 +280,6 @@
 
     let keywordSnapshot = null;
     let keywordLoadFailed = false;
-    let metricsPromise = null;
     let isRefreshing = false;
     let aiReasonPopoverSeq = 0;
     // Data the page has loaded and shown, or null when nothing valid is on screen. The AI 도우미 reads it for its snapshot.
@@ -878,6 +879,17 @@
       return { total: named.length, shown: sorted.slice(0, TOP_LIMIT) };
     }
 
+    // Hover text of a pick: its 5-day and 20-day change, from the item's own ret5 and ret20
+    // ("5일 +1.94% · 20일 +3.53%"). A missing figure is left out, and with neither there is no text.
+    function formatReturnsTitle(item) {
+      const parts = [];
+      const ret5 = formatSignedPercent(item.ret5, 'ko-KR');
+      const ret20 = formatSignedPercent(item.ret20, 'ko-KR');
+      if (ret5 !== null) parts.push(formatTemplate(copy.return5d, { value: ret5 }));
+      if (ret20 !== null) parts.push(formatTemplate(copy.return20d, { value: ret20 }));
+      return parts.join(' · ');
+    }
+
     function buildRecItemHtml(item, withDate = true) {
       const rawName = displayName(item);
       const name = FULL_NAME_MAP[rawName] || rawName;
@@ -891,7 +903,9 @@
       // An item with no real score shows a dash instead of an invented or empty value.
       scoreParts.push(typeof item.score === 'number' && Number.isFinite(item.score) ? escapeHtml(String(item.score)) : '—');
       scoreParts.push(`<span class="price">${escapeHtml(buildPriceText(item, withDate))}</span>`);
-      return `<li data-metric-name="${escapeHtml(rawName)}">${nameHtml}${sectorHtml}<span class="score">${scoreParts.join(' / ')}</span></li>`;
+      const returnsText = formatReturnsTitle(item);
+      const titleAttr = returnsText ? ` title="${escapeHtml(returnsText)}"` : '';
+      return `<li${titleAttr}>${nameHtml}${sectorHtml}<span class="score">${scoreParts.join(' / ')}</span></li>`;
     }
 
     function buildBucketHtml(market, bucket, items) {
@@ -919,7 +933,6 @@
         return buildBucketHtml(market, 'safe', info.safe)
           + buildBucketHtml(market, 'aggressive', info.aggressive);
       }).join('');
-      attachTooltips(container);
       setMessage(document.getElementById('recommendationsError'), '');
 
       const updatedEl = document.getElementById('portfolioUpdated');
@@ -975,56 +988,6 @@
       } finally {
         if (loading) loading.hidden = true;
       }
-    }
-
-    // ---------- Metric tooltips (pools-metrics.json, loaded on first hover) ----------
-
-    function loadMetrics() {
-      if (!metricsPromise) {
-        metricsPromise = fetchJson('pools-metrics.json', 30000).catch(err => {
-          console.warn('pools-metrics.json load failed', err);
-          metricsPromise = null;
-          return {};
-        });
-      }
-      return metricsPromise;
-    }
-
-    function findMetricEntry(metrics, name) {
-      for (const [market, table] of Object.entries(metrics || {})) {
-        if (market === 'summary' || !isPlainObject(table)) continue;
-        if (Object.prototype.hasOwnProperty.call(table, name) && isPlainObject(table[name])) {
-          return table[name];
-        }
-      }
-      return null;
-    }
-
-    function formatMetricTitle(m) {
-      const fmt = value => (typeof value === 'number' && Number.isFinite(value) ? value.toFixed(1) : '-');
-      const vol = typeof m.vol20 === 'number' && Number.isFinite(m.vol20)
-        ? (m.vol20 < 0.02 ? 'low' : m.vol20 < 0.05 ? 'med' : 'high')
-        : '-';
-      const news = typeof m.sentiment === 'number' && Number.isFinite(m.sentiment)
-        ? (m.sentiment > 0.5 ? '+' : '-')
-        : '-';
-      const earn = m.recentEarnings ? 'yes' : 'no';
-      return `5d:${fmt(m.ret5)}%, 20d:${fmt(m.ret20)}%, Vol:${vol}, News:${news}, Earn:${earn}`;
-    }
-
-    async function showMetricTooltip(event) {
-      const li = event.currentTarget;
-      const name = li?.dataset?.metricName;
-      if (!name) return;
-      const metrics = await loadMetrics();
-      const entry = findMetricEntry(metrics, name);
-      if (entry) li.title = formatMetricTitle(entry);
-    }
-
-    function attachTooltips(container) {
-      container.querySelectorAll('li[data-metric-name]').forEach(li => {
-        li.addEventListener('mouseenter', showMetricTooltip, { once: true });
-      });
     }
 
     // ---------- FX ticker (stocks/fx_rates/fx_rates.json) ----------
