@@ -52,10 +52,14 @@
       margin: 1.5rem 0;
       background: #fafafa;
     }
-    .keyword-box h3 {
+    /* An h2 in the page outline. It keeps the look it had as an h3. */
+    .keyword-box h2 {
       margin-top: 0;
       margin-bottom: 0.75rem;
       font-size: 1.3rem;
+      color: #2980b9;
+      border-left: 0;
+      padding-left: 0;
     }
     .keyword-cloud {
       display: flex;
@@ -95,6 +99,7 @@
   </style>
 </head>
 <body>
+  <a class="skip-link" href="#main">본문으로 건너뛰기</a>
   <nav><a href="index.html" aria-label="Home">&#x21A9; Home</a></nav>
   <h1 data-i18n="title">데일리 주식 리포트 자동화</h1>
   <p class="dashboard-link"><a href="stocks/rationale.html">매력점수 계산식</a></p>
@@ -119,6 +124,7 @@
     본 페이지의 정보는 투자 참고용이며, 제공된 데이터의 정확성을 보장하지 않습니다. 투자 판단의 책임은 이용자에게 있습니다.
   </div>
 
+  <main id="main">
   <section id="marketIndexes" aria-labelledby="marketIndexesTitle">
     <h2 id="marketIndexesTitle" data-i18n="marketIndexes">주요 지수</h2>
     <div class="table-wrap">
@@ -148,7 +154,7 @@
   </section>
 
   <section id="keywordHighlights" class="keyword-box" aria-labelledby="keywordTitle">
-    <h3 id="keywordTitle" data-i18n="keywordTitle">오늘의 키워드</h3>
+    <h2 id="keywordTitle" data-i18n="keywordTitle">오늘의 키워드</h2>
     <div id="keywordUpdated" class="last-updated" aria-live="polite"></div>
     <div id="keywordCloud" class="keyword-cloud" role="group" aria-label="한국어 뉴스 키워드 워드클라우드"></div>
     <p id="keywordError" class="error" role="alert" hidden></p>
@@ -196,6 +202,7 @@
     </form>
     <noscript><p class="empty">자바스크립트를 활성화하면 AI 도우미를 사용할 수 있습니다.</p></noscript>
   </section>
+  </main>
 
   <script>
     const translations = {
