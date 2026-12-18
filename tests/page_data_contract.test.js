@@ -59,9 +59,12 @@ test('recommendations.json: lastUpdated parses and each market has safe and aggr
         const where = `${market}.${bucket}[${i}]`;
         if (typeof item?.name !== 'string') v.push(`${where}.name must be a string, got ${JSON.stringify(item?.name)}`);
         if (typeof item?.ticker !== 'string') v.push(`${where}.ticker must be a string, got ${JSON.stringify(item?.ticker)}`);
-        // Same rule as tools/validate-recs.js: a missing or null score is allowed.
+        // Same rule as tools/validate-recs.js: a missing or null score is allowed, and a
+        // score that is present is on the 80 to 100 scale.
         if (item?.score != null && !Number.isFinite(item.score)) {
           v.push(`${where}.score must be a finite number or null when present, got ${JSON.stringify(item.score)}`);
+        } else if (item?.score != null && (item.score < 80 || item.score > 100)) {
+          v.push(`${where}.score must be from 80 to 100, got ${JSON.stringify(item.score)}`);
         }
         if (item?.searchUrl !== undefined && typeof item.searchUrl !== 'string') {
           v.push(`${where}.searchUrl must be a string when present, got ${JSON.stringify(item.searchUrl)}`);

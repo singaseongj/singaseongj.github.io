@@ -12,6 +12,9 @@ import { fileURLToPath } from 'url';
 const META_KEYS = new Set(['lastUpdated', 'mode']);
 const BUCKETS = ['safe', 'aggressive'];
 const MIN_TOTAL_ITEMS = 6;
+// 매력점수 scale. fetchStockInfo.js maps every score onto it, and the pages state it.
+export const SCORE_MIN = 80;
+export const SCORE_MAX = 100;
 
 function isPlainObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -28,7 +31,7 @@ function isPlainObject(value) {
  *   bucket, and a warning when the other bucket has items.
  * - Each item needs a non-empty string name and a string ticker. sector, when
  *   present, must be a string or null. score, when present, must be a finite
- *   number.
+ *   number from SCORE_MIN to SCORE_MAX (null means the score is unknown).
  * - Names must not repeat within one bucket.
  * - There must be at least MIN_TOTAL_ITEMS items in total.
  *
@@ -107,6 +110,8 @@ export function validateRecommendations(obj) {
         }
         if (item.score != null && !Number.isFinite(item.score)) {
           errors.push(`${itemWhere} score must be a finite number when present`);
+        } else if (item.score != null && (item.score < SCORE_MIN || item.score > SCORE_MAX)) {
+          errors.push(`${itemWhere} score must be from ${SCORE_MIN} to ${SCORE_MAX}, got ${item.score}`);
         }
       });
     }

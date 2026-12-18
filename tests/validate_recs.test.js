@@ -6,7 +6,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import { validateRecommendations } from '../tools/validate-recs.js';
+import { SCORE_MAX, SCORE_MIN, validateRecommendations } from '../tools/validate-recs.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const VALIDATE_RECS_CLI = path.join(ROOT, 'tools', 'validate-recs.js');
@@ -17,7 +17,7 @@ function item(name, overrides = {}) {
     name,
     sector: 'Technology',
     ticker: `T-${name}`,
-    score: 1.5,
+    score: 90,
     reasons: [],
     ...overrides
   };
@@ -112,7 +112,7 @@ test('fewer than six items in total fails', () => {
 
 test('an item without a string name or ticker fails', () => {
   const fixture = validFixture();
-  fixture.KOSPI.safe.push({ ticker: 'X1', score: 1 });
+  fixture.KOSPI.safe.push({ ticker: 'X1', score: 88 });
   fixture.KOSPI.safe.push(item('Hotel', { ticker: 42 }));
   const result = validateRecommendations(fixture);
   assert.ok(result.errors.some(e => e.includes('name must be a non-empty string')), JSON.stringify(result.errors));
@@ -126,6 +126,29 @@ test('a score that is present but not a finite number fails', () => {
   const result = validateRecommendations(fixture);
   const scoreErrors = result.errors.filter(e => e.includes('score must be a finite number'));
   assert.equal(scoreErrors.length, 2, JSON.stringify(result.errors));
+});
+
+test('a score outside the 80 to 100 scale fails, and the two ends pass', () => {
+  for (const score of [79, 79.99, 100.01, 101, 0, 50, -5]) {
+    const fixture = validFixture();
+    fixture.KOSPI.safe[0].score = score;
+    const result = validateRecommendations(fixture);
+    const rangeErrors = result.errors.filter(e => e.includes('score must be from 80 to 100'));
+    assert.equal(rangeErrors.length, 1, `score ${score}: ${JSON.stringify(result.errors)}`);
+  }
+  for (const score of [SCORE_MIN, 80, 86.5, 100, SCORE_MAX]) {
+    const fixture = validFixture();
+    fixture.KOSPI.safe[0].score = score;
+    assert.deepEqual(validateRecommendations(fixture).errors, [], `score ${score}`);
+  }
+  assert.equal(SCORE_MIN, 80);
+  assert.equal(SCORE_MAX, 100);
+});
+
+test('a null score is allowed: it means the score is unknown', () => {
+  const fixture = validFixture();
+  fixture.KOSPI.safe[0].score = null;
+  assert.deepEqual(validateRecommendations(fixture).errors, []);
 });
 
 test('a missing score is allowed', () => {

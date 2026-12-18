@@ -44,10 +44,11 @@ h3 {
   margin-bottom: 15px;
 }
 
+/* #566573 on the page background is 5.68:1. The line states how old the data is. */
 #currentDate {
   text-align: center;
   font-size: 1.1rem;
-  color: #7f8c8d;
+  color: #566573;
   margin: 10px 0;
 }
 
@@ -174,6 +175,17 @@ tr:hover {
 .portfolio-group .score-suffix {
   color: #6b7280;
   font-size: 0.85em;
+}
+
+/* One line under the 포트폴리오 추천 heading that states the 매력점수 scale. */
+.score-scale {
+  margin: 0 0 12px;
+  color: #4b5563;
+  font-size: 0.9em;
+}
+
+.score-scale a {
+  color: #1d4ed8;
 }
 
 
@@ -367,6 +379,19 @@ button[aria-disabled="true"] {
 
 .date-row #currentDate {
   margin: 10px 0;
+}
+
+/* Shown under the date line when the data is older than the page expects. */
+.stale-notice {
+  max-width: 44rem;
+  margin: 4px auto 16px;
+  padding: 10px 14px;
+  border-left: 4px solid #c2410c;
+  border-radius: 6px;
+  background: #fff7ed;
+  color: #7c2d12;
+  font-size: 0.95rem;
+  line-height: 1.5;
 }
 
 /* Own darker blue: white text on the global #3498db was 3.15:1, this is 6.70:1. */

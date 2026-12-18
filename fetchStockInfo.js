@@ -14,6 +14,7 @@ import { existsSync, realpathSync } from 'fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { nowKSTISO } from './utils/time.js';
+import { SCORE_MIN, SCORE_MAX } from './tools/validate-recs.js';
 import { fetchByTickers } from './src/data/quotes.js';
 import {
   hasKisCredentials,
@@ -1393,8 +1394,10 @@ function hasMetricValues(metrics) {
   return Boolean(metrics) && typeof metrics === 'object' && Object.keys(metrics).length > 0;
 }
 
+// 매력점수 is shown on the SCORE_MIN to SCORE_MAX scale (80-100). The formulas below reach 82 to 99.
 // Attractiveness score (80-100) computed from real metrics. Missing metrics give null (unknown): there is
-// no random or default number. Callers rank a null score last and never treat it as zero.
+// no random or default number, and the score does not depend on the name. Callers rank a null score
+// last and never treat it as zero. seedKey only labels the DEBUG_SCORING output.
 export function recalculateAttractivenessScoreByRegion(market = '', ticker = '', metrics = {}, seedKey = '') {
   if (!hasMetricValues(metrics)) return null;
 
@@ -1452,10 +1455,9 @@ function calculateKoreanStockScore(metrics, seedKey = '') {
     0,
     1
   );
-  const rnd = seededRandom(String(seedKey || 'default'));
-  const jitter = (rnd() - 0.5) * 1.5;
+  // The 0-1 composite is mapped onto the 80-100 display scale. Nothing else is added.
   const baseScore = 82 + Math.pow(compositeScore, 0.85) * 17;
-  const finalScore = Math.round(clamp(baseScore + jitter, 80, 100));
+  const finalScore = Math.round(clamp(baseScore, SCORE_MIN, SCORE_MAX));
 
   if (process.env.DEBUG_SCORING === '1') {
     console.log(`[KR_SCORE] ${seedKey}`);
@@ -1505,10 +1507,9 @@ function calculateUSStockScore(metrics, seedKey = '') {
     0,
     1
   );
-  const rnd = seededRandom(String(seedKey || 'default'));
-  const jitter = (rnd() - 0.5) * 1.8;
+  // The 0-1 composite is mapped onto the 80-100 display scale. Nothing else is added.
   const baseScore = 82 + Math.pow(compositeScore, 0.8) * 17;
-  const finalScore = Math.round(clamp(baseScore + jitter, 80, 100));
+  const finalScore = Math.round(clamp(baseScore, SCORE_MIN, SCORE_MAX));
 
   if (process.env.DEBUG_SCORING === '1') {
     console.log(`[US_SCORE] ${seedKey}`);
