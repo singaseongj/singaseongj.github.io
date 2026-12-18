@@ -15,7 +15,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { nowKSTISO } from './utils/time.js';
 import { SCORE_MIN, SCORE_MAX } from './tools/validate-recs.js';
-import { nearestPricedBarIndex, sanitizeReturn } from './src/data/candleMetrics.js';
+import { computeCandleMetrics, nearestPricedBarIndex, sanitizeReturn } from './src/data/candleMetrics.js';
+import { getCandles } from './src/data/candles.js';
 import { fetchByTickers } from './src/data/quotes.js';
 import {
   hasKisCredentials,
@@ -1387,6 +1388,38 @@ function hasMetricValues(metrics) {
   return Boolean(metrics) && typeof metrics === 'object' && Object.keys(metrics).length > 0;
 }
 
+// The price figures that the score reads from daily bars.
+const CANDLE_FIELDS = ['ret5', 'ret20', 'vol20', 'turnover', 'adv20'];
+
+/**
+ * Price figures of one pick from daily bars fetched now, as { ret5, ret20, vol20, turnover, adv20 }.
+ * A field is null when it cannot be computed, and every field is null when no provider answers.
+ *
+ * The pool metrics file is not used for these: its bars can be days old, and it fills a missing
+ * return from the previous run, the sector median or zero. A pick's published score and returns
+ * must come from measured prices, or count as unknown.
+ * candles is for tests. By default the candle reader fetches the bars.
+ */
+export async function measuredPriceMetrics(ticker, { candles = getCandles } = {}) {
+  const unknown = Object.fromEntries(CANDLE_FIELDS.map(field => [field, null]));
+  if (!ticker) return unknown;
+  try {
+    const series = await candles(ticker, { fresh: true });
+    if (!series) return unknown;
+    const computed = computeCandleMetrics(series.c, series.v);
+    return Object.fromEntries(CANDLE_FIELDS.map(field => [field, Number.isFinite(computed[field]) ? computed[field] : null]));
+  } catch (err) {
+    console.warn(`[RETURNS] ${ticker}: no fresh daily bars (${err?.message || err})`);
+    return unknown;
+  }
+}
+
+// A return in % rounded to two decimals for the output file, or null.
+function roundedReturn(value) {
+  const clean = sanitizeReturn(value);
+  return clean === null ? null : Math.round(clean * 100) / 100;
+}
+
 // 매력점수 is shown on the SCORE_MIN to SCORE_MAX scale (80-100). The formulas below reach 82 to 99.
 // Attractiveness score (80-100) computed from real metrics. Missing metrics give null (unknown): there is
 // no random or default number, and the score does not depend on the name. Callers rank a null score
@@ -2444,8 +2477,12 @@ async function tryFetchAndEnrich() {
           const news = ticker ? (newsFeatures[ticker] || {}) : {};
           const trend = ticker ? (naverTrends[ticker] || {}) : {};
           const metrics = getMetricsForEntry(market, ticker || rawName) || getMetricsForEntry(market, rawName);
+          // The price figures come from bars fetched now. They replace the pool file's figures,
+          // also when they are unknown: a stored or filled-in return is never scored as today's.
+          const measured = await measuredPriceMetrics(ticker);
           const enrichedMetrics = {
             ...metrics,
+            ...measured,
             ...(newsFeatures[ticker] || {}),
             ...(naverTrends[ticker] || {})
           };
@@ -2480,6 +2517,9 @@ async function tryFetchAndEnrich() {
             ticker,
             searchUrl,
             score: baseScore,
+            // 5-day and 20-day change in %, from the same bars as the score. null when unknown.
+            ret5: roundedReturn(measured.ret5),
+            ret20: roundedReturn(measured.ret20),
             reasons: {
               reputationScore,
               topKeywords,
@@ -2495,8 +2535,10 @@ async function tryFetchAndEnrich() {
         } catch (err) {
           console.error(`[ERROR] ${rawName}: ${err.message}`);
           const metrics = getMetricsForEntry(market, ticker || rawName) || getMetricsForEntry(market, rawName);
+          // No fresh bars were read for this pick, so its price figures count as unknown.
           const enrichedMetrics = {
             ...metrics,
+            ...Object.fromEntries(CANDLE_FIELDS.map(field => [field, null])),
             ...(newsFeatures[ticker] || {}),
             ...(naverTrends[ticker] || {})
           };

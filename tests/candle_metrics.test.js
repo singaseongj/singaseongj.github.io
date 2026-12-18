@@ -219,3 +219,49 @@ test('a Yahoo series is requested for two months, and its bar without a close is
   assert.ok(Math.abs(metrics.ret5 - (5 / 235) * 100) < 1e-12);
   assert.ok(Math.abs(metrics.ret20 - (20 / 220) * 100) < 1e-12);
 });
+
+test('a fresh read asks the provider even when a stored series exists, and stores the answer with its fetch time', async t => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'candles-fresh-'));
+  const cacheFile = path.join(dir, 'data', 'cache', 'candles', 'yahoo', 'ZZFRESH.json');
+  mkdirSync(path.dirname(cacheFile), { recursive: true });
+  // A stored series from an earlier run: lower prices than the provider has now.
+  writeFileSync(cacheFile, JSON.stringify({ c: CLOSES, v: VOLUMES }));
+
+  const originalCwd = process.cwd();
+  const originalFetch = globalThis.fetch;
+  process.chdir(dir);
+  let requests = 0;
+  let providerUp = true;
+  const newCloses = CLOSES.map(close => close + 50);
+  globalThis.fetch = async () => {
+    requests += 1;
+    if (!providerUp) throw new Error('provider is down in this test');
+    const body = { chart: { result: [{ indicators: { quote: [{ close: newCloses, volume: VOLUMES }] } }] } };
+    return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+  };
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+    process.chdir(originalCwd);
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  const { getCandles } = await import('../src/data/candles.js');
+
+  // Without fresh, the stored series is returned and nothing is requested.
+  const stored = await getCandles('ZZFRESH');
+  assert.equal(requests, 0);
+  assert.equal(stored.c.at(-1), 124);
+
+  const fresh = await getCandles('ZZFRESH', { fresh: true });
+  assert.equal(requests, 1);
+  assert.equal(fresh.source, 'yahoo');
+  assert.equal(fresh.c.at(-1), 174);
+  const { readFileSync } = await import('node:fs');
+  const written = JSON.parse(readFileSync(cacheFile, 'utf8'));
+  assert.equal(written.c.at(-1), 174);
+  assert.ok(Number.isFinite(Date.parse(written.fetchedAt)), 'the stored series carries its fetch time');
+
+  // With the provider down a fresh read gives nothing. It does not fall back to the stored series.
+  providerUp = false;
+  assert.equal(await getCandles('ZZFRESH', { fresh: true }), null);
+});

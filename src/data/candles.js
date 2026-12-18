@@ -36,8 +36,22 @@ async function writeAtomic(file, data){
   await fs.rename(tmp, file);
 }
 
-async function withCache(provider, symbol, ttl, fetcher){
+// The series as it is stored: the provider's answer plus the time it was fetched.
+function cacheRecord(data){
+  return JSON.stringify({ ...data, fetchedAt: new Date().toISOString() });
+}
+
+// fresh: true never returns the stored file. The provider is asked, the answer is stored and
+// returned, and a failure is thrown to the caller. It is for the few symbols whose figures are
+// published as today's: a stored series can be days old, and its last bar can be an intraday
+// price from an earlier run.
+async function withCache(provider, symbol, ttl, fetcher, { fresh = false } = {}){
   const file = path.join(CACHE_DIR, provider, `${symbol}.json`);
+  if (fresh) {
+    const data = await fetcher();
+    if (data) await writeAtomic(file, cacheRecord(data));
+    return data;
+  }
   try {
     const stat = await fs.stat(file);
     const age = Date.now() - stat.mtimeMs;
@@ -45,14 +59,14 @@ async function withCache(provider, symbol, ttl, fetcher){
     const data = JSON.parse(txt);
     if (age < ttl) return data;
     fetcher()
-      .then(res => writeAtomic(file, JSON.stringify(res)))
+      .then(res => writeAtomic(file, cacheRecord(res)))
       .catch(e => {
         if (process.env.DEBUG_CACHE) console.warn('[cache] refresh failed:', e.message);
       });
     return data;
   } catch {
     const data = await fetcher();
-    if (data) await writeAtomic(file, JSON.stringify(data));
+    if (data) await writeAtomic(file, cacheRecord(data));
     return data;
   }
 }
@@ -211,7 +225,7 @@ export async function getCandles(symbol, opts={}){
     attempts.push(p);
     try {
       const start = Date.now();
-      const raw = await withCache(p, symbol, ttl, ()=>adapters[p](symbol));
+      const raw = await withCache(p, symbol, ttl, ()=>adapters[p](symbol), { fresh: opts.fresh === true });
       // Bars without a real close are dropped here, for a fetched series and a cached one alike,
       // so no caller computes a return against a missing price.
       const data = cleanSeries(raw);
