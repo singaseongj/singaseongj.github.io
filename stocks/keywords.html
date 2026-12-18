@@ -9,13 +9,16 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>키워드 트렌드 | 데일리 주식 리포트</title>
+  <meta name="description" content="주식 시장 키워드의 점수 추이와 변화를 차트로 보여주는 페이지입니다. 투자 참고용입니다.">
   <script src="https://cdn.jsdelivr.net/npm/chart.js@3.9.1/dist/chart.min.js"></script>
   <style>
     body { font-family: sans-serif; margin: 20px; background: #fafafa; color: #1f2937; }
     .nav { margin-bottom: 12px; }
     .nav a { display: inline-block; padding: 6px 10px; background: #f3f4f6; border: 1px solid #e5e7eb; border-radius: 6px; color: #1f2937; text-decoration: none; font-size: 13px; }
     .nav a:hover { background: #e5e7eb; }
-    canvas { width: 100%; max-width: 900px; height: 450px; margin-top: 10px; }
+    /* Each chart sits in a box. The view buttons show or hide the box: a class on the canvas itself
+       has no effect, because the chart library sets the canvas display inline. */
+    .chart-box { position: relative; width: 100%; max-width: 900px; height: 450px; margin-top: 10px; }
     h3 { margin-top: 30px; }
     ul { list-style: none; padding: 0; }
     li { margin-bottom: 5px; }
@@ -43,8 +46,8 @@
 
   <p id="notice" class="notice hidden" role="status"></p>
 
-  <canvas id="trendChart"></canvas>
-  <canvas id="deltaChart" class="hidden"></canvas>
+  <div id="trendBox" class="chart-box"><canvas id="trendChart"></canvas></div>
+  <div id="deltaBox" class="chart-box hidden"><canvas id="deltaChart"></canvas></div>
 
   <h3>📈 상승 키워드 (점수 변화 +5 초과)</h3>
   <ul id="rising"><li class="meta">불러오는 중…</li></ul>
@@ -188,6 +191,7 @@
           data: { labels: dates, datasets },
           options: {
             responsive: true,
+            maintainAspectRatio: false,
             plugins: {
               legend: { position: 'bottom' },   // default legend click toggles a series
               tooltip: {
@@ -225,6 +229,7 @@
           },
           options: {
             responsive: true,
+            maintainAspectRatio: false,
             scales: {
               y: { title: { display: true, text: 'Δ 점수' } },
               x: { ticks: { autoSkip: false } },
@@ -288,8 +293,8 @@
 
       function setView(view) {
         const trendOn = view === 'trend';
-        $('trendChart').classList.toggle('hidden', !trendOn);
-        $('deltaChart').classList.toggle('hidden', trendOn);
+        $('trendBox').classList.toggle('hidden', !trendOn);
+        $('deltaBox').classList.toggle('hidden', trendOn);
         $('showTrend').setAttribute('aria-pressed', String(trendOn));
         $('showDelta').setAttribute('aria-pressed', String(!trendOn));
         showNotices();
