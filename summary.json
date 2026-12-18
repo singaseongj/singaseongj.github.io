@@ -1,5 +1,5 @@
 {
-  "generatedAtKST": "2026-12-18T19:36:12+09:00",
+  "generatedAtKST": "2026-12-18T21:02:05+09:00",
   "companies": [
     {
       "market": "KOSDAQ",
@@ -322,34 +322,6 @@
     {
       "market": "KOSPI",
       "bucket": "safe",
-      "name": "OCI홀딩스",
-      "ticker": "010060.KS",
-      "sector": null,
-      "metrics": {
-        "ret5": 0.05408328826392645,
-        "ret20": 7.871720116618077,
-        "volBand": "unknown",
-        "earningsWindow": false
-      },
-      "news": {
-        "count": 12,
-        "blogs": 10,
-        "sentiment": 0.5833333333333335,
-        "momentum": "high"
-      },
-      "links": {
-        "searchUrl": "https://www.google.com/search?q=OCI%ED%99%80%EB%94%A9%EC%8A%A4"
-      },
-      "bullets": [
-        "News (7d): **12** (blogs: 10) — momentum: **high**, sentiment: **positive (+0.58)**",
-        "Returns: 5d **0.1%**, 20d **7.9%**; volatility (20d): **unknown**",
-        "Earnings window (±10d): **No**",
-        "News search: https://www.google.com/search?q=OCI%ED%99%80%EB%94%A9%EC%8A%A4"
-      ]
-    },
-    {
-      "market": "KOSPI",
-      "bucket": "safe",
       "name": "SK하이닉스",
       "ticker": "000660.KS",
       "sector": null,
@@ -429,6 +401,34 @@
         "Returns: 5d **n/a**, 20d **n/a**; volatility (20d): **unknown**",
         "Earnings window (±10d): **No**",
         "News search: https://www.google.com/search?q=%EC%82%BC%EC%84%B1%EC%A0%84%EC%9E%90"
+      ]
+    },
+    {
+      "market": "KOSPI",
+      "bucket": "safe",
+      "name": "현대해상",
+      "ticker": "001450.KS",
+      "sector": null,
+      "metrics": {
+        "ret5": null,
+        "ret20": null,
+        "volBand": "unknown",
+        "earningsWindow": false
+      },
+      "news": {
+        "count": 20,
+        "blogs": 10,
+        "sentiment": 0.18644067796610175,
+        "momentum": "very high"
+      },
+      "links": {
+        "searchUrl": "https://www.google.com/search?q=%ED%98%84%EB%8C%80%ED%95%B4%EC%83%81"
+      },
+      "bullets": [
+        "News (7d): **20** (blogs: 10) — momentum: **very high**, sentiment: **slightly positive (0.19)**",
+        "Returns: 5d **n/a**, 20d **n/a**; volatility (20d): **unknown**",
+        "Earnings window (±10d): **No**",
+        "News search: https://www.google.com/search?q=%ED%98%84%EB%8C%80%ED%95%B4%EC%83%81"
       ]
     },
     {
@@ -659,13 +659,13 @@
     },
     {
       "market": "NASDAQ 100",
-      "bucket": "safe",
-      "name": "Walmart",
-      "ticker": "WMT",
-      "sector": "Consumer Staples",
+      "bucket": "aggressive",
+      "name": "Coca-Cola Europacific Partners",
+      "ticker": "CCEP",
+      "sector": null,
       "metrics": {
-        "ret5": -5.37949679120556,
-        "ret20": -6.344100181036587,
+        "ret5": -3.1001018317752607,
+        "ret20": -0.35888821899571083,
         "volBand": "unknown",
         "earningsWindow": false
       },
@@ -676,14 +676,13 @@
         "momentum": "none"
       },
       "links": {
-        "searchUrl": "https://www.google.com/search?q=Walmart"
+        "searchUrl": "https://www.google.com/search?q=Coca-Cola%20Europacific%20Partners"
       },
       "bullets": [
         "News (7d): **0**  — momentum: **none**, sentiment: **slightly positive (0.00)**",
-        "Returns: 5d **-5.4%**, 20d **-6.3%**; volatility (20d): **unknown**",
+        "Returns: 5d **-3.1%**, 20d **-0.4%**; volatility (20d): **unknown**",
         "Earnings window (±10d): **No**",
-        "Sector: **Consumer Staples**",
-        "News search: https://www.google.com/search?q=Walmart"
+        "News search: https://www.google.com/search?q=Coca-Cola%20Europacific%20Partners"
       ]
     },
     {
@@ -945,35 +944,6 @@
         "Earnings window (±10d): **No**",
         "Sector: **Healthcare**",
         "News search: https://www.google.com/search?q=Baxter%20International"
-      ]
-    },
-    {
-      "market": "S&P 500",
-      "bucket": "aggressive",
-      "name": "ON Semiconductor",
-      "ticker": "ON",
-      "sector": "Information Technology",
-      "metrics": {
-        "ret5": 0.248106167482547,
-        "ret20": -4.828498107701263,
-        "volBand": "unknown",
-        "earningsWindow": false
-      },
-      "news": {
-        "count": 0,
-        "blogs": 0,
-        "sentiment": 0,
-        "momentum": "none"
-      },
-      "links": {
-        "searchUrl": "https://www.google.com/search?q=ON%20Semiconductor"
-      },
-      "bullets": [
-        "News (7d): **0**  — momentum: **none**, sentiment: **slightly positive (0.00)**",
-        "Returns: 5d **0.2%**, 20d **-4.8%**; volatility (20d): **unknown**",
-        "Earnings window (±10d): **No**",
-        "Sector: **Information Technology**",
-        "News search: https://www.google.com/search?q=ON%20Semiconductor"
       ]
     },
     {

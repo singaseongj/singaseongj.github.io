@@ -1,6 +1,6 @@
 # Stock News Summary (no-LLM)
 
-- Generated: **2026-12-18T19:36:12+09:00 (KST)**
+- Generated: **2026-12-18T21:02:05+09:00 (KST)**
 - Sources: recommendations.json, pools-metrics.json, data/news-features.json
 
 ## KOSDAQ
@@ -100,13 +100,6 @@
 - Earnings window (±10d): **No**
 - News search: https://www.google.com/search?q=LG%EC%97%90%EB%84%88%EC%A7%80%EC%86%94%EB%A3%A8%EC%85%98
 
-**OCI홀딩스** (010060.KS)
-
-- News (7d): **12** (blogs: 10) — momentum: **high**, sentiment: **positive (+0.58)**
-- Returns: 5d **0.1%**, 20d **7.9%**; volatility (20d): **unknown**
-- Earnings window (±10d): **No**
-- News search: https://www.google.com/search?q=OCI%ED%99%80%EB%94%A9%EC%8A%A4
-
 **SK하이닉스** (000660.KS)
 
 - News (7d): **20** (blogs: 10) — momentum: **very high**, sentiment: **slightly negative (-0.20)**
@@ -127,6 +120,13 @@
 - Returns: 5d **n/a**, 20d **n/a**; volatility (20d): **unknown**
 - Earnings window (±10d): **No**
 - News search: https://www.google.com/search?q=%EC%82%BC%EC%84%B1%EC%A0%84%EC%9E%90
+
+**현대해상** (001450.KS)
+
+- News (7d): **20** (blogs: 10) — momentum: **very high**, sentiment: **slightly positive (0.19)**
+- Returns: 5d **n/a**, 20d **n/a**; volatility (20d): **unknown**
+- Earnings window (±10d): **No**
+- News search: https://www.google.com/search?q=%ED%98%84%EB%8C%80%ED%95%B4%EC%83%81
 
 ### AGGRESSIVE (5)
 
@@ -167,7 +167,7 @@
 
 ## NASDAQ 100
 
-### SAFE (4)
+### SAFE (3)
 
 **Copart** (CPRT)
 
@@ -192,15 +192,14 @@
 - Earnings window (±10d): **No**
 - News search: https://www.google.com/search?q=Shopify
 
-**Walmart** (WMT)
+### AGGRESSIVE (4)
+
+**Coca-Cola Europacific Partners** (CCEP)
 
 - News (7d): **0**  — momentum: **none**, sentiment: **slightly positive (0.00)**
-- Returns: 5d **-5.4%**, 20d **-6.3%**; volatility (20d): **unknown**
+- Returns: 5d **-3.1%**, 20d **-0.4%**; volatility (20d): **unknown**
 - Earnings window (±10d): **No**
-- Sector: **Consumer Staples**
-- News search: https://www.google.com/search?q=Walmart
-
-### AGGRESSIVE (3)
+- News search: https://www.google.com/search?q=Coca-Cola%20Europacific%20Partners
 
 **CoStar Group** (CSGP)
 
@@ -270,7 +269,7 @@
 - Sector: **Technology**
 - News search: https://www.google.com/search?q=Oracle%20Corporation
 
-### AGGRESSIVE (4)
+### AGGRESSIVE (3)
 
 **Baxter International** (BAX)
 
@@ -279,14 +278,6 @@
 - Earnings window (±10d): **No**
 - Sector: **Healthcare**
 - News search: https://www.google.com/search?q=Baxter%20International
-
-**ON Semiconductor** (ON)
-
-- News (7d): **0**  — momentum: **none**, sentiment: **slightly positive (0.00)**
-- Returns: 5d **0.2%**, 20d **-4.8%**; volatility (20d): **unknown**
-- Earnings window (±10d): **No**
-- Sector: **Information Technology**
-- News search: https://www.google.com/search?q=ON%20Semiconductor
 
 **ONEOK, Inc. Common Stock** (OKE)
 
