@@ -78,6 +78,15 @@
     .keyword-word:nth-child(3n + 2) { color: #2563eb; }
     .keyword-word:nth-child(3n) { color: #7c3aed; }
     .keyword-word:hover { text-decoration: underline; }
+    /* Phones: smaller words on shorter rows, and Korean phrases break between words, not inside one. */
+    @media (max-width: 480px) {
+      .keyword-cloud { gap: 0.35rem 0.8rem; min-height: 0; padding: 0.5rem 0; }
+      .keyword-word {
+        font-size: calc(0.95rem + (var(--word-size) - 1rem) * 0.3);
+        word-break: keep-all;
+        overflow-wrap: break-word;
+      }
+    }
     .keyword-word:focus-visible {
       outline: 2px solid currentColor;
       outline-offset: 4px;
@@ -148,7 +157,8 @@
 
   <section id="portfolioRecommendations" aria-labelledby="portfolioRecsTitle">
     <h2 id="portfolioRecsTitle" data-i18n="portfolioRecs">포트폴리오 추천</h2>
-    <p class="score-scale">매력점수는 80~100점 범위의 점수입니다. <a href="stocks/rationale.html">계산식 보기</a></p>
+    <p class="score-scale">종목 옆 숫자는 매력점수(80~100점) / 최근가격 / 1년 전 가격 순서입니다. <a href="stocks/rationale.html">계산식 보기</a></p>
+    <p class="pick-note" data-i18n="pickNote">안전주는 시가총액과 인기도를 반영한 대형주, 공격주는 시가총액을 제외한 키워드와 인기도를 기반으로 한 종목입니다.</p>
     <div id="loading" class="loading" role="status" hidden>
       <span class="visually-hidden" data-i18n="recsLoading">추천 종목을 불러오는 중입니다.</span>
       <ul class="skeleton" aria-hidden="true"><li></li><li></li><li></li></ul>
@@ -224,7 +234,7 @@
         safe: '안전주',
         aggressive: '공격주',
         pickNote: '안전주는 시가총액과 인기도를 반영한 대형주, 공격주는 시가총액을 제외한 키워드와 인기도를 기반으로 한 종목입니다.',
-        scoreSuffix: '매력점수 / 최근가격 / 1년 전',
+        priceDayNote: '최근가격 기준일: {day}',
         noPicks: '추천 종목이 없습니다',
         topNote: '전체 {total}개 중 상위 {shown}개',
         aiSelectedTitle: 'AI 선정 트렌드 추천',
@@ -357,18 +367,30 @@
       }
     }
 
-    // A price older than a day gets its date, so a carried last-good value is never read as today's price.
-    function priceDateSuffix(iso) {
+    // The date of a price that is older than a day, in Korean time ("2026. 12. 17."), or '' for a
+    // fresh or undated price. A dated price is never read as today's price.
+    function stalePriceDay(iso) {
       const at = Date.parse(iso);
       if (!Number.isFinite(at) || Date.now() - at < 24 * 60 * 60 * 1000) return '';
-      const day = new Date(at).toLocaleDateString('ko-KR', { year: 'numeric', month: '2-digit', day: '2-digit' });
-      return ' (' + day + ' 기준)';
+      return new Date(at).toLocaleDateString('ko-KR', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit' });
     }
 
-    function buildPriceText(item) {
+    // The date shared by every priced row of a list when each of them is older than a day, or ''.
+    // The list then prints the date once under its heading, and its rows leave it out.
+    function sharedPriceDay(items) {
+      const days = items
+        .filter(item => formatPriceValue(item.currentPrice, resolveCurrency(item)) != null)
+        .map(item => stalePriceDay(item.priceAsOf));
+      if (days.length < 2 || !days[0]) return '';
+      return days.every(day => day === days[0]) ? days[0] : '';
+    }
+
+    // withDate false leaves the date out, for a list that prints its shared date once.
+    function buildPriceText(item, withDate = true) {
       const currency = resolveCurrency(item);
       const current = formatPriceValue(item.currentPrice, currency);
-      const nowText = current == null ? copy.priceUnavailable : current + priceDateSuffix(item.priceAsOf);
+      const day = withDate ? stalePriceDay(item.priceAsOf) : '';
+      const nowText = current == null ? copy.priceUnavailable : current + (day ? ` (${day} 기준)` : '');
       const pastText = formatPriceValue(item.price1yAgo, currency) ?? copy.priceUnavailable;
       return `${nowText} / ${pastText}`;
     }
@@ -856,7 +878,7 @@
       return { total: named.length, shown: sorted.slice(0, TOP_LIMIT) };
     }
 
-    function buildRecItemHtml(item) {
+    function buildRecItemHtml(item, withDate = true) {
       const rawName = displayName(item);
       const name = FULL_NAME_MAP[rawName] || rawName;
       const url = safeUrl(item.searchUrl);
@@ -868,20 +890,24 @@
       const scoreParts = [];
       // An item with no real score shows a dash instead of an invented or empty value.
       scoreParts.push(typeof item.score === 'number' && Number.isFinite(item.score) ? escapeHtml(String(item.score)) : '—');
-      scoreParts.push(`<span class="price">${escapeHtml(buildPriceText(item))}</span>`);
+      scoreParts.push(`<span class="price">${escapeHtml(buildPriceText(item, withDate))}</span>`);
       return `<li data-metric-name="${escapeHtml(rawName)}">${nameHtml}${sectorHtml}<span class="score">${scoreParts.join(' / ')}</span></li>`;
     }
 
     function buildBucketHtml(market, bucket, items) {
       const { total, shown } = rankBucket(items);
       const label = bucket === 'safe' ? copy.safe : copy.aggressive;
+      const sharedDay = sharedPriceDay(shown);
       const list = shown.length
-        ? shown.map(buildRecItemHtml).join('')
+        ? shown.map(item => buildRecItemHtml(item, !sharedDay)).join('')
         : `<li class="empty">${escapeHtml(copy.noPicks)}</li>`;
+      const dayNote = sharedDay
+        ? `<p class="bucket-note price-day">${escapeHtml(formatTemplate(copy.priceDayNote, { day: sharedDay }))}</p>`
+        : '';
       const note = total > shown.length
         ? `<p class="bucket-note">${escapeHtml(formatTemplate(copy.topNote, { total, shown: shown.length }))}</p>`
         : '';
-      return `<div class="portfolio-group"><h3>${escapeHtml(market)} ${escapeHtml(label)} / <span class="score-suffix">${escapeHtml(copy.scoreSuffix)}</span></h3><ul>${list}</ul>${note}</div>`;
+      return `<div class="portfolio-group"><h3>${escapeHtml(market)} ${escapeHtml(label)}</h3>${dayNote}<ul>${list}</ul>${note}</div>`;
     }
 
     function renderRecommendations(data, { fromCache = false } = {}) {
@@ -891,8 +917,7 @@
       container.innerHTML = orderedMarketKeys(data).map(market => {
         const info = data[market];
         return buildBucketHtml(market, 'safe', info.safe)
-          + buildBucketHtml(market, 'aggressive', info.aggressive)
-          + `<small class="tooltip">${escapeHtml(copy.pickNote)}</small>`;
+          + buildBucketHtml(market, 'aggressive', info.aggressive);
       }).join('');
       attachTooltips(container);
       setMessage(document.getElementById('recommendationsError'), '');

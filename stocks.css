@@ -21,8 +21,9 @@ h1 {
   margin: 10px 0;
 }
 
+/* #1d4ed8 on the page background is 6.36:1. The lighter #3498db was 2.9:1. */
 .dashboard-link a {
-  color: #3498db;
+  color: #1d4ed8;
   font-weight: bold;
   text-decoration: none;
 }
@@ -133,13 +134,14 @@ tr:hover {
   background-color: #f8f9fa;
 }
 
+/* Red for up and blue for down, as on Korean market pages. Both are at least 5.4:1 on white. */
 .positive {
-  color: #e74c3c;
+  color: #c0392b;
   font-weight: bold;
 }
 
 .negative {
-  color: #3498db;
+  color: #1d4ed8;
   font-weight: bold;
 }
 
@@ -172,11 +174,6 @@ tr:hover {
   font-weight: 500;
 }
 
-.portfolio-group .score-suffix {
-  color: #6b7280;
-  font-size: 0.85em;
-}
-
 /* One line under the 포트폴리오 추천 heading that states the 매력점수 scale. */
 .score-scale {
   margin: 0 0 12px;
@@ -186,6 +183,18 @@ tr:hover {
 
 .score-scale a {
   color: #1d4ed8;
+}
+
+/* What 안전주 and 공격주 mean, printed once above the lists. */
+.pick-note {
+  margin: 0 0 12px;
+  color: #4b5563;
+  font-size: 0.9em;
+}
+
+/* The shared price date of a list, printed once between its heading and its rows. */
+.portfolio-group .price-day {
+  margin: 0 0 6px;
 }
 
 
@@ -313,7 +322,7 @@ tr:hover {
 
 .last-updated {
   text-align: center;
-  color: #7f8c8d;
+  color: #566573;
   font-size: 0.9rem;
   margin-top: 30px;
   font-style: italic;
@@ -356,8 +365,9 @@ tr:hover {
   font-style: italic;
 }
 
+/* #b45309 is 4.76:1 on white, so the ring is visible on light backgrounds. */
 :focus-visible {
-  outline: 3px solid #f59e0b;
+  outline: 3px solid #b45309;
   outline-offset: 2px;
 }
 
