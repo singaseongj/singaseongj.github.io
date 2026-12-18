@@ -15,6 +15,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { nowKSTISO } from './utils/time.js';
 import { SCORE_MIN, SCORE_MAX } from './tools/validate-recs.js';
+import { nearestPricedBarIndex, sanitizeReturn } from './src/data/candleMetrics.js';
 import { fetchByTickers } from './src/data/quotes.js';
 import {
   hasKisCredentials,
@@ -265,19 +266,11 @@ async function fetchHistoricalPriceYahoo(ticker, targetDate) {
     : [];
   if (!timestamps.length || !closes.length) throw new Error('empty historical data');
   const targetSec = Math.floor(targetMs / 1000);
-  let bestIdx = -1;
-  let bestDiff = Infinity;
-  for (let i = 0; i < timestamps.length; i++) {
-    const price = Number(closes[i]);
-    if (!Number.isFinite(price)) continue;
-    const diff = Math.abs(timestamps[i] - targetSec);
-    if (diff < bestDiff) {
-      bestDiff = diff;
-      bestIdx = i;
-    }
-  }
+  // A bar without a close (Yahoo sends null for one that is not final) is skipped. Number(null) is 0,
+  // so such a bar used to be picked as the nearest one and its 0 was then thrown away as "no price".
+  const bestIdx = nearestPricedBarIndex(timestamps, closes, targetSec);
   if (bestIdx === -1) throw new Error('no valid historical price');
-  return { price: Number(closes[bestIdx]), timestamp: timestamps[bestIdx] * 1000 };
+  return { price: closes[bestIdx], timestamp: timestamps[bestIdx] * 1000 };
 }
 
 async function fetchHistoricalPricesYahooBatch(tickers, targetDate) {
@@ -1407,8 +1400,8 @@ export function recalculateAttractivenessScoreByRegion(market = '', ticker = '',
 }
 
 function calculateKoreanStockScore(metrics, seedKey = '') {
-  const ret5Score = normalizeFinancialMetric(metrics.ret5, { min: -20, max: 30 });
-  const ret20Score = normalizeFinancialMetric(metrics.ret20, { min: -10, max: 15 });
+  const ret5Score = normalizeFinancialMetric(sanitizeReturn(metrics.ret5), { min: -20, max: 30 });
+  const ret20Score = normalizeFinancialMetric(sanitizeReturn(metrics.ret20), { min: -10, max: 15 });
   const vol20Score = normalizeVolatility(metrics.vol20);
   const turnoverScore = normalizeFinancialMetric(metrics.turnover, { min: 0.3, max: 1.5 });
   const adv20Score = normalizeADV(metrics.adv20);
@@ -1480,8 +1473,8 @@ function calculateUSStockScore(metrics, seedKey = '') {
     1
   );
 
-  const ret5Score = normalizeFinancialMetric(metrics.ret5, { min: -20, max: 30 });
-  const ret20Score = normalizeFinancialMetric(metrics.ret20, { min: -10, max: 15 });
+  const ret5Score = normalizeFinancialMetric(sanitizeReturn(metrics.ret5), { min: -20, max: 30 });
+  const ret20Score = normalizeFinancialMetric(sanitizeReturn(metrics.ret20), { min: -10, max: 15 });
   const vol20Score = normalizeVolatility(metrics.vol20);
   const adv20Score = normalizeADV(metrics.adv20);
   const financialComposite = clamp(

@@ -1,5 +1,6 @@
 import fs from 'fs/promises';
 import path from 'path';
+import { cleanSeries } from './candleMetrics.js';
 
 const FINNHUB = process.env.FINNHUB_API_KEY || '';
 const TWELVE = process.env.TWELVEDATA_API_KEY || '';
@@ -118,7 +119,9 @@ async function fmpCandles(symbol){
 }
 
 async function yahooCandles(symbol){
-  const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?range=1mo&interval=1d`;
+  // Two months is about 42 daily bars, in line with the 40 the other providers are asked for.
+  // One month is 20 to 23 bars: too few for the 20-day figures once a bar without a close is dropped.
+  const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?range=2mo&interval=1d`;
   const j = await fetchJSON(url);
   const res = j?.chart?.result?.[0];
   if (!res) throw new Error('bad yahoo');
@@ -208,7 +211,11 @@ export async function getCandles(symbol, opts={}){
     attempts.push(p);
     try {
       const start = Date.now();
-      const data = await withCache(p, symbol, ttl, ()=>adapters[p](symbol));
+      const raw = await withCache(p, symbol, ttl, ()=>adapters[p](symbol));
+      // Bars without a real close are dropped here, for a fetched series and a cached one alike,
+      // so no caller computes a return against a missing price.
+      const data = cleanSeries(raw);
+      if (!data.c.length) throw new Error('no bar with a close');
       s.count++;
       s.ok++;
       return { ...data, source: p, attempts, fetchMs: Date.now()-start };

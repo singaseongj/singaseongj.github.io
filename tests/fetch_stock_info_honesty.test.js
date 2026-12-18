@@ -90,6 +90,18 @@ test('attractiveness score stays on the 80 to 100 scale for the worst and the be
   }
 });
 
+test('a return of -100 % counts as unknown in the score, not as the worst possible return', () => {
+  // -100 % is what a missing close used to produce. A real fall, however large, stays above -100 %.
+  const base = { vol20: 0.02, turnover: 0.8, adv20: 5e8, naverPopularity: 0.5 };
+  for (const [market, ticker] of SCORE_MARKETS) {
+    const score = metrics => mod.recalculateAttractivenessScoreByRegion(market, ticker, metrics, 'x');
+    const unknown = score({ ...base, ret5: null, ret20: null });
+    assert.equal(score({ ...base, ret5: -100, ret20: -100 }), unknown, `${market}: -100 % must score like an unknown return`);
+    assert.equal(score({ ...base, ret5: -180, ret20: -100.5 }), unknown, `${market}: a loss beyond -100 % must score like an unknown return`);
+    assert.ok(score({ ...base, ret5: -60, ret20: -60 }) < unknown, `${market}: a real large loss must score below an unknown return`);
+  }
+});
+
 test('selection score is null for an entry with no metrics', () => {
   assert.equal(mod.metricScoreForSelection('NASDAQ 100', 'No Such Company Zzz', 'safe'), null);
   assert.equal(mod.metricScoreForSelection('NO_SUCH_MARKET', 'Apple', 'aggressive'), null);
