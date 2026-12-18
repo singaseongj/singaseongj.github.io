@@ -31,6 +31,11 @@
     .range-picker{ position:relative }
     .range-panel{ position:absolute; top:calc(100% + 8px); right:0; min-width:240px; background:#0f1530; border:1px solid #2a3560; border-radius:14px; padding:14px; display:flex; flex-direction:column; gap:12px; box-shadow:0 16px 36px rgba(0,0,0,0.45); z-index:50; color:#dfe7ff }
     .range-panel[hidden]{ display:none }
+    @media (max-width: 480px){
+      /* The form is placed against the toolbar, which spans the screen, not against its own button. */
+      .range-picker{ position:static }
+      .range-panel{ left:0; right:0; min-width:0 }
+    }
     .range-panel h3{ margin:0; font-size:13px }
     .range-fields{ display:flex; flex-direction:column; gap:10px }
     .range-panel label{ display:flex; flex-direction:column; gap:6px; font-size:12px; color:#b9c4ff }
@@ -47,8 +52,10 @@
     main{ max-width:1100px; margin:16px auto 40px; padding:0 16px; display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); gap:16px }
     .card{ background:var(--card); border:1px solid #233060; border-radius:16px; padding:14px 14px 8px; box-shadow:0 0 0 1px #0003 inset }
     .card h2{ margin:0 0 8px; font-size:16px }
-    .stat{ font-size:12px; color:#c8d3ff; margin-bottom:6px; display:flex; flex-direction:column; gap:2px }
-    canvas{ width:100% !important; height:220px !important }
+    /* Three lines are reserved: the third (선택) appears only while a chart point is highlighted. */
+    .stat{ font-size:12px; line-height:1.4; min-height:calc(3 * 1.4em + 4px); color:#c8d3ff; margin-bottom:6px; display:flex; flex-direction:column; gap:2px }
+    /* Chart.js sizes the canvas to this box. A forced CSS height on the canvas itself made it draw at one size and show at another. */
+    .chart-box{ position:relative; height:220px }
     .legend{ font-size:12px; color:#c8d3ff; margin-top:6px }
     .footer{ max-width:1100px; margin:0 auto 40px; padding:0 16px; color:#a9b6ff; font-size:12px }
     .muted{ color:var(--muted) }
@@ -389,52 +396,26 @@
       return { from: start, to: end };
     }
 
-    function getSixMonthBucket(date) {
-      if (!(date instanceof Date)) return null;
-      const year = date.getUTCFullYear();
-      const month = date.getUTCMonth();
-      if (!Number.isFinite(year) || !Number.isFinite(month)) return null;
-      const half = month < 6 ? 0 : 1;
-      return { year, half };
+    // KST calendar day of an ISO time, as "YYYY-MM-DD".
+    function kstDayKey(iso) {
+      const ms = Date.parse(iso);
+      if (!Number.isFinite(ms)) return null;
+      return new Date(ms + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
     }
 
-    function downsampleToSixMonths(points) {
+    // The last observed point of each KST day, oldest first. The full range uses it:
+    // every day keeps a real value, so highs and lows are not lost.
+    function downsampleToDaily(points) {
       if (!Array.isArray(points) || points.length === 0) return [];
-      const bucketMap = new Map();
+      const lastOfDay = new Map();
       for (const point of points) {
         if (!point || typeof point.t !== 'string' || typeof point.v !== 'number') continue;
-        const dt = new Date(point.t);
-        if (Number.isNaN(dt.getTime())) continue;
-        const bucket = getSixMonthBucket(dt);
-        if (!bucket) continue;
-        const key = `${bucket.year}-${bucket.half}`;
-        let entry = bucketMap.get(key);
-        if (!entry) {
-          entry = { year: bucket.year, half: bucket.half, earliest: null, latest: null };
-          bucketMap.set(key, entry);
-        }
-        const safePoint = { t: point.t, v: point.v };
-        if (!entry.earliest || dt < entry.earliest.date) {
-          entry.earliest = { date: dt, point: safePoint };
-        }
-        if (!entry.latest || dt > entry.latest.date) {
-          entry.latest = { date: dt, point: safePoint };
-        }
+        const day = kstDayKey(point.t);
+        if (!day) continue;
+        const kept = lastOfDay.get(day);
+        if (!kept || Date.parse(point.t) >= Date.parse(kept.t)) lastOfDay.set(day, { t: point.t, v: point.v });
       }
-
-      const aggregated = Array.from(bucketMap.values())
-        .sort((a, b) => (a.year === b.year ? a.half - b.half : a.year - b.year))
-        .flatMap(entry => {
-          const arr = [];
-          if (entry.earliest) arr.push(entry.earliest.point);
-          if (entry.latest && entry.latest.point.t !== entry.earliest?.point.t) {
-            arr.push(entry.latest.point);
-          }
-          return arr;
-        })
-        .sort((a, b) => new Date(a.t) - new Date(b.t));
-
-      return aggregated.length ? aggregated : points;
+      return Array.from(lastOfDay.values()).sort((a, b) => Date.parse(a.t) - Date.parse(b.t));
     }
 
     function normalizePoint(p) {
@@ -465,7 +446,7 @@
 
     function filterByRange(points, range) {
       if (!Array.isArray(points) || points.length === 0) return [];
-      if (range === 'all') return downsampleToSixMonths(points);
+      if (range === 'all') return downsampleToDaily(points);
       if (range === 'custom') {
         const bounds = getCustomRangeBounds();
         if (!bounds) return [];
@@ -519,17 +500,26 @@
           x: {
             type: 'linear',
             grid: { color: '#233060', lineWidth: 0.7 },
+            // Evenly spaced ticks from the first to the last time, at least 80 px apart, so the
+            // date labels never run into each other on a narrow card.
+            afterBuildTicks: function(scale) {
+              if (!Number.isFinite(scale.min) || !Number.isFinite(scale.max) || scale.max <= scale.min) return;
+              const count = Math.max(2, Math.min(6, Math.floor(scale.width / 80) + 1));
+              const step = (scale.max - scale.min) / (count - 1);
+              scale.ticks = Array.from({ length: count }, (_, i) => ({ value: scale.min + step * i }));
+            },
             ticks: {
               color: '#cfe1ff',
               padding: 6,
-              maxTicksLimit: 14,
+              autoSkip: false,
               callback: function(value) {
                 const date = new Date(value);
-                return date.toLocaleDateString('ko-KR', {
-                  month: 'short',
-                  day: 'numeric',
-                  timeZone: 'Asia/Seoul'
-                });
+                // this is the x scale. A long axis names the year, a short one the day.
+                const spanDays = (this.max - this.min) / 86400000;
+                const format = spanDays > 300
+                  ? { year: '2-digit', month: 'short', timeZone: 'Asia/Seoul' }
+                  : { month: 'short', day: 'numeric', timeZone: 'Asia/Seoul' };
+                return date.toLocaleDateString('ko-KR', format);
               }
             }
           },
@@ -942,7 +932,7 @@
         card.innerHTML = `
           <h2>${meta.title}</h2>
           <div class="stat" id="stat-${meta.key}">로딩 중...</div>
-          <canvas id="chart-${meta.key}" aria-label="${meta.title} 차트" role="img"></canvas>
+          <div class="chart-box"><canvas id="chart-${meta.key}" aria-label="${meta.title} 차트" role="img"></canvas></div>
           <div class="legend muted">단위: ${meta.unit} (KST)</div>`;
         grid.appendChild(card);
 
