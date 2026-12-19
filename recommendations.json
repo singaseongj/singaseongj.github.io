@@ -109,31 +109,31 @@
     ],
     "aggressive": [
       {
-        "name": "데브시스터즈",
-        "sector": "커뮤니케이션서비스",
-        "ticker": "194480.KQ",
-        "searchUrl": "https://www.google.com/search?q=%EB%8D%B0%EB%B8%8C%EC%8B%9C%EC%8A%A4%ED%84%B0%EC%A6%88",
-        "score": 86,
+        "name": "HLB생명과학",
+        "sector": "헬스케어",
+        "ticker": "067630.KQ",
+        "searchUrl": "https://www.google.com/search?q=HLB%EC%83%9D%EB%AA%85%EA%B3%BC%ED%95%99",
+        "score": 85,
         "reasons": {
           "reputationScore": 0,
           "topKeywords": [],
           "signals": {
             "sentiment": 0,
             "blog": 0,
-            "naver": 0.16
+            "naver": 0.43
           }
         },
-        "currentPrice": 9700,
+        "currentPrice": 2055,
         "priceAsOf": "2026-12-18T00:00:00.000Z",
-        "price1yAgo": 29950,
+        "price1yAgo": 3685,
         "price1yDate": "2025-12-19T00:00:00.000Z",
         "priceCurrency": "KRW"
       },
       {
-        "name": "레이크머티리얼즈",
+        "name": "솔브레인",
         "sector": "소재",
-        "ticker": "281740.KQ",
-        "searchUrl": "https://www.google.com/search?q=%EB%A0%88%EC%9D%B4%ED%81%AC%EB%A8%B8%ED%8B%B0%EB%A6%AC%EC%96%BC%EC%A6%88",
+        "ticker": "357780.KQ",
+        "searchUrl": "https://www.google.com/search?q=%EC%86%94%EB%B8%8C%EB%A0%88%EC%9D%B8",
         "score": 86,
         "reasons": {
           "reputationScore": 0,
@@ -141,12 +141,33 @@
           "signals": {
             "sentiment": 0,
             "blog": 0,
-            "naver": 0.09
+            "naver": 0.06
           }
         },
-        "currentPrice": 13850,
+        "currentPrice": 239500,
         "priceAsOf": "2026-12-18T00:00:00.000Z",
-        "price1yAgo": 14040,
+        "price1yAgo": 256500,
+        "price1yDate": "2025-12-19T00:00:00.000Z",
+        "priceCurrency": "KRW"
+      },
+      {
+        "name": "에코프로",
+        "sector": "산업재",
+        "ticker": "086520.KQ",
+        "searchUrl": "https://www.google.com/search?q=%EC%97%90%EC%BD%94%ED%94%84%EB%A1%9C",
+        "score": 84,
+        "reasons": {
+          "reputationScore": 0,
+          "topKeywords": [],
+          "signals": {
+            "sentiment": 0,
+            "blog": 0,
+            "naver": 0.08
+          }
+        },
+        "currentPrice": 72000,
+        "priceAsOf": "2026-12-18T00:00:00.000Z",
+        "price1yAgo": 96800,
         "price1yDate": "2025-12-19T00:00:00.000Z",
         "priceCurrency": "KRW"
       },
@@ -168,27 +189,6 @@
         "currentPrice": 48350,
         "priceAsOf": "2026-12-18T00:00:00.000Z",
         "price1yAgo": 54400,
-        "price1yDate": "2025-12-19T00:00:00.000Z",
-        "priceCurrency": "KRW"
-      },
-      {
-        "name": "헬스케어",
-        "sector": "헬스케어",
-        "ticker": "028300.KQ",
-        "searchUrl": "https://www.google.com/search?q=%ED%97%AC%EC%8A%A4%EC%BC%80%EC%96%B4",
-        "score": 86,
-        "reasons": {
-          "reputationScore": 0,
-          "topKeywords": [],
-          "signals": {
-            "sentiment": 0,
-            "blog": 0,
-            "naver": 0.56
-          }
-        },
-        "currentPrice": 27600,
-        "priceAsOf": "2026-12-18T00:00:00.000Z",
-        "price1yAgo": 46350,
         "price1yDate": "2025-12-19T00:00:00.000Z",
         "priceCurrency": "KRW"
       },
@@ -260,34 +260,13 @@
         "priceCurrency": "KRW"
       },
       {
-        "name": "기아",
-        "sector": null,
-        "ticker": "000270.KS",
-        "searchUrl": "https://www.google.com/search?q=%EA%B8%B0%EC%95%84",
-        "score": 90,
-        "reasons": {
-          "reputationScore": 0.5487804878048781,
-          "topKeywords": [],
-          "signals": {
-            "sentiment": 0.1,
-            "blog": 1,
-            "naver": 0.28
-          }
-        },
-        "currentPrice": 96300,
-        "priceAsOf": "2026-12-18T00:00:00.000Z",
-        "price1yAgo": 121000,
-        "price1yDate": "2025-12-19T00:00:00.000Z",
-        "priceCurrency": "KRW"
-      },
-      {
         "name": "삼성전자",
         "sector": null,
         "ticker": "005930.KS",
         "searchUrl": "https://www.google.com/search?q=%EC%82%BC%EC%84%B1%EC%A0%84%EC%9E%90",
         "score": 90,
         "reasons": {
-          "reputationScore": 0.5487804878048781,
+          "reputationScore": 0.55,
           "topKeywords": [],
           "signals": {
             "sentiment": 0.1,
@@ -302,23 +281,44 @@
         "priceCurrency": "KRW"
       },
       {
-        "name": "현대해상",
+        "name": "유한양행",
         "sector": null,
-        "ticker": "001450.KS",
-        "searchUrl": "https://www.google.com/search?q=%ED%98%84%EB%8C%80%ED%95%B4%EC%83%81",
+        "ticker": "000100.KS",
+        "searchUrl": "https://www.google.com/search?q=%EC%9C%A0%ED%95%9C%EC%96%91%ED%96%89",
         "score": 90,
         "reasons": {
           "reputationScore": 0.55,
           "topKeywords": [],
           "signals": {
-            "sentiment": 0.19,
+            "sentiment": 0.2,
             "blog": 1,
-            "naver": 0.44
+            "naver": 0.13
           }
         },
-        "currentPrice": 43700,
+        "currentPrice": 74800,
         "priceAsOf": "2026-12-18T00:00:00.000Z",
-        "price1yAgo": 30300,
+        "price1yAgo": 116400,
+        "price1yDate": "2025-12-19T00:00:00.000Z",
+        "priceCurrency": "KRW"
+      },
+      {
+        "name": "하이트진로",
+        "sector": null,
+        "ticker": "000080.KS",
+        "searchUrl": "https://www.google.com/search?q=%ED%95%98%EC%9D%B4%ED%8A%B8%EC%A7%84%EB%A1%9C",
+        "score": 90,
+        "reasons": {
+          "reputationScore": 0.55,
+          "topKeywords": [],
+          "signals": {
+            "sentiment": 0.05,
+            "blog": 1,
+            "naver": 0.3
+          }
+        },
+        "currentPrice": 15930,
+        "priceAsOf": "2026-12-18T00:00:00.000Z",
+        "price1yAgo": 19020,
         "price1yDate": "2025-12-19T00:00:00.000Z",
         "priceCurrency": "KRW"
       }
@@ -449,7 +449,7 @@
           }
         },
         "currentPrice": 806.37,
-        "priceAsOf": "2026-12-19T16:35:03.692Z",
+        "priceAsOf": "2026-12-19T20:55:30.246Z",
         "price1yAgo": 265.9200134277344,
         "price1yDate": "2025-12-19T14:30:00.000Z",
         "priceCurrency": "USD"
@@ -470,7 +470,7 @@
           }
         },
         "currentPrice": 141.22,
-        "priceAsOf": "2026-12-19T16:35:03.692Z",
+        "priceAsOf": "2026-12-19T20:55:30.246Z",
         "price1yAgo": 180.99000549316406,
         "price1yDate": "2025-12-19T14:30:00.000Z",
         "priceCurrency": "USD"
@@ -491,7 +491,7 @@
           }
         },
         "currentPrice": 71.8,
-        "priceAsOf": "2026-12-19T16:35:03.692Z",
+        "priceAsOf": "2026-12-19T20:55:30.246Z",
         "price1yAgo": 55.209999084472656,
         "price1yDate": "2025-12-19T14:30:00.000Z",
         "priceCurrency": "USD"
@@ -512,34 +512,13 @@
           }
         },
         "currentPrice": 165.71,
-        "priceAsOf": "2026-12-19T16:35:03.692Z",
+        "priceAsOf": "2026-12-19T20:55:30.246Z",
         "price1yAgo": 169.57000732421875,
         "price1yDate": "2025-12-19T14:30:00.000Z",
         "priceCurrency": "USD"
       }
     ],
     "aggressive": [
-      {
-        "name": "Coca-Cola Europacific Partners",
-        "sector": null,
-        "ticker": "CCEP",
-        "searchUrl": "https://www.google.com/search?q=Coca-Cola%20Europacific%20Partners",
-        "score": 89,
-        "reasons": {
-          "reputationScore": 0,
-          "topKeywords": [],
-          "signals": {
-            "sentiment": 0,
-            "blog": 0,
-            "naver": 0.8
-          }
-        },
-        "currentPrice": 116.08,
-        "priceAsOf": "2026-12-19T16:35:03.692Z",
-        "price1yAgo": 92.13999938964844,
-        "price1yDate": "2025-12-19T14:30:00.000Z",
-        "priceCurrency": "USD"
-      },
       {
         "name": "Copart",
         "sector": "Industrials",
@@ -556,8 +535,29 @@
           }
         },
         "currentPrice": 32.31,
-        "priceAsOf": "2026-12-19T16:35:03.692Z",
+        "priceAsOf": "2026-12-19T20:55:30.246Z",
         "price1yAgo": 39.06999969482422,
+        "price1yDate": "2025-12-19T14:30:00.000Z",
+        "priceCurrency": "USD"
+      },
+      {
+        "name": "Old Dominion Freight Line",
+        "sector": "Industrials",
+        "ticker": "ODFL",
+        "searchUrl": "https://www.google.com/search?q=Old%20Dominion%20Freight%20Line",
+        "score": 89,
+        "reasons": {
+          "reputationScore": 0,
+          "topKeywords": [],
+          "signals": {
+            "sentiment": 0,
+            "blog": 0,
+            "naver": 0.8
+          }
+        },
+        "currentPrice": 168.94,
+        "priceAsOf": "2026-12-19T20:55:30.246Z",
+        "price1yAgo": 157.38999938964844,
         "price1yDate": "2025-12-19T14:30:00.000Z",
         "priceCurrency": "USD"
       },
@@ -577,7 +577,7 @@
           }
         },
         "currentPrice": 206.91,
-        "priceAsOf": "2026-12-19T16:35:03.692Z",
+        "priceAsOf": "2026-12-19T20:55:30.246Z",
         "price1yAgo": 218.02999877929688,
         "price1yDate": "2025-12-19T14:30:00.000Z",
         "priceCurrency": "USD"
@@ -602,7 +602,7 @@
           }
         },
         "currentPrice": 45.01,
-        "priceAsOf": "2026-12-19T16:35:03.692Z",
+        "priceAsOf": "2026-12-19T20:55:30.246Z",
         "price1yAgo": 95.61000061035156,
         "price1yDate": "2025-12-19T14:30:00.000Z",
         "priceCurrency": "USD"
@@ -623,7 +623,7 @@
           }
         },
         "currentPrice": 32.31,
-        "priceAsOf": "2026-12-19T16:35:03.692Z",
+        "priceAsOf": "2026-12-19T20:55:30.246Z",
         "price1yAgo": 39.06999969482422,
         "price1yDate": "2025-12-19T14:30:00.000Z",
         "priceCurrency": "USD"
@@ -644,7 +644,7 @@
           }
         },
         "currentPrice": 806.37,
-        "priceAsOf": "2026-12-19T16:35:03.692Z",
+        "priceAsOf": "2026-12-19T20:55:30.246Z",
         "price1yAgo": 265.9200134277344,
         "price1yDate": "2025-12-19T14:30:00.000Z",
         "priceCurrency": "USD"
@@ -665,7 +665,7 @@
           }
         },
         "currentPrice": 141.22,
-        "priceAsOf": "2026-12-19T16:35:03.692Z",
+        "priceAsOf": "2026-12-19T20:55:30.246Z",
         "price1yAgo": 180.99000549316406,
         "price1yDate": "2025-12-19T14:30:00.000Z",
         "priceCurrency": "USD"
@@ -686,7 +686,7 @@
           }
         },
         "currentPrice": 129.12,
-        "priceAsOf": "2026-12-19T16:35:03.692Z",
+        "priceAsOf": "2026-12-19T20:55:30.246Z",
         "price1yAgo": 111.23999786376953,
         "price1yDate": "2025-12-19T14:30:00.000Z",
         "priceCurrency": "USD"
@@ -709,7 +709,7 @@
           }
         },
         "currentPrice": 25.75,
-        "priceAsOf": "2026-12-19T16:35:03.692Z",
+        "priceAsOf": "2026-12-19T20:55:30.246Z",
         "price1yAgo": 18.959999084472656,
         "price1yDate": "2025-12-19T14:30:00.000Z",
         "priceCurrency": "USD"
@@ -730,7 +730,7 @@
           }
         },
         "currentPrice": 20.27,
-        "priceAsOf": "2026-12-19T16:35:03.692Z",
+        "priceAsOf": "2026-12-19T20:55:30.246Z",
         "price1yAgo": 15.989999771118164,
         "price1yDate": "2025-12-19T14:30:00.000Z",
         "priceCurrency": "USD"
@@ -751,12 +751,12 @@
           }
         },
         "currentPrice": 89.74,
-        "priceAsOf": "2026-12-19T16:35:03.692Z",
+        "priceAsOf": "2026-12-19T20:55:30.246Z",
         "price1yAgo": 71.66999816894531,
         "price1yDate": "2025-12-19T14:30:00.000Z",
         "priceCurrency": "USD"
       }
     ]
   },
-  "lastUpdated": "2026-12-20T01:35:12+09:00"
+  "lastUpdated": "2026-12-20T05:55:38+09:00"
 }
