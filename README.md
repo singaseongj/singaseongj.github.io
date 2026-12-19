@@ -45,7 +45,7 @@ The table lists each data file that the build or a page reads, the script that p
 | `summary.json`, `summary.md` | `node summarize-news.js` | `stock-recs.yml` | `stocks/index.html` (`summary.json`) |
 | `data/articles/<TICKER>.json` | `node build-articles.js` | `stock-recs.yml` | `stocks/index.html` |
 | `pools.json` | `node tools/buildPoolsTrendy.js` (`stock-recs.yml`) | `stock-recs.yml` | `fetchStockInfo.js` |
-| `pools-metrics.json` | `node tools/buildPoolsTrendy.js`, then `node fetchReturns.js` | `stock-recs.yml` | `stocks.html` (metric tooltips), `stocks/rationale.html` |
+| `pools-metrics.json` | `node tools/buildPoolsTrendy.js`, then `node fetchReturns.js` | `stock-recs.yml` | `fetchStockInfo.js` (candidate selection), `summarize-news.js`, `stocks/rationale.html` |
 | `data/finance_keywords.json` | `node stocks/generateFinanceKeywords.cjs`, then `node stocks/trimFinanceKeywords.cjs` | `stock-recs.yml` | `stocks/stockKeywords.cjs` |
 | `data/keyword_trends.csv` | No generator in this repo | None. `stock-recs.yml` stages it only if it already exists. | `stocks/keywords.html` |
 | `data/trend_log.json` | No generator in this repo | None | `stocks/keywords.html`, `stocks/stockKeywords.cjs` |

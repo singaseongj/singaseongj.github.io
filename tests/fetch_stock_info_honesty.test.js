@@ -90,6 +90,60 @@ test('attractiveness score stays on the 80 to 100 scale for the worst and the be
   }
 });
 
+test('a return of -100 % counts as unknown in the score, not as the worst possible return', () => {
+  // -100 % is what a missing close used to produce. A real fall, however large, stays above -100 %.
+  const base = { vol20: 0.02, turnover: 0.8, adv20: 5e8, naverPopularity: 0.5 };
+  for (const [market, ticker] of SCORE_MARKETS) {
+    const score = metrics => mod.recalculateAttractivenessScoreByRegion(market, ticker, metrics, 'x');
+    const unknown = score({ ...base, ret5: null, ret20: null });
+    assert.equal(score({ ...base, ret5: -100, ret20: -100 }), unknown, `${market}: -100 % must score like an unknown return`);
+    assert.equal(score({ ...base, ret5: -180, ret20: -100.5 }), unknown, `${market}: a loss beyond -100 % must score like an unknown return`);
+    assert.ok(score({ ...base, ret5: -60, ret20: -60 }) < unknown, `${market}: a real large loss must score below an unknown return`);
+  }
+});
+
+const NO_PRICE_FIGURES = { ret5: null, ret20: null, vol20: null, turnover: null, adv20: null };
+
+test('measuredPriceMetrics computes a pick\'s figures from bars that it asks to be fetched now', async () => {
+  const closes = Array.from({ length: 25 }, (_, i) => 100 + i);
+  const volumes = Array.from({ length: 25 }, (_, i) => 1000 + i * 10);
+  const calls = [];
+  const candles = async (ticker, opts) => {
+    calls.push({ ticker, opts });
+    return { c: closes, v: volumes, source: 'test' };
+  };
+  const figures = await mod.measuredPriceMetrics('005930.KS', { candles });
+  assert.deepEqual(calls, [{ ticker: '005930.KS', opts: { fresh: true } }]);
+  assert.deepEqual(Object.keys(figures), ['ret5', 'ret20', 'vol20', 'turnover', 'adv20']);
+  // The last close is 124: 119 five bars earlier and 104 twenty bars earlier.
+  assert.ok(Math.abs(figures.ret5 - (5 / 119) * 100) < 1e-12);
+  assert.ok(Math.abs(figures.ret20 - (20 / 104) * 100) < 1e-12);
+  assert.ok(figures.vol20 > 0 && figures.turnover > 0 && figures.adv20 > 0);
+});
+
+test('measuredPriceMetrics gives unknown figures, never stored or invented ones, when bars are missing', async () => {
+  let asked = 0;
+  // No ticker: nothing is asked.
+  assert.deepEqual(await mod.measuredPriceMetrics('', { candles: async () => { asked += 1; return null; } }), NO_PRICE_FIGURES);
+  assert.equal(asked, 0);
+  // No provider answered.
+  assert.deepEqual(await mod.measuredPriceMetrics('AAPL', { candles: async () => null }), NO_PRICE_FIGURES);
+  // Too few bars for the 20-day figures.
+  const short = { c: Array.from({ length: 20 }, (_, i) => 100 + i), v: Array(20).fill(1000) };
+  assert.deepEqual(await mod.measuredPriceMetrics('AAPL', { candles: async () => short }), NO_PRICE_FIGURES);
+  // The reader fails.
+  const warnings = [];
+  const originalWarn = console.warn;
+  console.warn = (...args) => warnings.push(args.join(' '));
+  try {
+    assert.deepEqual(await mod.measuredPriceMetrics('AAPL', { candles: async () => { throw new Error('reader failed'); } }), NO_PRICE_FIGURES);
+  } finally {
+    console.warn = originalWarn;
+  }
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /AAPL.*reader failed/);
+});
+
 test('selection score is null for an entry with no metrics', () => {
   assert.equal(mod.metricScoreForSelection('NASDAQ 100', 'No Such Company Zzz', 'safe'), null);
   assert.equal(mod.metricScoreForSelection('NO_SUCH_MARKET', 'Apple', 'aggressive'), null);

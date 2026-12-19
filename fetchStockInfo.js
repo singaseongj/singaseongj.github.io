@@ -15,6 +15,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { nowKSTISO } from './utils/time.js';
 import { SCORE_MIN, SCORE_MAX } from './tools/validate-recs.js';
+import { computeCandleMetrics, nearestPricedBarIndex, sanitizeReturn } from './src/data/candleMetrics.js';
+import { getCandles } from './src/data/candles.js';
 import { fetchByTickers } from './src/data/quotes.js';
 import {
   hasKisCredentials,
@@ -265,19 +267,11 @@ async function fetchHistoricalPriceYahoo(ticker, targetDate) {
     : [];
   if (!timestamps.length || !closes.length) throw new Error('empty historical data');
   const targetSec = Math.floor(targetMs / 1000);
-  let bestIdx = -1;
-  let bestDiff = Infinity;
-  for (let i = 0; i < timestamps.length; i++) {
-    const price = Number(closes[i]);
-    if (!Number.isFinite(price)) continue;
-    const diff = Math.abs(timestamps[i] - targetSec);
-    if (diff < bestDiff) {
-      bestDiff = diff;
-      bestIdx = i;
-    }
-  }
+  // A bar without a close (Yahoo sends null for one that is not final) is skipped. Number(null) is 0,
+  // so such a bar used to be picked as the nearest one and its 0 was then thrown away as "no price".
+  const bestIdx = nearestPricedBarIndex(timestamps, closes, targetSec);
   if (bestIdx === -1) throw new Error('no valid historical price');
-  return { price: Number(closes[bestIdx]), timestamp: timestamps[bestIdx] * 1000 };
+  return { price: closes[bestIdx], timestamp: timestamps[bestIdx] * 1000 };
 }
 
 async function fetchHistoricalPricesYahooBatch(tickers, targetDate) {
@@ -1394,6 +1388,38 @@ function hasMetricValues(metrics) {
   return Boolean(metrics) && typeof metrics === 'object' && Object.keys(metrics).length > 0;
 }
 
+// The price figures that the score reads from daily bars.
+const CANDLE_FIELDS = ['ret5', 'ret20', 'vol20', 'turnover', 'adv20'];
+
+/**
+ * Price figures of one pick from daily bars fetched now, as { ret5, ret20, vol20, turnover, adv20 }.
+ * A field is null when it cannot be computed, and every field is null when no provider answers.
+ *
+ * The pool metrics file is not used for these: its bars can be days old, and it fills a missing
+ * return from the previous run, the sector median or zero. A pick's published score and returns
+ * must come from measured prices, or count as unknown.
+ * candles is for tests. By default the candle reader fetches the bars.
+ */
+export async function measuredPriceMetrics(ticker, { candles = getCandles } = {}) {
+  const unknown = Object.fromEntries(CANDLE_FIELDS.map(field => [field, null]));
+  if (!ticker) return unknown;
+  try {
+    const series = await candles(ticker, { fresh: true });
+    if (!series) return unknown;
+    const computed = computeCandleMetrics(series.c, series.v);
+    return Object.fromEntries(CANDLE_FIELDS.map(field => [field, Number.isFinite(computed[field]) ? computed[field] : null]));
+  } catch (err) {
+    console.warn(`[RETURNS] ${ticker}: no fresh daily bars (${err?.message || err})`);
+    return unknown;
+  }
+}
+
+// A return in % rounded to two decimals for the output file, or null.
+function roundedReturn(value) {
+  const clean = sanitizeReturn(value);
+  return clean === null ? null : Math.round(clean * 100) / 100;
+}
+
 // 매력점수 is shown on the SCORE_MIN to SCORE_MAX scale (80-100). The formulas below reach 82 to 99.
 // Attractiveness score (80-100) computed from real metrics. Missing metrics give null (unknown): there is
 // no random or default number, and the score does not depend on the name. Callers rank a null score
@@ -1407,8 +1433,8 @@ export function recalculateAttractivenessScoreByRegion(market = '', ticker = '',
 }
 
 function calculateKoreanStockScore(metrics, seedKey = '') {
-  const ret5Score = normalizeFinancialMetric(metrics.ret5, { min: -20, max: 30 });
-  const ret20Score = normalizeFinancialMetric(metrics.ret20, { min: -10, max: 15 });
+  const ret5Score = normalizeFinancialMetric(sanitizeReturn(metrics.ret5), { min: -20, max: 30 });
+  const ret20Score = normalizeFinancialMetric(sanitizeReturn(metrics.ret20), { min: -10, max: 15 });
   const vol20Score = normalizeVolatility(metrics.vol20);
   const turnoverScore = normalizeFinancialMetric(metrics.turnover, { min: 0.3, max: 1.5 });
   const adv20Score = normalizeADV(metrics.adv20);
@@ -1480,8 +1506,8 @@ function calculateUSStockScore(metrics, seedKey = '') {
     1
   );
 
-  const ret5Score = normalizeFinancialMetric(metrics.ret5, { min: -20, max: 30 });
-  const ret20Score = normalizeFinancialMetric(metrics.ret20, { min: -10, max: 15 });
+  const ret5Score = normalizeFinancialMetric(sanitizeReturn(metrics.ret5), { min: -20, max: 30 });
+  const ret20Score = normalizeFinancialMetric(sanitizeReturn(metrics.ret20), { min: -10, max: 15 });
   const vol20Score = normalizeVolatility(metrics.vol20);
   const adv20Score = normalizeADV(metrics.adv20);
   const financialComposite = clamp(
@@ -2166,6 +2192,42 @@ function stripLegalSuffixForDedup(name) {
     .trim();
 }
 
+/**
+ * One key per company, so a ticker and the company's name count as the same candidate.
+ * A pool can hold a company twice, as "CPRT" and as "Copart". Ranked as two candidates,
+ * both could be chosen, and the later ticker de-duplication then left the list short.
+ *
+ * The key is the ticker when the name resolves to one: through the pool metrics entry,
+ * TICKER_MAP, the static map (which holds the index member names), the same maps after
+ * the legal suffix is stripped, or because the name is itself an index symbol. Otherwise
+ * it is the normalized name.
+ *
+ * deps is for tests. By default the module's own maps are used.
+ */
+export function companyKeyForName(market, name, deps = null) {
+  const raw = typeof name === 'string' ? name.trim() : '';
+  if (!raw) return '';
+  const metricsFor = deps?.metricsFor ?? getMetricsForEntry;
+  const tickerMap = deps?.tickerMap ?? TICKER_MAP;
+  const staticMap = deps?.staticMap ?? STATIC_MAP;
+  const indexSymbols = deps?.indexSymbols ?? INDEX_SYMBOL_SET;
+
+  const resolve = text => tickerMap[text] || tickerMap[normalizeKey(text)] || staticMap[normalizeKey(text)];
+  const metrics = metricsFor(market, raw);
+  const mapped = metrics?.sym || metrics?.ticker || resolve(raw);
+  if (mapped) return normalizeMetricKey(canonSymbol(mapped));
+
+  const stripped = stripLegalSuffixForDedup(raw);
+  if (stripped && stripped !== raw) {
+    const mappedStripped = resolve(stripped);
+    if (mappedStripped) return normalizeMetricKey(canonSymbol(mappedStripped));
+  }
+
+  const canon = canonSymbol(raw);
+  if (indexSymbols.has(canon) || looksLikeTickerShape(canon)) return normalizeMetricKey(canon);
+  return normalizeMetricKey(stripped || raw);
+}
+
 function dedupeMarketBuckets(marketData = {}) {
   const canonKey = entry => {
     const raw = typeof entry === 'string' ? entry : entry?.name;
@@ -2251,13 +2313,8 @@ async function tryFetchAndEnrich() {
       : [];
 
 
-    const candidateKey = (entry) => {
-      const name = typeof entry === 'string' ? entry : entry?.name;
-      if (!name) return '';
-      const metrics = getMetricsForEntry(market, name);
-      const ticker = metrics?.sym || metrics?.ticker || TICKER_MAP[name] || TICKER_MAP[normalizeKey(name)] || '';
-      return ticker ? normalizeMetricKey(canonSymbol(ticker)) : normalizeMetricKey(name);
-    };
+    // Candidates are compared by company, not by spelling: see companyKeyForName.
+    const candidateKey = (entry) => companyKeyForName(market, typeof entry === 'string' ? entry : entry?.name);
     const uniqueCandidates = (items = []) => {
       const seen = new Set();
       const out = [];
@@ -2296,10 +2353,10 @@ async function tryFetchAndEnrich() {
     const chosenSafe = rankedSafe.slice(0, 5).map(x => x.entry);
     data[market].safe = chosenSafe.map(n => (typeof n === 'string' ? { name: n } : n));
 
-    const safeNameSet = new Set(chosenSafe.map(n => normalizeMetricKey(typeof n === 'string' ? n : n?.name)));
+    const safeKeySet = new Set(chosenSafe.map(candidateKey));
     const rankedAggr = rankByMetricScore(uniqueCandidates(combinedAggressive).filter(n => {
       const nm = typeof n === 'string' ? n : n?.name;
-      return !safeNameSet.has(normalizeMetricKey(nm)) && !isTooLargeForAggressive(market, nm);
+      return !safeKeySet.has(candidateKey(n)) && !isTooLargeForAggressive(market, nm);
     }), 'aggressive');
     const chosenAggr = rankedAggr.slice(0, 5).map(x => x.entry);
 
@@ -2324,30 +2381,30 @@ async function tryFetchAndEnrich() {
       const lowestSafe = safeWithScore
         .filter(s => Number.isFinite(s.score))
         .sort((a, b) => a.score - b.score || a.idx - b.idx)
-        .find(s => !normalizeMetricKey(s.name).includes(normalizeMetricKey(ag.name)) && normalizeMetricKey(s.name) !== normalizeMetricKey(ag.name));
+        .find(s => !normalizeMetricKey(s.name).includes(normalizeMetricKey(ag.name)) && candidateKey(s.name) !== candidateKey(ag.name));
       if (!lowestSafe) continue;
       if (isLargeCapSafeCandidate(market, lowestSafe.name)) continue;
       if (!(Number.isFinite(ag.score) && Number.isFinite(lowestSafe.score) && ag.score > lowestSafe.score)) continue;
 
-      const safeIdx = safeWithScore.findIndex(x => normalizeMetricKey(x.name) === normalizeMetricKey(lowestSafe.name));
+      const safeIdx = safeWithScore.findIndex(x => candidateKey(x.name) === candidateKey(lowestSafe.name));
       if (safeIdx === -1) continue;
       const demoted = safeWithScore[safeIdx];
       safeWithScore[safeIdx] = { ...ag };
       aggrWithScore = aggrWithScore
-        .filter(x => normalizeMetricKey(x.name) !== normalizeMetricKey(ag.name))
+        .filter(x => candidateKey(x.name) !== candidateKey(ag.name))
         .concat([{ ...demoted }]);
     }
 
     const finalSafe = safeWithScore.slice(0, 5).map(x => x.entry);
-    const finalSafeSet = new Set(finalSafe.map(x => normalizeMetricKey(toName(x))));
+    const finalSafeSet = new Set(finalSafe.map(x => candidateKey(toName(x))));
     let finalAggrScored = aggrWithScore
-      .filter(x => !finalSafeSet.has(normalizeMetricKey(x.name)))
+      .filter(x => !finalSafeSet.has(candidateKey(x.name)))
       .sort(byScoreDescLast);
     if (finalAggrScored.length < 5) {
-      const already = new Set(finalAggrScored.map(x => normalizeMetricKey(x.name)));
+      const already = new Set(finalAggrScored.map(x => candidateKey(x.name)));
       const extraAggressive = rankByMetricScore(uniqueCandidates([...poolsAggressive, ...metricNamesForMarket(market)]), 'aggressive')
-        .filter(x => !finalSafeSet.has(normalizeMetricKey(x.name)))
-        .filter(x => !already.has(normalizeMetricKey(x.name)))
+        .filter(x => !finalSafeSet.has(candidateKey(x.name)))
+        .filter(x => !already.has(candidateKey(x.name)))
         .filter(x => !isTooLargeForAggressive(market, x.name));
       finalAggrScored = finalAggrScored.concat(extraAggressive);
     }
@@ -2420,8 +2477,12 @@ async function tryFetchAndEnrich() {
           const news = ticker ? (newsFeatures[ticker] || {}) : {};
           const trend = ticker ? (naverTrends[ticker] || {}) : {};
           const metrics = getMetricsForEntry(market, ticker || rawName) || getMetricsForEntry(market, rawName);
+          // The price figures come from bars fetched now. They replace the pool file's figures,
+          // also when they are unknown: a stored or filled-in return is never scored as today's.
+          const measured = await measuredPriceMetrics(ticker);
           const enrichedMetrics = {
             ...metrics,
+            ...measured,
             ...(newsFeatures[ticker] || {}),
             ...(naverTrends[ticker] || {})
           };
@@ -2456,6 +2517,9 @@ async function tryFetchAndEnrich() {
             ticker,
             searchUrl,
             score: baseScore,
+            // 5-day and 20-day change in %, from the same bars as the score. null when unknown.
+            ret5: roundedReturn(measured.ret5),
+            ret20: roundedReturn(measured.ret20),
             reasons: {
               reputationScore,
               topKeywords,
@@ -2471,8 +2535,10 @@ async function tryFetchAndEnrich() {
         } catch (err) {
           console.error(`[ERROR] ${rawName}: ${err.message}`);
           const metrics = getMetricsForEntry(market, ticker || rawName) || getMetricsForEntry(market, rawName);
+          // No fresh bars were read for this pick, so its price figures count as unknown.
           const enrichedMetrics = {
             ...metrics,
+            ...Object.fromEntries(CANDLE_FIELDS.map(field => [field, null])),
             ...(newsFeatures[ticker] || {}),
             ...(naverTrends[ticker] || {})
           };
