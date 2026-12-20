@@ -1,6 +1,6 @@
 # Stock News Summary (no-LLM)
 
-- Generated: **2026-12-20T11:17:34+09:00 (KST)**
+- Generated: **2026-12-20T12:42:15+09:00 (KST)**
 - Sources: recommendations.json, pools-metrics.json, data/news-features.json
 
 ## KOSDAQ
@@ -22,12 +22,13 @@
 - Earnings window (±10d): **No**
 - News search: https://www.google.com/search?q=%EB%8B%A4%EC%9A%B0%EB%8D%B0%EC%9D%B4%ED%83%80
 
-**동운아나텍** (094170.KQ)
+**루닛** (328130.KQ)
 
-- News (7d): **0**  — momentum: **none**, sentiment: **unknown**
-- Returns: 5d **5.0%**, 20d **23.2%**; volatility (20d): **unknown**
+- News (7d): **0**  — momentum: **none**, sentiment: **slightly positive (0.00)**
+- Returns: 5d **19.8%**, 20d **22.4%**; volatility (20d): **unknown**
 - Earnings window (±10d): **No**
-- News search: https://www.google.com/search?q=%EB%8F%99%EC%9A%B4%EC%95%84%EB%82%98%ED%85%8D
+- Sector: **헬스케어**
+- News search: https://www.google.com/search?q=%EB%A3%A8%EB%8B%9B
 
 **알테오젠** (196170.KQ)
 
@@ -37,21 +38,29 @@
 - Sector: **헬스케어**
 - News search: https://www.google.com/search?q=%EC%95%8C%ED%85%8C%EC%98%A4%EC%A0%A0
 
-**와이지엔터테인먼트** (122870.KQ)
+**카카오게임즈** (293490.KQ)
 
-- News (7d): **0**  — momentum: **none**, sentiment: **unknown**
-- Returns: 5d **-3.4%**, 20d **-3.8%**; volatility (20d): **unknown**
+- News (7d): **0**  — momentum: **none**, sentiment: **slightly positive (0.00)**
+- Returns: 5d **-12.7%**, 20d **-11.9%**; volatility (20d): **unknown**
 - Earnings window (±10d): **No**
-- News search: https://www.google.com/search?q=%EC%99%80%EC%9D%B4%EC%A7%80%EC%97%94%ED%84%B0%ED%85%8C%EC%9D%B8%EB%A8%BC%ED%8A%B8
+- Sector: **커뮤니케이션서비스**
+- News search: https://www.google.com/search?q=%EC%B9%B4%EC%B9%B4%EC%98%A4%EA%B2%8C%EC%9E%84%EC%A6%88
 
 ### AGGRESSIVE (5)
 
-**브이엠** (089970.KQ)
+**HK이노엔** (195940.KQ)
 
 - News (7d): **0**  — momentum: **none**, sentiment: **slightly positive (0.00)**
-- Returns: 5d **7.7%**, 20d **-3.6%**; volatility (20d): **unknown**
+- Returns: 5d **5.5%**, 20d **10.0%**; volatility (20d): **unknown**
 - Earnings window (±10d): **No**
-- News search: https://www.google.com/search?q=%EB%B8%8C%EC%9D%B4%EC%97%A0
+- News search: https://www.google.com/search?q=HK%EC%9D%B4%EB%85%B8%EC%97%94
+
+**씨젠** (096530.KQ)
+
+- News (7d): **0**  — momentum: **none**, sentiment: **slightly positive (0.00)**
+- Returns: 5d **3.0%**, 20d **8.1%**; volatility (20d): **unknown**
+- Earnings window (±10d): **No**
+- News search: https://www.google.com/search?q=%EC%94%A8%EC%A0%A0
 
 **와이씨** (232140.KQ)
 
@@ -74,13 +83,6 @@
 - Earnings window (±10d): **No**
 - News search: https://www.google.com/search?q=%ED%94%84%EB%A1%9C%ED%8B%B0%EB%82%98
 
-**하나머티리얼즈** (166090.KQ)
-
-- News (7d): **0**  — momentum: **none**, sentiment: **slightly positive (0.00)**
-- Returns: 5d **8.3%**, 20d **3.1%**; volatility (20d): **unknown**
-- Earnings window (±10d): **No**
-- News search: https://www.google.com/search?q=%ED%95%98%EB%82%98%EB%A8%B8%ED%8B%B0%EB%A6%AC%EC%96%BC%EC%A6%88
-
 ## KOSPI
 
 ### SAFE (5)
@@ -101,13 +103,13 @@
 - Sector: **정보기술**
 - News search: https://www.google.com/search?q=SK%ED%95%98%EC%9D%B4%EB%8B%89%EC%8A%A4
 
-**삼성전기** (009150.KS)
+**녹십자** (006280.KS)
 
-- News (7d): **20** (blogs: 10) — momentum: **very high**, sentiment: **slightly positive (0.10)**
-- Returns: 5d **9.2%**, 20d **26.2%**; volatility (20d): **unknown**
+- News (7d): **20** (blogs: 10) — momentum: **very high**, sentiment: **slightly positive (0.05)**
+- Returns: 5d **0.4%**, 20d **-6.5%**; volatility (20d): **unknown**
 - Earnings window (±10d): **No**
-- Sector: **정보기술**
-- News search: https://www.google.com/search?q=%EC%82%BC%EC%84%B1%EC%A0%84%EA%B8%B0
+- Sector: **헬스케어**
+- News search: https://www.google.com/search?q=%EB%85%B9%EC%8B%AD%EC%9E%90
 
 **삼성전자** (005930.KS)
 
@@ -117,13 +119,13 @@
 - Sector: **정보기술**
 - News search: https://www.google.com/search?q=%EC%82%BC%EC%84%B1%EC%A0%84%EC%9E%90
 
-**호텔신라** (008770.KS)
+**현대해상** (001450.KS)
 
-- News (7d): **20** (blogs: 10) — momentum: **very high**, sentiment: **slightly positive (0.15)**
-- Returns: 5d **-1.7%**, 20d **-7.5%**; volatility (20d): **unknown**
+- News (7d): **20** (blogs: 10) — momentum: **very high**, sentiment: **slightly positive (0.19)**
+- Returns: 5d **18.9%**, 20d **31.2%**; volatility (20d): **unknown**
 - Earnings window (±10d): **No**
-- Sector: **경기소비재**
-- News search: https://www.google.com/search?q=%ED%98%B8%ED%85%94%EC%8B%A0%EB%9D%BC
+- Sector: **금융**
+- News search: https://www.google.com/search?q=%ED%98%84%EB%8C%80%ED%95%B4%EC%83%81
 
 ### AGGRESSIVE (5)
 
@@ -211,20 +213,20 @@
 
 ### AGGRESSIVE (5)
 
-**Coca-Cola Europacific Partners** (CCEP)
+**Amgen** (AMGN)
 
 - News (7d): **0**  — momentum: **none**, sentiment: **slightly positive (0.00)**
-- Returns: 5d **-1.0%**, 20d **-0.1%**; volatility (20d): **unknown**
+- Returns: 5d **0.7%**, 20d **8.4%**; volatility (20d): **unknown**
 - Earnings window (±10d): **No**
-- Sector: **Consumer Staples**
-- News search: https://www.google.com/search?q=Coca-Cola%20Europacific%20Partners
+- Sector: **Health Care**
+- News search: https://www.google.com/search?q=Amgen
 
 **Idexx Laboratories** (IDXX)
 
 - News (7d): **0**  — momentum: **none**, sentiment: **slightly positive (0.00)**
 - Returns: 5d **0.0%**, 20d **3.1%**; volatility (20d): **unknown**
 - Earnings window (±10d): **No**
-- Sector: **Healthcare**
+- Sector: **Health Care**
 - News search: https://www.google.com/search?q=Idexx%20Laboratories
 
 **NXP Semiconductors** (NXPI)
@@ -232,7 +234,7 @@
 - News (7d): **0**  — momentum: **none**, sentiment: **slightly positive (0.00)**
 - Returns: 5d **8.6%**, 20d **8.7%**; volatility (20d): **unknown**
 - Earnings window (±10d): **No**
-- Sector: **Technology**
+- Sector: **Information Technology**
 - News search: https://www.google.com/search?q=NXP%20Semiconductors
 
 **O'Reilly Automotive** (ORLY)
@@ -255,21 +257,13 @@
 
 ### SAFE (5)
 
-**Air Products** (APD)
+**American Water Works** (AWK)
 
 - News (7d): **0**  — momentum: **none**, sentiment: **slightly positive (0.00)**
-- Returns: 5d **-1.7%**, 20d **-4.8%**; volatility (20d): **unknown**
+- Returns: 5d **-2.5%**, 20d **3.8%**; volatility (20d): **unknown**
 - Earnings window (±10d): **No**
-- Sector: **Materials**
-- News search: https://www.google.com/search?q=Air%20Products
-
-**Carrier Global** (CARR)
-
-- News (7d): **0**  — momentum: **none**, sentiment: **slightly positive (0.00)**
-- Returns: 5d **-1.9%**, 20d **-4.5%**; volatility (20d): **unknown**
-- Earnings window (±10d): **No**
-- Sector: **Industrials**
-- News search: https://www.google.com/search?q=Carrier%20Global
+- Sector: **Utilities**
+- News search: https://www.google.com/search?q=American%20Water%20Works
 
 **Coca-Cola Company (The)** (KO)
 
@@ -295,15 +289,15 @@
 - Sector: **Financials**
 - News search: https://www.google.com/search?q=Moody's%20Corporation
 
-### AGGRESSIVE (5)
-
-**American Water Works** (AWK)
+**Thermo Fisher Scientific** (TMO)
 
 - News (7d): **0**  — momentum: **none**, sentiment: **slightly positive (0.00)**
-- Returns: 5d **-2.5%**, 20d **3.8%**; volatility (20d): **unknown**
+- Returns: 5d **6.1%**, 20d **3.4%**; volatility (20d): **unknown**
 - Earnings window (±10d): **No**
-- Sector: **Utilities**
-- News search: https://www.google.com/search?q=American%20Water%20Works
+- Sector: **Healthcare**
+- News search: https://www.google.com/search?q=Thermo%20Fisher%20Scientific
+
+### AGGRESSIVE (5)
 
 **Baxter International** (BAX)
 
@@ -312,6 +306,14 @@
 - Earnings window (±10d): **No**
 - Sector: **Healthcare**
 - News search: https://www.google.com/search?q=Baxter%20International
+
+**Bunge Global** (BG)
+
+- News (7d): **0**  — momentum: **none**, sentiment: **slightly positive (0.00)**
+- Returns: 5d **-0.9%**, 20d **-5.1%**; volatility (20d): **unknown**
+- Earnings window (±10d): **No**
+- Sector: **Consumer Staples**
+- News search: https://www.google.com/search?q=Bunge%20Global
 
 **Healthpeak Properties** (DOC)
 
