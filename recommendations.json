@@ -48,13 +48,36 @@
         "priceCurrency": "KRW"
       },
       {
-        "name": "아이티엠반도체",
+        "name": "루닛",
+        "sector": "헬스케어",
+        "ticker": "328130.KQ",
+        "searchUrl": "https://www.google.com/search?q=%EB%A3%A8%EB%8B%9B",
+        "score": 88,
+        "ret5": 19.79,
+        "ret20": 22.38,
+        "reasons": {
+          "reputationScore": 0,
+          "topKeywords": [],
+          "signals": {
+            "sentiment": 0,
+            "blog": 0,
+            "naver": 0
+          }
+        },
+        "currentPrice": 19850,
+        "priceAsOf": "2026-12-18T00:00:00.000Z",
+        "price1yAgo": 20502.419921875,
+        "price1yDate": "2025-12-22T00:00:00.000Z",
+        "priceCurrency": "KRW"
+      },
+      {
+        "name": "씨아이에스",
         "sector": null,
-        "ticker": "084850.KQ",
-        "searchUrl": "https://www.google.com/search?q=%EC%95%84%EC%9D%B4%ED%8B%B0%EC%97%A0%EB%B0%98%EB%8F%84%EC%B2%B4",
+        "ticker": "222080.KQ",
+        "searchUrl": "https://www.google.com/search?q=%EC%94%A8%EC%95%84%EC%9D%B4%EC%97%90%EC%8A%A4",
         "score": 87,
-        "ret5": -0.96,
-        "ret20": 37.35,
+        "ret5": 5.69,
+        "ret20": 21.8,
         "reasons": {
           "reputationScore": 0.5,
           "topKeywords": [],
@@ -64,9 +87,9 @@
             "naver": 0
           }
         },
-        "currentPrice": 6160,
+        "currentPrice": 7430,
         "priceAsOf": "2026-12-18T00:00:00.000Z",
-        "price1yAgo": 10130,
+        "price1yAgo": 6950,
         "price1yDate": "2025-12-22T00:00:00.000Z",
         "priceCurrency": "KRW"
       },
@@ -92,29 +115,6 @@
         "price1yAgo": 338076.9375,
         "price1yDate": "2025-12-22T00:00:00.000Z",
         "priceCurrency": "KRW"
-      },
-      {
-        "name": "제이앤티씨",
-        "sector": null,
-        "ticker": "204270.KQ",
-        "searchUrl": "https://www.google.com/search?q=%EC%A0%9C%EC%9D%B4%EC%95%A4%ED%8B%B0%EC%94%A8",
-        "score": 89,
-        "ret5": 27.11,
-        "ret20": 35.38,
-        "reasons": {
-          "reputationScore": 0,
-          "topKeywords": [],
-          "signals": {
-            "sentiment": 0,
-            "blog": 0,
-            "naver": 0.06
-          }
-        },
-        "currentPrice": 21850,
-        "priceAsOf": "2026-12-18T00:00:00.000Z",
-        "price1yAgo": 20100,
-        "price1yDate": "2025-12-22T00:00:00.000Z",
-        "priceCurrency": "KRW"
       }
     ],
     "aggressive": [
@@ -138,29 +138,6 @@
         "currentPrice": 42450,
         "priceAsOf": "2026-12-18T00:00:00.000Z",
         "price1yAgo": 52100,
-        "price1yDate": "2025-12-22T00:00:00.000Z",
-        "priceCurrency": "KRW"
-      },
-      {
-        "name": "동운아나텍",
-        "sector": null,
-        "ticker": "094170.KQ",
-        "searchUrl": "https://www.google.com/search?q=%EB%8F%99%EC%9A%B4%EC%95%84%EB%82%98%ED%85%8D",
-        "score": 87,
-        "ret5": 5.03,
-        "ret20": 23.16,
-        "reasons": {
-          "reputationScore": 0.5,
-          "topKeywords": [],
-          "signals": {
-            "sentiment": 0,
-            "blog": 0,
-            "naver": 0
-          }
-        },
-        "currentPrice": 20900,
-        "priceAsOf": "2026-12-18T00:00:00.000Z",
-        "price1yAgo": 27400,
         "price1yDate": "2025-12-22T00:00:00.000Z",
         "priceCurrency": "KRW"
       },
@@ -211,6 +188,29 @@
         "priceCurrency": "KRW"
       },
       {
+        "name": "제이앤티씨",
+        "sector": null,
+        "ticker": "204270.KQ",
+        "searchUrl": "https://www.google.com/search?q=%EC%A0%9C%EC%9D%B4%EC%95%A4%ED%8B%B0%EC%94%A8",
+        "score": 89,
+        "ret5": 27.11,
+        "ret20": 35.38,
+        "reasons": {
+          "reputationScore": 0,
+          "topKeywords": [],
+          "signals": {
+            "sentiment": 0,
+            "blog": 0,
+            "naver": 0.06
+          }
+        },
+        "currentPrice": 21850,
+        "priceAsOf": "2026-12-18T00:00:00.000Z",
+        "price1yAgo": 20100,
+        "price1yDate": "2025-12-22T00:00:00.000Z",
+        "priceCurrency": "KRW"
+      },
+      {
         "name": "프로티나",
         "sector": null,
         "ticker": "468530.KQ",
@@ -224,7 +224,7 @@
           "signals": {
             "sentiment": 0,
             "blog": 0,
-            "naver": 0.01
+            "naver": 0
           }
         },
         "currentPrice": 83200,
@@ -491,7 +491,7 @@
           }
         },
         "currentPrice": 324.33,
-        "priceAsOf": "2026-12-20T16:53:25.608Z",
+        "priceAsOf": "2026-12-20T21:09:21.690Z",
         "price1yAgo": 314.9100036621094,
         "price1yDate": "2025-12-19T14:30:00.000Z",
         "priceCurrency": "USD"
@@ -514,7 +514,7 @@
           }
         },
         "currentPrice": 32.31,
-        "priceAsOf": "2026-12-20T16:53:25.608Z",
+        "priceAsOf": "2026-12-20T21:09:21.690Z",
         "price1yAgo": 39.06999969482422,
         "price1yDate": "2025-12-19T14:30:00.000Z",
         "priceCurrency": "USD"
@@ -537,7 +537,7 @@
           }
         },
         "currentPrice": 156.56,
-        "priceAsOf": "2026-12-20T16:53:25.608Z",
+        "priceAsOf": "2026-12-20T21:09:21.690Z",
         "price1yAgo": 124.29000091552734,
         "price1yDate": "2025-12-19T14:30:00.000Z",
         "priceCurrency": "USD"
@@ -560,7 +560,7 @@
           }
         },
         "currentPrice": 417.49,
-        "priceAsOf": "2026-12-20T16:53:25.608Z",
+        "priceAsOf": "2026-12-20T21:09:21.690Z",
         "price1yAgo": 572.469970703125,
         "price1yDate": "2025-12-19T14:30:00.000Z",
         "priceCurrency": "USD"
@@ -583,7 +583,7 @@
           }
         },
         "currentPrice": 487.45,
-        "priceAsOf": "2026-12-20T16:53:25.608Z",
+        "priceAsOf": "2026-12-20T21:09:21.690Z",
         "price1yAgo": 186.8800048828125,
         "price1yDate": "2025-12-19T14:30:00.000Z",
         "priceCurrency": "USD"
@@ -591,31 +591,31 @@
     ],
     "aggressive": [
       {
-        "name": "Amgen",
-        "sector": "Health Care",
-        "ticker": "AMGN",
-        "searchUrl": "https://www.google.com/search?q=Amgen",
-        "score": 89,
-        "ret5": 0.68,
-        "ret20": 8.37,
+        "name": "Coca-Cola Europacific Partners",
+        "sector": "Consumer Staples",
+        "ticker": "CCEP",
+        "searchUrl": "https://www.google.com/search?q=Coca-Cola%20Europacific%20Partners",
+        "score": 90,
+        "ret5": -1.04,
+        "ret20": -0.15,
         "reasons": {
           "reputationScore": 0,
           "topKeywords": [],
           "signals": {
             "sentiment": 0,
             "blog": 0,
-            "naver": 0.2
+            "naver": 0.8
           }
         },
-        "currentPrice": 475.54,
-        "priceAsOf": "2026-12-20T16:53:25.608Z",
-        "price1yAgo": 327.3800048828125,
+        "currentPrice": 116.08,
+        "priceAsOf": "2026-12-20T21:09:21.690Z",
+        "price1yAgo": 92.13999938964844,
         "price1yDate": "2025-12-19T14:30:00.000Z",
         "priceCurrency": "USD"
       },
       {
         "name": "Idexx Laboratories",
-        "sector": "Health Care",
+        "sector": "Healthcare",
         "ticker": "IDXX",
         "searchUrl": "https://www.google.com/search?q=Idexx%20Laboratories",
         "score": 90,
@@ -631,14 +631,14 @@
           }
         },
         "currentPrice": 710.73,
-        "priceAsOf": "2026-12-20T16:53:25.608Z",
+        "priceAsOf": "2026-12-20T21:09:21.690Z",
         "price1yAgo": 700.3400268554688,
         "price1yDate": "2025-12-19T14:30:00.000Z",
         "priceCurrency": "USD"
       },
       {
         "name": "NXP Semiconductors",
-        "sector": "Information Technology",
+        "sector": "Technology",
         "ticker": "NXPI",
         "searchUrl": "https://www.google.com/search?q=NXP%20Semiconductors",
         "score": 91,
@@ -654,7 +654,7 @@
           }
         },
         "currentPrice": 273.59,
-        "priceAsOf": "2026-12-20T16:53:25.608Z",
+        "priceAsOf": "2026-12-20T21:09:21.690Z",
         "price1yAgo": 226.27000427246094,
         "price1yDate": "2025-12-19T14:30:00.000Z",
         "priceCurrency": "USD"
@@ -677,7 +677,7 @@
           }
         },
         "currentPrice": 86.23,
-        "priceAsOf": "2026-12-20T16:53:25.608Z",
+        "priceAsOf": "2026-12-20T21:09:21.690Z",
         "price1yAgo": 91,
         "price1yDate": "2025-12-19T14:30:00.000Z",
         "priceCurrency": "USD"
@@ -700,7 +700,7 @@
           }
         },
         "currentPrice": 168.94,
-        "priceAsOf": "2026-12-20T16:53:25.608Z",
+        "priceAsOf": "2026-12-20T21:09:21.690Z",
         "price1yAgo": 157.38999938964844,
         "price1yDate": "2025-12-19T14:30:00.000Z",
         "priceCurrency": "USD"
@@ -727,7 +727,7 @@
           }
         },
         "currentPrice": 153.86,
-        "priceAsOf": "2026-12-20T16:53:25.608Z",
+        "priceAsOf": "2026-12-20T21:09:21.690Z",
         "price1yAgo": 130.25,
         "price1yDate": "2025-12-19T14:30:00.000Z",
         "priceCurrency": "USD"
@@ -750,7 +750,7 @@
           }
         },
         "currentPrice": 93.38,
-        "priceAsOf": "2026-12-20T16:53:25.608Z",
+        "priceAsOf": "2026-12-20T21:09:21.690Z",
         "price1yAgo": 70.05999755859375,
         "price1yDate": "2025-12-19T14:30:00.000Z",
         "priceCurrency": "USD"
@@ -773,7 +773,7 @@
           }
         },
         "currentPrice": 32.31,
-        "priceAsOf": "2026-12-20T16:53:25.608Z",
+        "priceAsOf": "2026-12-20T21:09:21.690Z",
         "price1yAgo": 39.06999969482422,
         "price1yDate": "2025-12-19T14:30:00.000Z",
         "priceCurrency": "USD"
@@ -796,7 +796,7 @@
           }
         },
         "currentPrice": 471.27,
-        "priceAsOf": "2026-12-20T16:53:25.608Z",
+        "priceAsOf": "2026-12-20T21:09:21.690Z",
         "price1yAgo": 503.0799865722656,
         "price1yDate": "2025-12-19T14:30:00.000Z",
         "priceCurrency": "USD"
@@ -819,7 +819,7 @@
           }
         },
         "currentPrice": 712.39,
-        "priceAsOf": "2026-12-20T16:53:25.608Z",
+        "priceAsOf": "2026-12-20T21:09:21.690Z",
         "price1yAgo": 567.8300170898438,
         "price1yDate": "2025-12-19T14:30:00.000Z",
         "priceCurrency": "USD"
@@ -844,7 +844,7 @@
           }
         },
         "currentPrice": 25.75,
-        "priceAsOf": "2026-12-20T16:53:25.608Z",
+        "priceAsOf": "2026-12-20T21:09:21.690Z",
         "price1yAgo": 18.959999084472656,
         "price1yDate": "2025-12-19T14:30:00.000Z",
         "priceCurrency": "USD"
@@ -867,7 +867,7 @@
           }
         },
         "currentPrice": 20.27,
-        "priceAsOf": "2026-12-20T16:53:25.608Z",
+        "priceAsOf": "2026-12-20T21:09:21.690Z",
         "price1yAgo": 15.989999771118164,
         "price1yDate": "2025-12-19T14:30:00.000Z",
         "priceCurrency": "USD"
@@ -890,7 +890,7 @@
           }
         },
         "currentPrice": 107.15,
-        "priceAsOf": "2026-12-20T16:53:25.608Z",
+        "priceAsOf": "2026-12-20T21:09:21.690Z",
         "price1yAgo": 156.1999969482422,
         "price1yDate": "2025-12-19T14:30:00.000Z",
         "priceCurrency": "USD"
@@ -913,7 +913,7 @@
           }
         },
         "currentPrice": 115.69,
-        "priceAsOf": "2026-12-20T16:53:25.608Z",
+        "priceAsOf": "2026-12-20T21:09:21.690Z",
         "price1yAgo": 79.69999694824219,
         "price1yDate": "2025-12-19T14:30:00.000Z",
         "priceCurrency": "USD"
@@ -936,12 +936,12 @@
           }
         },
         "currentPrice": 88.56,
-        "priceAsOf": "2026-12-20T16:53:25.608Z",
+        "priceAsOf": "2026-12-20T21:09:21.690Z",
         "price1yAgo": 81.58999633789062,
         "price1yDate": "2025-12-19T14:30:00.000Z",
         "priceCurrency": "USD"
       }
     ]
   },
-  "lastUpdated": "2026-12-21T01:55:26+09:00"
+  "lastUpdated": "2026-12-21T06:09:30+09:00"
 }
