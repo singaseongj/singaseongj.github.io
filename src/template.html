@@ -164,7 +164,7 @@
   <section id="portfolioRecommendations" aria-labelledby="portfolioRecsTitle">
     <h2 id="portfolioRecsTitle" data-i18n="portfolioRecs">포트폴리오 추천</h2>
     <p class="score-scale">종목 옆 숫자는 매력점수(80~100점) / 최근가격 / 1년 전 가격 순서입니다. <a href="stocks/rationale.html">계산식 보기</a></p>
-    <p class="pick-note" data-i18n="pickNote">안전주는 인기도를 반영한 대형주(미국 시장은 시가총액도 반영), 공격주는 시가총액을 제외한 키워드와 인기도를 기반으로 한 종목입니다.</p>
+    <p class="pick-note" data-i18n="pickNote">종목은 검색 인기도, 뉴스 반응, 거래량과 20일 수익률로 고릅니다. 미국 시장에서는 시가총액이 클수록 안전주에 유리하고, 공격주는 최근 상승세를 더 반영하며 시가총액 2,000억 달러 이상인 종목은 제외합니다.</p>
     <div id="loading" class="loading" role="status" hidden>
       <span class="visually-hidden" data-i18n="recsLoading">추천 종목을 불러오는 중입니다.</span>
       <ul class="skeleton" aria-hidden="true"><li></li><li></li><li></li></ul>
@@ -240,7 +240,7 @@
         cachedData: '(저장된 데이터)',
         safe: '안전주',
         aggressive: '공격주',
-        pickNote: '안전주는 인기도를 반영한 대형주(미국 시장은 시가총액도 반영), 공격주는 시가총액을 제외한 키워드와 인기도를 기반으로 한 종목입니다.',
+        pickNote: '종목은 검색 인기도, 뉴스 반응, 거래량과 20일 수익률로 고릅니다. 미국 시장에서는 시가총액이 클수록 안전주에 유리하고, 공격주는 최근 상승세를 더 반영하며 시가총액 2,000억 달러 이상인 종목은 제외합니다.',
         priceDayNote: '최근가격 기준일: {day}',
         return5d: '5일 {value}',
         return20d: '20일 {value}',
