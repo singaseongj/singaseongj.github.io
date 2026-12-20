@@ -25,11 +25,34 @@
         "priceCurrency": "KRW"
       },
       {
+        "name": "나노신소재",
+        "sector": "소재",
+        "ticker": "121600.KQ",
+        "searchUrl": "https://www.google.com/search?q=%EB%82%98%EB%85%B8%EC%8B%A0%EC%86%8C%EC%9E%AC",
+        "score": 88,
+        "ret5": 13.46,
+        "ret20": 37.59,
+        "reasons": {
+          "reputationScore": 0,
+          "topKeywords": [],
+          "signals": {
+            "sentiment": 0,
+            "blog": 0,
+            "naver": 0.01
+          }
+        },
+        "currentPrice": 80900,
+        "priceAsOf": "2026-12-18T00:00:00.000Z",
+        "price1yAgo": 52600,
+        "price1yDate": "2025-12-19T00:00:00.000Z",
+        "priceCurrency": "KRW"
+      },
+      {
         "name": "다우데이타",
         "sector": null,
         "ticker": "032190.KQ",
         "searchUrl": "https://www.google.com/search?q=%EB%8B%A4%EC%9A%B0%EB%8D%B0%EC%9D%B4%ED%83%80",
-        "score": 91,
+        "score": 90,
         "ret5": 29.85,
         "ret20": 60.71,
         "reasons": {
@@ -52,7 +75,7 @@
         "sector": "헬스케어",
         "ticker": "328130.KQ",
         "searchUrl": "https://www.google.com/search?q=%EB%A3%A8%EB%8B%9B",
-        "score": 89,
+        "score": 88,
         "ret5": 19.79,
         "ret20": 22.38,
         "reasons": {
@@ -75,7 +98,7 @@
         "sector": "헬스케어",
         "ticker": "196170.KQ",
         "searchUrl": "https://www.google.com/search?q=%EC%95%8C%ED%85%8C%EC%98%A4%EC%A0%A0",
-        "score": 88,
+        "score": 87,
         "ret5": 8.12,
         "ret20": 4.59,
         "reasons": {
@@ -90,29 +113,6 @@
         "currentPrice": 182400,
         "priceAsOf": "2026-12-18T00:00:00.000Z",
         "price1yAgo": 344615.375,
-        "price1yDate": "2025-12-19T00:00:00.000Z",
-        "priceCurrency": "KRW"
-      },
-      {
-        "name": "카카오게임즈",
-        "sector": "커뮤니케이션서비스",
-        "ticker": "293490.KQ",
-        "searchUrl": "https://www.google.com/search?q=%EC%B9%B4%EC%B9%B4%EC%98%A4%EA%B2%8C%EC%9E%84%EC%A6%88",
-        "score": 86,
-        "ret5": -12.68,
-        "ret20": -11.93,
-        "reasons": {
-          "reputationScore": 0,
-          "topKeywords": [],
-          "signals": {
-            "sentiment": 0,
-            "blog": 0,
-            "naver": 0.01
-          }
-        },
-        "currentPrice": 11290,
-        "priceAsOf": "2026-12-18T00:00:00.000Z",
-        "price1yAgo": 15430,
         "price1yDate": "2025-12-19T00:00:00.000Z",
         "priceCurrency": "KRW"
       }
@@ -215,7 +215,7 @@
         "sector": null,
         "ticker": "468530.KQ",
         "searchUrl": "https://www.google.com/search?q=%ED%94%84%EB%A1%9C%ED%8B%B0%EB%82%98",
-        "score": 89,
+        "score": 88,
         "ret5": 23.26,
         "ret20": 42.22,
         "reasons": {
@@ -261,6 +261,29 @@
         "priceCurrency": "KRW"
       },
       {
+        "name": "LG화학",
+        "sector": "에너지/화학",
+        "ticker": "051910.KS",
+        "searchUrl": "https://www.google.com/search?q=LG%ED%99%94%ED%95%99",
+        "score": 92,
+        "ret5": 8.54,
+        "ret20": 31.53,
+        "reasons": {
+          "reputationScore": 0.55,
+          "topKeywords": [],
+          "signals": {
+            "sentiment": 0.05,
+            "blog": 1,
+            "naver": 0.02
+          }
+        },
+        "currentPrice": 267000,
+        "priceAsOf": "2026-12-18T00:00:00.000Z",
+        "price1yAgo": 338500,
+        "price1yDate": "2025-12-19T00:00:00.000Z",
+        "priceCurrency": "KRW"
+      },
+      {
         "name": "SK하이닉스",
         "sector": "정보기술",
         "ticker": "000660.KS",
@@ -284,29 +307,6 @@
         "priceCurrency": "KRW"
       },
       {
-        "name": "녹십자",
-        "sector": "헬스케어",
-        "ticker": "006280.KS",
-        "searchUrl": "https://www.google.com/search?q=%EB%85%B9%EC%8B%AD%EC%9E%90",
-        "score": 91,
-        "ret5": 0.41,
-        "ret20": -6.54,
-        "reasons": {
-          "reputationScore": 0.55,
-          "topKeywords": [],
-          "signals": {
-            "sentiment": 0.05,
-            "blog": 1,
-            "naver": 0.05
-          }
-        },
-        "currentPrice": 121500,
-        "priceAsOf": "2026-12-18T00:00:00.000Z",
-        "price1yAgo": 167000,
-        "price1yDate": "2025-12-19T00:00:00.000Z",
-        "priceCurrency": "KRW"
-      },
-      {
         "name": "삼성전자",
         "sector": "정보기술",
         "ticker": "005930.KS",
@@ -315,7 +315,7 @@
         "ret5": 1.25,
         "ret20": -2.73,
         "reasons": {
-          "reputationScore": 0.55,
+          "reputationScore": 0.5487804878048781,
           "topKeywords": [],
           "signals": {
             "sentiment": 0.1,
@@ -330,25 +330,25 @@
         "priceCurrency": "KRW"
       },
       {
-        "name": "현대해상",
-        "sector": "금융",
-        "ticker": "001450.KS",
-        "searchUrl": "https://www.google.com/search?q=%ED%98%84%EB%8C%80%ED%95%B4%EC%83%81",
-        "score": 93,
-        "ret5": 18.91,
-        "ret20": 31.23,
+        "name": "카카오",
+        "sector": "커뮤니케이션서비스",
+        "ticker": "035720.KS",
+        "searchUrl": "https://www.google.com/search?q=%EC%B9%B4%EC%B9%B4%EC%98%A4",
+        "score": 91,
+        "ret5": -3.62,
+        "ret20": -5.65,
         "reasons": {
           "reputationScore": 0.55,
           "topKeywords": [],
           "signals": {
-            "sentiment": 0.19,
+            "sentiment": 0.05,
             "blog": 1,
-            "naver": 0.14
+            "naver": 0.02
           }
         },
-        "currentPrice": 43700,
+        "currentPrice": 29250,
         "priceAsOf": "2026-12-18T00:00:00.000Z",
-        "price1yAgo": 30300,
+        "price1yAgo": 58200,
         "price1yDate": "2025-12-19T00:00:00.000Z",
         "priceCurrency": "KRW"
       }
@@ -382,7 +382,7 @@
         "sector": null,
         "ticker": "353200.KS",
         "searchUrl": "https://www.google.com/search?q=%EB%8C%80%EB%8D%95%EC%A0%84%EC%9E%90",
-        "score": 88,
+        "score": 87,
         "ret5": 0.35,
         "ret20": 14.88,
         "reasons": {
@@ -424,25 +424,25 @@
         "priceCurrency": "KRW"
       },
       {
-        "name": "이마트",
-        "sector": "생활소비재",
-        "ticker": "139480.KS",
-        "searchUrl": "https://www.google.com/search?q=%EC%9D%B4%EB%A7%88%ED%8A%B8",
-        "score": 89,
-        "ret5": -6.41,
-        "ret20": 7.52,
+        "name": "삼성에스디에스",
+        "sector": "정보기술",
+        "ticker": "018260.KS",
+        "searchUrl": "https://www.google.com/search?q=%EC%82%BC%EC%84%B1%EC%97%90%EC%8A%A4%EB%94%94%EC%97%90%EC%8A%A4",
+        "score": 88,
+        "ret5": 2.71,
+        "ret20": 35.8,
         "reasons": {
           "reputationScore": 0,
           "topKeywords": [],
           "signals": {
             "sentiment": 0,
             "blog": 0,
-            "naver": 1
+            "naver": 0.02
           }
         },
-        "currentPrice": 68600,
+        "currentPrice": 284500,
         "priceAsOf": "2026-12-18T00:00:00.000Z",
-        "price1yAgo": 85500,
+        "price1yAgo": 171800,
         "price1yDate": "2025-12-19T00:00:00.000Z",
         "priceCurrency": "KRW"
       },
@@ -487,35 +487,12 @@
           "signals": {
             "sentiment": 0,
             "blog": 0,
-            "naver": 0.73
+            "naver": 0.91
           }
         },
         "currentPrice": 324.33,
-        "priceAsOf": "2026-12-20T03:42:05.705Z",
+        "priceAsOf": "2026-12-20T11:41:54.316Z",
         "price1yAgo": 314.9100036621094,
-        "price1yDate": "2025-12-19T14:30:00.000Z",
-        "priceCurrency": "USD"
-      },
-      {
-        "name": "Copart",
-        "sector": "Industrials",
-        "ticker": "CPRT",
-        "searchUrl": "https://www.google.com/search?q=Copart",
-        "score": 91,
-        "ret5": 0.91,
-        "ret20": 4.7,
-        "reasons": {
-          "reputationScore": 0,
-          "topKeywords": [],
-          "signals": {
-            "sentiment": 0,
-            "blog": 0,
-            "naver": 1
-          }
-        },
-        "currentPrice": 32.31,
-        "priceAsOf": "2026-12-20T03:42:05.705Z",
-        "price1yAgo": 39.06999969482422,
         "price1yDate": "2025-12-19T14:30:00.000Z",
         "priceCurrency": "USD"
       },
@@ -533,11 +510,11 @@
           "signals": {
             "sentiment": 0,
             "blog": 0,
-            "naver": 0.71
+            "naver": 0.88
           }
         },
         "currentPrice": 156.56,
-        "priceAsOf": "2026-12-20T03:42:05.705Z",
+        "priceAsOf": "2026-12-20T11:41:54.316Z",
         "price1yAgo": 124.29000091552734,
         "price1yDate": "2025-12-19T14:30:00.000Z",
         "priceCurrency": "USD"
@@ -556,83 +533,12 @@
           "signals": {
             "sentiment": 0,
             "blog": 0,
-            "naver": 0.68
+            "naver": 0.85
           }
         },
         "currentPrice": 417.49,
-        "priceAsOf": "2026-12-20T03:42:05.705Z",
+        "priceAsOf": "2026-12-20T11:41:54.316Z",
         "price1yAgo": 572.469970703125,
-        "price1yDate": "2025-12-19T14:30:00.000Z",
-        "priceCurrency": "USD"
-      },
-      {
-        "name": "Palo Alto Networks",
-        "sector": "Information Technology",
-        "ticker": "PANW",
-        "searchUrl": "https://www.google.com/search?q=Palo%20Alto%20Networks",
-        "score": 91,
-        "ret5": 10.83,
-        "ret20": 34.76,
-        "reasons": {
-          "reputationScore": 0,
-          "topKeywords": [],
-          "signals": {
-            "sentiment": 0,
-            "blog": 0,
-            "naver": 0.5
-          }
-        },
-        "currentPrice": 487.45,
-        "priceAsOf": "2026-12-20T03:42:05.705Z",
-        "price1yAgo": 186.8800048828125,
-        "price1yDate": "2025-12-19T14:30:00.000Z",
-        "priceCurrency": "USD"
-      }
-    ],
-    "aggressive": [
-      {
-        "name": "Amgen",
-        "sector": "Health Care",
-        "ticker": "AMGN",
-        "searchUrl": "https://www.google.com/search?q=Amgen",
-        "score": 89,
-        "ret5": 0.68,
-        "ret20": 8.37,
-        "reasons": {
-          "reputationScore": 0,
-          "topKeywords": [],
-          "signals": {
-            "sentiment": 0,
-            "blog": 0,
-            "naver": 0.2
-          }
-        },
-        "currentPrice": 475.54,
-        "priceAsOf": "2026-12-20T03:42:05.705Z",
-        "price1yAgo": 327.3800048828125,
-        "price1yDate": "2025-12-19T14:30:00.000Z",
-        "priceCurrency": "USD"
-      },
-      {
-        "name": "Idexx Laboratories",
-        "sector": "Health Care",
-        "ticker": "IDXX",
-        "searchUrl": "https://www.google.com/search?q=Idexx%20Laboratories",
-        "score": 90,
-        "ret5": 0.02,
-        "ret20": 3.06,
-        "reasons": {
-          "reputationScore": 0,
-          "topKeywords": [],
-          "signals": {
-            "sentiment": 0,
-            "blog": 0,
-            "naver": 0.57
-          }
-        },
-        "currentPrice": 710.73,
-        "priceAsOf": "2026-12-20T03:42:05.705Z",
-        "price1yAgo": 700.3400268554688,
         "price1yDate": "2025-12-19T14:30:00.000Z",
         "priceCurrency": "USD"
       },
@@ -650,12 +556,83 @@
           "signals": {
             "sentiment": 0,
             "blog": 0,
-            "naver": 0.73
+            "naver": 0.91
           }
         },
         "currentPrice": 273.59,
-        "priceAsOf": "2026-12-20T03:42:05.705Z",
+        "priceAsOf": "2026-12-20T11:41:54.316Z",
         "price1yAgo": 226.27000427246094,
+        "price1yDate": "2025-12-19T14:30:00.000Z",
+        "priceCurrency": "USD"
+      },
+      {
+        "name": "Palo Alto Networks",
+        "sector": "Information Technology",
+        "ticker": "PANW",
+        "searchUrl": "https://www.google.com/search?q=Palo%20Alto%20Networks",
+        "score": 91,
+        "ret5": 10.83,
+        "ret20": 34.76,
+        "reasons": {
+          "reputationScore": 0,
+          "topKeywords": [],
+          "signals": {
+            "sentiment": 0,
+            "blog": 0,
+            "naver": 0.62
+          }
+        },
+        "currentPrice": 487.45,
+        "priceAsOf": "2026-12-20T11:41:54.316Z",
+        "price1yAgo": 186.8800048828125,
+        "price1yDate": "2025-12-19T14:30:00.000Z",
+        "priceCurrency": "USD"
+      }
+    ],
+    "aggressive": [
+      {
+        "name": "Coca-Cola Europacific Partners",
+        "sector": "Consumer Staples",
+        "ticker": "CCEP",
+        "searchUrl": "https://www.google.com/search?q=Coca-Cola%20Europacific%20Partners",
+        "score": 88,
+        "ret5": -1.04,
+        "ret20": -0.15,
+        "reasons": {
+          "reputationScore": 0,
+          "topKeywords": [],
+          "signals": {
+            "sentiment": 0,
+            "blog": 0,
+            "naver": 0.3
+          }
+        },
+        "currentPrice": 116.08,
+        "priceAsOf": "2026-12-20T11:41:54.316Z",
+        "price1yAgo": 92.13999938964844,
+        "price1yDate": "2025-12-19T14:30:00.000Z",
+        "priceCurrency": "USD"
+      },
+      {
+        "name": "Idexx Laboratories",
+        "sector": "Healthcare",
+        "ticker": "IDXX",
+        "searchUrl": "https://www.google.com/search?q=Idexx%20Laboratories",
+        "score": 90,
+        "ret5": 0.02,
+        "ret20": 3.06,
+        "reasons": {
+          "reputationScore": 0,
+          "topKeywords": [],
+          "signals": {
+            "sentiment": 0,
+            "blog": 0,
+            "naver": 0.71
+          }
+        },
+        "currentPrice": 710.73,
+        "priceAsOf": "2026-12-20T11:41:54.316Z",
+        "price1yAgo": 700.3400268554688,
         "price1yDate": "2025-12-19T14:30:00.000Z",
         "priceCurrency": "USD"
       },
@@ -673,11 +650,11 @@
           "signals": {
             "sentiment": 0,
             "blog": 0,
-            "naver": 0.61
+            "naver": 0.76
           }
         },
         "currentPrice": 86.23,
-        "priceAsOf": "2026-12-20T03:42:05.705Z",
+        "priceAsOf": "2026-12-20T11:41:54.316Z",
         "price1yAgo": 91,
         "price1yDate": "2025-12-19T14:30:00.000Z",
         "priceCurrency": "USD"
@@ -696,12 +673,35 @@
           "signals": {
             "sentiment": 0,
             "blog": 0,
-            "naver": 0.8
+            "naver": 1
           }
         },
         "currentPrice": 168.94,
-        "priceAsOf": "2026-12-20T03:42:05.705Z",
+        "priceAsOf": "2026-12-20T11:41:54.316Z",
         "price1yAgo": 157.38999938964844,
+        "price1yDate": "2025-12-19T14:30:00.000Z",
+        "priceCurrency": "USD"
+      },
+      {
+        "name": "Paccar",
+        "sector": "Industrials",
+        "ticker": "PCAR",
+        "searchUrl": "https://www.google.com/search?q=Paccar",
+        "score": 89,
+        "ret5": -3.22,
+        "ret20": -0.52,
+        "reasons": {
+          "reputationScore": 0,
+          "topKeywords": [],
+          "signals": {
+            "sentiment": 0,
+            "blog": 0,
+            "naver": 0.54
+          }
+        },
+        "currentPrice": 103.61,
+        "priceAsOf": "2026-12-20T11:41:54.316Z",
+        "price1yAgo": 111.56999969482422,
         "price1yDate": "2025-12-19T14:30:00.000Z",
         "priceCurrency": "USD"
       }
@@ -709,6 +709,29 @@
   },
   "S&P 500": {
     "safe": [
+      {
+        "name": "Air Products",
+        "sector": "Materials",
+        "ticker": "APD",
+        "searchUrl": "https://www.google.com/search?q=Air%20Products",
+        "score": 90,
+        "ret5": -1.7,
+        "ret20": -4.78,
+        "reasons": {
+          "reputationScore": 0,
+          "topKeywords": [],
+          "signals": {
+            "sentiment": 0,
+            "blog": 0,
+            "naver": 0.9
+          }
+        },
+        "currentPrice": 289.32,
+        "priceAsOf": "2026-12-20T11:41:54.316Z",
+        "price1yAgo": 239.9600067138672,
+        "price1yDate": "2025-12-19T14:30:00.000Z",
+        "priceCurrency": "USD"
+      },
       {
         "name": "American Water Works",
         "sector": "Utilities",
@@ -723,12 +746,35 @@
           "signals": {
             "sentiment": 0,
             "blog": 0,
-            "naver": 0.92
+            "naver": 0.98
           }
         },
         "currentPrice": 153.86,
-        "priceAsOf": "2026-12-20T03:42:05.705Z",
+        "priceAsOf": "2026-12-20T11:41:54.316Z",
         "price1yAgo": 130.25,
+        "price1yDate": "2025-12-19T14:30:00.000Z",
+        "priceCurrency": "USD"
+      },
+      {
+        "name": "Carrier Global",
+        "sector": "Industrials",
+        "ticker": "CARR",
+        "searchUrl": "https://www.google.com/search?q=Carrier%20Global",
+        "score": 90,
+        "ret5": -1.95,
+        "ret20": -4.52,
+        "reasons": {
+          "reputationScore": 0,
+          "topKeywords": [],
+          "signals": {
+            "sentiment": 0,
+            "blog": 0,
+            "naver": 0.95
+          }
+        },
+        "currentPrice": 49.19,
+        "priceAsOf": "2026-12-20T11:41:54.316Z",
+        "price1yAgo": 53.77000045776367,
         "price1yDate": "2025-12-19T14:30:00.000Z",
         "priceCurrency": "USD"
       },
@@ -746,35 +792,12 @@
           "signals": {
             "sentiment": 0,
             "blog": 0,
-            "naver": 0.8
+            "naver": 0.85
           }
         },
         "currentPrice": 93.38,
-        "priceAsOf": "2026-12-20T03:42:05.705Z",
+        "priceAsOf": "2026-12-20T11:41:54.316Z",
         "price1yAgo": 70.05999755859375,
-        "price1yDate": "2025-12-19T14:30:00.000Z",
-        "priceCurrency": "USD"
-      },
-      {
-        "name": "Copart",
-        "sector": "Industrials",
-        "ticker": "CPRT",
-        "searchUrl": "https://www.google.com/search?q=Copart",
-        "score": 91,
-        "ret5": 0.91,
-        "ret20": 4.7,
-        "reasons": {
-          "reputationScore": 0,
-          "topKeywords": [],
-          "signals": {
-            "sentiment": 0,
-            "blog": 0,
-            "naver": 0.99
-          }
-        },
-        "currentPrice": 32.31,
-        "priceAsOf": "2026-12-20T03:42:05.705Z",
-        "price1yAgo": 39.06999969482422,
         "price1yDate": "2025-12-19T14:30:00.000Z",
         "priceCurrency": "USD"
       },
@@ -792,63 +815,17 @@
           "signals": {
             "sentiment": 0,
             "blog": 0,
-            "naver": 0.88
+            "naver": 0.94
           }
         },
         "currentPrice": 471.27,
-        "priceAsOf": "2026-12-20T03:42:05.705Z",
+        "priceAsOf": "2026-12-20T11:41:54.316Z",
         "price1yAgo": 503.0799865722656,
-        "price1yDate": "2025-12-19T14:30:00.000Z",
-        "priceCurrency": "USD"
-      },
-      {
-        "name": "Thermo Fisher Scientific",
-        "sector": "Healthcare",
-        "ticker": "TMO",
-        "searchUrl": "https://www.google.com/search?q=Thermo%20Fisher%20Scientific",
-        "score": 90,
-        "ret5": 6.11,
-        "ret20": 3.43,
-        "reasons": {
-          "reputationScore": 0,
-          "topKeywords": [],
-          "signals": {
-            "sentiment": 0,
-            "blog": 0,
-            "naver": 0.73
-          }
-        },
-        "currentPrice": 712.39,
-        "priceAsOf": "2026-12-20T03:42:05.705Z",
-        "price1yAgo": 567.8300170898438,
         "price1yDate": "2025-12-19T14:30:00.000Z",
         "priceCurrency": "USD"
       }
     ],
     "aggressive": [
-      {
-        "name": "Baxter International",
-        "sector": "Healthcare",
-        "ticker": "BAX",
-        "searchUrl": "https://www.google.com/search?q=Baxter%20International",
-        "score": 91,
-        "ret5": 0.63,
-        "ret20": 1.42,
-        "reasons": {
-          "reputationScore": 0,
-          "topKeywords": [],
-          "signals": {
-            "sentiment": 0,
-            "blog": 0,
-            "naver": 1
-          }
-        },
-        "currentPrice": 25.75,
-        "priceAsOf": "2026-12-20T03:42:05.705Z",
-        "price1yAgo": 18.959999084472656,
-        "price1yDate": "2025-12-19T14:30:00.000Z",
-        "priceCurrency": "USD"
-      },
       {
         "name": "Bunge Global",
         "sector": "Consumer Staples",
@@ -863,12 +840,35 @@
           "signals": {
             "sentiment": 0,
             "blog": 0,
-            "naver": 0.87
+            "naver": 0.93
           }
         },
         "currentPrice": 87.03,
-        "priceAsOf": "2026-12-20T03:42:05.705Z",
+        "priceAsOf": "2026-12-20T11:41:54.316Z",
         "price1yAgo": 91.47000122070312,
+        "price1yDate": "2025-12-19T14:30:00.000Z",
+        "priceCurrency": "USD"
+      },
+      {
+        "name": "BXP, Inc.",
+        "sector": "Real Estate",
+        "ticker": "BXP",
+        "searchUrl": "https://www.google.com/search?q=BXP%2C%20Inc.",
+        "score": 90,
+        "ret5": -0.43,
+        "ret20": 0.77,
+        "reasons": {
+          "reputationScore": 0,
+          "topKeywords": [],
+          "signals": {
+            "sentiment": 0,
+            "blog": 0,
+            "naver": 0.84
+          }
+        },
+        "currentPrice": 62.75,
+        "priceAsOf": "2026-12-20T11:41:54.316Z",
+        "price1yAgo": 68.70999908447266,
         "price1yDate": "2025-12-19T14:30:00.000Z",
         "priceCurrency": "USD"
       },
@@ -886,12 +886,35 @@
           "signals": {
             "sentiment": 0,
             "blog": 0,
-            "naver": 0.87
+            "naver": 0.93
           }
         },
         "currentPrice": 20.27,
-        "priceAsOf": "2026-12-20T03:42:05.705Z",
+        "priceAsOf": "2026-12-20T11:41:54.316Z",
         "price1yAgo": 15.989999771118164,
+        "price1yDate": "2025-12-19T14:30:00.000Z",
+        "priceCurrency": "USD"
+      },
+      {
+        "name": "NRG Energy",
+        "sector": "Utilities",
+        "ticker": "NRG",
+        "searchUrl": "https://www.google.com/search?q=NRG%20Energy",
+        "score": 92,
+        "ret5": 10.73,
+        "ret20": 14.17,
+        "reasons": {
+          "reputationScore": 0,
+          "topKeywords": [],
+          "signals": {
+            "sentiment": 0,
+            "blog": 0,
+            "naver": 0.94
+          }
+        },
+        "currentPrice": 107.15,
+        "priceAsOf": "2026-12-20T11:41:54.316Z",
+        "price1yAgo": 156.1999969482422,
         "price1yDate": "2025-12-19T14:30:00.000Z",
         "priceCurrency": "USD"
       },
@@ -909,39 +932,16 @@
           "signals": {
             "sentiment": 0,
             "blog": 0,
-            "naver": 0.94
+            "naver": 1
           }
         },
         "currentPrice": 115.69,
-        "priceAsOf": "2026-12-20T03:42:05.705Z",
+        "priceAsOf": "2026-12-20T11:41:54.316Z",
         "price1yAgo": 79.69999694824219,
-        "price1yDate": "2025-12-19T14:30:00.000Z",
-        "priceCurrency": "USD"
-      },
-      {
-        "name": "Solventum",
-        "sector": "Health Care",
-        "ticker": "SOLV",
-        "searchUrl": "https://www.google.com/search?q=Solventum",
-        "score": 91,
-        "ret5": 5.87,
-        "ret20": 3.22,
-        "reasons": {
-          "reputationScore": 0,
-          "topKeywords": [],
-          "signals": {
-            "sentiment": 0,
-            "blog": 0,
-            "naver": 0.85
-          }
-        },
-        "currentPrice": 88.56,
-        "priceAsOf": "2026-12-20T03:42:05.705Z",
-        "price1yAgo": 81.58999633789062,
         "price1yDate": "2025-12-19T14:30:00.000Z",
         "priceCurrency": "USD"
       }
     ]
   },
-  "lastUpdated": "2026-12-20T12:42:15+09:00"
+  "lastUpdated": "2026-12-20T20:42:03+09:00"
 }
