@@ -57,9 +57,11 @@ function headerIndex(headers, pattern) {
  * Reads the rows of a Wikipedia member table. The table with id "constituents"
  * is tried first, then every table of class "wikitable". Columns are found by
  * their header text, so a new or moved column does not shift the values.
+ * Returns { rows, skipped }: skipped counts the data rows that could not be read
+ * (merged or missing cells, an empty symbol or name).
  */
-export function parseWikiTable(html, columns) {
-  if (!html) return [];
+export function readWikiTable(html, columns) {
+  if (!html) return { rows: [], skipped: 0 };
   const $ = cheerio.load(html);
   const tables = [...$('table#constituents').toArray(), ...$('table.wikitable').toArray()];
   for (const table of tables) {
@@ -72,35 +74,52 @@ export function parseWikiTable(html, columns) {
     if (symbolAt < 0 || nameAt < 0) continue;
     const sectorAt = columns.sector ? headerIndex(headers, columns.sector) : -1;
     const out = [];
+    let skipped = 0;
     for (const row of rows) {
       if (row === headRow) continue;
       const cells = $(row).children('th, td').toArray();
       // A row with merged or missing cells cannot be read by position.
-      if (cells.length !== headers.length) continue;
-      if (cells.some(cell => $(cell).attr('colspan') || $(cell).attr('rowspan'))) continue;
+      if (cells.length !== headers.length || cells.some(cell => $(cell).attr('colspan') || $(cell).attr('rowspan'))) {
+        skipped += 1;
+        continue;
+      }
       const symbol = cellText($, cells[symbolAt]);
       const name = cellText($, cells[nameAt]);
       const sector = sectorAt >= 0 ? cellText($, cells[sectorAt]) : '';
-      if (!symbol || !name) continue;
+      if (!symbol || !name) {
+        skipped += 1;
+        continue;
+      }
       out.push({ symbol, name, sector: sector || null });
     }
-    if (out.length) return out;
+    if (out.length) return { rows: out, skipped };
   }
-  return [];
+  return { rows: [], skipped: 0 };
+}
+
+/** The rows of readWikiTable only. */
+export function parseWikiTable(html, columns) {
+  return readWikiTable(html, columns).rows;
 }
 
 // "Alphabet Inc. (Class A)" and "Alphabet Inc. (Class C)" are one company. The
 // share class is dropped from the name, so both symbols carry the company name.
 const withoutShareClass = name => name.replace(/\s*\((?:Class|Series) [A-Z]\)\s*$/i, '').trim() || name;
 
-function usRows(rows) {
-  return rows
+// A US member table as { rows, skipped }. A row whose symbol is not a US ticker is
+// counted as skipped: a member must never drop out of the list without notice.
+function readUsTable(html, columns) {
+  const { rows, skipped } = readWikiTable(html, columns);
+  const usable = rows
     .map(row => ({ ...row, symbol: canonUS(row.symbol), name: withoutShareClass(row.name) }))
     .filter(row => US_SYMBOL_PATTERN.test(row.symbol));
+  return { rows: usable, skipped: skipped + (rows.length - usable.length) };
 }
 
-export const parseSp500 = html => usRows(parseWikiTable(html, WIKI_COLUMNS.sp500));
-export const parseNasdaq100 = html => usRows(parseWikiTable(html, WIKI_COLUMNS.nasdaq100));
+export const readSp500 = html => readUsTable(html, WIKI_COLUMNS.sp500);
+export const readNasdaq100 = html => readUsTable(html, WIKI_COLUMNS.nasdaq100);
+export const parseSp500 = html => readSp500(html).rows;
+export const parseNasdaq100 = html => readNasdaq100(html).rows;
 
 // The sector names of the KOSPI 200 sector indexes. A cell with other text, such
 // as a description of the business, is not used as a sector.
@@ -296,19 +315,27 @@ export function sectorsFrom(rows, other) {
   return rows.map(row => (bySymbol.has(canonUS(row.symbol)) ? { ...row, sector: bySymbol.get(canonUS(row.symbol)) } : row));
 }
 
-/** The share of the symbols in `next` that `existing` does not hold, from 0 to 1. */
+/**
+ * The share of the symbols in either list that are in only one of them, from 0
+ * to 1: added and removed symbols both count. A list that lost a third of its
+ * members changes as much as one that gained a third.
+ */
 export function changedShare(next, existing) {
-  const before = new Set((existing || []).map(row => canonUS(row?.symbol)));
-  if (!next?.length) return 0;
-  const added = next.filter(row => !before.has(canonUS(row?.symbol))).length;
-  return added / next.length;
+  const after = new Set((next || []).map(row => canonUS(row?.symbol)).filter(Boolean));
+  const before = new Set((existing || []).map(row => canonUS(row?.symbol)).filter(Boolean));
+  const union = new Set([...after, ...before]);
+  if (union.size === 0) return 0;
+  let differing = 0;
+  for (const symbol of union) if (after.has(symbol) !== before.has(symbol)) differing += 1;
+  return differing / union.size;
 }
 
 // A list is replaced only when its size is plausible and most of it is unchanged.
 export const LIST_LIMITS = {
   sp500: { min: 480, max: 520 },
   nasdaq100: { min: 95, max: 110 },
-  kospi200: { min: 190, max: 200 },
+  // KRX can keep more than 200 members for a while, for example after a spin-off.
+  kospi200: { min: 190, max: 205 },
   kosdaq100: { min: KOSDAQ_LIST_SIZE, max: KOSDAQ_LIST_SIZE },
   'nasdaq-trader': { min: 1000, max: Infinity },
 };
@@ -316,14 +343,18 @@ export const MAX_CHANGED_SHARE = 0.25;
 
 /**
  * Decides whether a freshly read list replaces the stored one. The stored list
- * is kept when the new one is too short or too long, or when more than a
- * quarter of it would change at once, which points at a wrong table rather
- * than at real changes. Returns { rows, refreshed, problem }.
+ * is kept when the source could not be read completely (`unreadable` gives the
+ * reason), when the new list is too short or too long, or when more than a
+ * quarter of the symbols would change at once (added and removed alike), which
+ * points at a wrong or partial table rather than at real changes. A stored list
+ * that is not of a plausible size itself (an old list) is no baseline for the
+ * change check. Returns { rows, refreshed, problem }.
  */
-export function chooseList(name, next, existing, { limits = LIST_LIMITS[name], maxChangedShare = MAX_CHANGED_SHARE } = {}) {
+export function chooseList(name, next, existing, { limits = LIST_LIMITS[name], maxChangedShare = MAX_CHANGED_SHARE, unreadable = null } = {}) {
   const fresh = uniqBySymbol(next);
   const stored = Array.isArray(existing) ? existing : [];
   const keep = problem => ({ rows: stored, refreshed: false, problem });
+  if (unreadable) return keep(unreadable);
   if (!limits) return keep(`no size limits are defined for ${name}`);
   if (fresh.length < limits.min) return keep(`read ${fresh.length} rows, expected at least ${limits.min}`);
   if (fresh.length > limits.max) return keep(`read ${fresh.length} rows, expected at most ${limits.max}`);
@@ -389,16 +420,34 @@ export function buildLists(texts, stored = {}, {
   maxChangedShare = MAX_CHANGED_SHARE,
   kosdaqSize = KOSDAQ_LIST_SIZE,
 } = {}) {
-  const choose = (name, rows) => chooseList(name, rows, stored[name] || [], { limits: limits[name], maxChangedShare });
-  const sp500 = choose('sp500', parseSp500(texts?.sp500?.[0]));
-  const nasdaq100 = choose('nasdaq100', sectorsFrom(parseNasdaq100(texts?.nasdaq100?.[0]), sp500.rows));
-  const nasdaqTrader = choose('nasdaq-trader', (texts?.nasdaqTrader || []).flatMap(parseNasdaqTrader));
+  const choose = (name, rows, unreadable = null) =>
+    chooseList(name, rows, stored[name] || [], { limits: limits[name], maxChangedShare, unreadable });
+  const skippedRows = count => (count > 0 ? `${count} rows of the member table could not be read` : null);
+
+  const sp = readSp500(texts?.sp500?.[0]);
+  const sp500 = choose('sp500', sp.rows, skippedRows(sp.skipped));
+  const ndx = readNasdaq100(texts?.nasdaq100?.[0]);
+  const nasdaq100 = choose('nasdaq100', sectorsFrom(ndx.rows, sp500.rows), skippedRows(ndx.skipped));
+
+  // The directory is two files (Nasdaq-listed and other-listed). Half of it is no directory.
+  const traderParts = (texts?.nasdaqTrader || []).map(parseNasdaqTrader);
+  const traderComplete = traderParts.length > 0 && traderParts.every(part => part.length > 0);
+  const nasdaqTrader = choose('nasdaq-trader', traderComplete ? traderParts.flat() : [],
+    traderComplete ? null : 'one of the Nasdaq Trader directory files could not be read');
+
   const kospi = readNaverPages(texts?.kospi200Naver, '.KS');
   const kospiWiki = parseKoreanWiki(texts?.kospi200Wiki?.[0], '.KS');
   const kospi200 = choose('kospi200', fillSectors(kospi.rows, kospiWiki, stored.kospi200));
+
   const kosdaq = readNaverPages(texts?.kosdaq100Naver, '.KQ');
   const kosdaqTop = largestNaverMembers(texts?.kosdaq100Naver, '.KQ', kosdaqSize);
-  const kosdaq100 = choose('kosdaq100', fillSectors(kosdaqTop, stored.kosdaq100));
+  let kosdaqProblem = null;
+  if (kosdaqTop.length === 0) {
+    kosdaqProblem = kosdaq.rows.length < kosdaqSize
+      ? `read ${kosdaq.rows.length} KOSDAQ members from Naver, need ${kosdaqSize}`
+      : 'the Naver KOSDAQ list is not in market value order, or a market value is missing';
+  }
+  const kosdaq100 = choose('kosdaq100', fillSectors(kosdaqTop, stored.kosdaq100), kosdaqProblem);
   // Only a left-out member as large as the smallest one in the list would have been in it.
   const cutoff = kosdaqTop.length ? kosdaqTop[kosdaqTop.length - 1].marketValue : null;
   const kosdaqSkipped = kosdaq.skipped.filter(row => cutoff !== null && row.marketValue !== null && row.marketValue >= cutoff);
@@ -408,25 +457,4 @@ export function buildLists(texts, stored = {}, {
   };
 }
 
-/**
- * Universe names whose symbol is a member of an index, and the names dropped.
- * members is a Map or Set keyed by symbol; toSymbol turns a universe name (a
- * ticker or a company name) into a symbol in the same form, or a falsy value.
- * The pool builder seeds its universe with the previous pools, so without this a
- * company that has left the index (EA, ON) stayed a candidate. A name that maps
- * to no symbol is dropped, because it cannot be checked. With fewer than
- * minMembers members (a missing or broken list) nothing is dropped.
- */
-export function keepIndexMembers(names, members, toSymbol, { minMembers = 50 } = {}) {
-  const list = Array.isArray(names) ? names : [];
-  const size = members instanceof Map || members instanceof Set ? members.size : 0;
-  if (size < minMembers) return { kept: list, dropped: [] };
-  const kept = [];
-  const dropped = [];
-  for (const raw of list) {
-    const sym = toSymbol(raw);
-    if (sym && members.has(sym)) kept.push(raw);
-    else dropped.push(raw);
-  }
-  return { kept, dropped };
-}
+export { keepIndexMembers } from './indexMembers.js';

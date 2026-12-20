@@ -11,7 +11,7 @@ import { TICKER_MAP } from '../src/maps.js';
 import { getCandles, providerState } from '../src/data/candles.js';
 import { computeCandleMetrics, sanitizeReturn } from '../src/data/candleMetrics.js';
 import { buildUniverse } from '../src/universe/index.js';
-import { keepIndexMembers } from '../src/data/indexSources.js';
+import { keepIndexMembers } from '../src/data/indexMembers.js';
 import { buildNewsFeatures, newsScoreFromFeatures } from '../src/news/fetchByTicker.js';
 import { fetchNaverTrends, buildBasketsFromUniverse } from '../src/trends/naverDatalab.js';
 import { buildKeywordDict } from '../src/trends/keywordBuilder.js';
@@ -881,6 +881,31 @@ function fallbackSymbolFromRaw(raw) {
     return `${a}.${b}`;
   }
   return null;
+}
+
+// The symbol of a universe or pool name, in the form of the index member maps.
+function indexMemberSymbol(raw) {
+  const name = typeof raw === 'string' ? raw : raw?.name;
+  return normIndexKey(mapOne(name)?.sym || fallbackSymbolFromRaw(name) || '');
+}
+
+// Pools with only index members in the S&P 500 and NASDAQ 100 lists. Used for pools
+// that do not come from this run's universe, such as the last good snapshot.
+function keepIndexMembersInPools(pools) {
+  if (!pools || typeof pools !== 'object') return pools;
+  const out = { ...pools };
+  for (const [market, members] of [['S&P 500', SP500], ['NASDAQ 100', N100]]) {
+    const buckets = pools[market];
+    if (!buckets || typeof buckets !== 'object') continue;
+    out[market] = { ...buckets };
+    for (const bucket of ['safe', 'aggressive']) {
+      if (!Array.isArray(buckets[bucket])) continue;
+      const { kept, dropped } = keepIndexMembers(buckets[bucket], members, indexMemberSymbol);
+      if (dropped.length) console.log(`[buildPools] ${market} ${bucket}: dropped ${dropped.length} names that are not index members`);
+      out[market][bucket] = kept;
+    }
+  }
+  return out;
 }
 
 function mergeIndexNames(base, idxMap) {
@@ -1988,7 +2013,7 @@ async function main(){
   }
   // The S&P 500 and NASDAQ 100 markets hold members of those indexes only.
   for (const [market, members] of [['S&P 500', SP500], ['NASDAQ 100', N100]]) {
-    const { kept, dropped } = keepIndexMembers(universe[market], members, raw => normIndexKey(mapOne(raw)?.sym || fallbackSymbolFromRaw(raw) || ''));
+    const { kept, dropped } = keepIndexMembers(universe[market], members, indexMemberSymbol);
     if (dropped.length) console.log(`[universe] ${market}: dropped ${dropped.length} names that are not index members: ${dropped.slice(0, 30).join(', ')}`);
     universe[market] = kept;
   }
@@ -3161,12 +3186,13 @@ async function main(){
   if (avgCoverage < COVERAGE_MIN || hardFail) {
     console.warn(`[buildPools] low metric coverage (avg=${(avgCoverage*100).toFixed(1)}%), using fallback`);
     const lastGood = loadLastGoodPools();
-    const outPools = lastGood ?? namesOnlyRank(universe, NEWS_FEATURES) ?? pools;
+    // The snapshot can be older than the member lists, so it is filtered like the universe.
+    const outPools = keepIndexMembersInPools(lastGood ?? namesOnlyRank(universe, NEWS_FEATURES) ?? pools);
     await writeAtomic(POOLS_FILE, JSON.stringify(outPools, null, 2));
     await writeAtomic(POOLS_TRENDY_FILE, JSON.stringify(buildTrendyPools(outPools, metricsOut), null, 2));
     await writeAtomic(METRICS_FILE, JSON.stringify(metricsOut, null, 2));
     if (lastGood) console.log('[buildPools] wrote pools.json from last good snapshot');
-    else if (outPools !== pools) console.log('[buildPools] wrote pools.json and pools-metrics.json :: names-only');
+    else console.log('[buildPools] wrote pools.json and pools-metrics.json from names-only ranking or the current pools');
     return;
   }
 

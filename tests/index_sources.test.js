@@ -29,6 +29,7 @@ import {
   parseSp500,
   readNaverPage,
   readNaverPages,
+  readSp500,
   sectorsFrom,
   uniqBySymbol,
 } from '../src/data/indexSources.js';
@@ -231,7 +232,15 @@ test('chooseList replaces the stored list with a fresh one of plausible size and
   assert.equal(choice.refreshed, true);
   assert.equal(choice.problem, null);
   assert.equal(choice.rows.length, 100);
-  assert.equal(changedShare(choice.rows, stored), 0.05);
+  // 5 added and 5 removed out of 105 symbols in either list.
+  assert.equal(changedShare(choice.rows, stored), 10 / 105);
+});
+
+test('changedShare counts removed symbols as well as added ones', () => {
+  assert.equal(changedShare(rowsOf(60), rowsOf(100)), 0.4);
+  assert.equal(changedShare(rowsOf(100), rowsOf(60)), 0.4);
+  assert.equal(changedShare(rowsOf(10), rowsOf(10)), 0);
+  assert.equal(changedShare([], []), 0);
 });
 
 test('chooseList keeps the stored list when the fresh one is too short, too long or changes too much', () => {
@@ -243,7 +252,14 @@ test('chooseList keeps the stored list when the fresh one is too short, too long
   const kept = chooseList('nasdaq100', replaced, stored, { limits });
   assert.equal(kept.refreshed, false);
   assert.equal(kept.rows, stored);
-  assert.match(kept.problem, /70% of the list would change at once/);
+  assert.match(kept.problem, /82% of the list would change at once/);
+  // A partial list is no update either: 2,250 of 5,475 directory rows missing.
+  const partial = chooseList('nasdaq-trader', rowsOf(3225), rowsOf(5475));
+  assert.equal(partial.refreshed, false);
+  assert.match(partial.problem, /41% of the list would change at once/);
+  // A source that could not be read completely keeps the stored list, with the reason.
+  const unread = chooseList('nasdaq100', rowsOf(100), stored, { limits, unreadable: '3 rows of the member table could not be read' });
+  assert.deepEqual([unread.refreshed, unread.rows, unread.problem], [false, stored, '3 rows of the member table could not be read']);
   // After a check by hand the change can be accepted for one run.
   assert.equal(chooseList('nasdaq100', replaced, stored, { limits, maxChangedShare: Infinity }).refreshed, true);
   // A stored list that is too short to be complete is no baseline for the change check.
@@ -258,6 +274,39 @@ test('listStatus keeps the last refresh time when the stored list was kept', () 
   assert.equal(later.refreshedAt, '2026-12-20T00:00:00.000Z');
   assert.equal(later.checkedAt, '2026-12-21T00:00:00.000Z');
   assert.equal(later.problem, 'read 0 rows, expected at least 190');
+});
+
+test('readSp500 counts a member row it cannot read, and buildLists then keeps the stored list', () => {
+  const page = fixture('sp500.wikipedia.html');
+  assert.equal(readSp500(page).skipped, 0);
+  // Edited: one cell of the GOOGL row spans two rows, as an editor might merge share classes.
+  const merged = page.replace(/(<tr[^>]*>\s*<td[^>]*>(?:<a[^>]*>)?GOOGL(?:<\/a>)?<\/td>(?:\s*<td[^>]*>[\s\S]*?<\/td>){6})\s*<td/, '$1<td rowspan="2"');
+  assert.notEqual(merged, page, 'the edit must apply');
+  const read = readSp500(merged);
+  assert.equal(read.skipped, 1);
+  assert.ok(!read.rows.some(row => row.symbol === 'GOOGL'));
+  const stored = parseSp500(page);
+  const { lists } = buildLists({ sp500: [merged] }, { sp500: stored }, { limits: { sp500: { min: 5, max: 20 } } });
+  assert.equal(lists.sp500.refreshed, false);
+  assert.equal(lists.sp500.rows, stored);
+  assert.equal(lists.sp500.problem, '1 rows of the member table could not be read');
+});
+
+test('buildLists keeps the Nasdaq Trader list when one of its two files is missing, and names a KOSDAQ read problem', () => {
+  const directory = ['Symbol|Security Name|Market Category|Test Issue|Financial Status|Round Lot Size|ETF|NextShares', 'NUE|Nucor Corporation Common Stock|Q|N|N|100|N|N'].join('\n');
+  const stored = { 'nasdaq-trader': [{ symbol: 'AAPL', name: 'Apple Inc.', sector: null }] };
+  const limits = { 'nasdaq-trader': { min: 1, max: Infinity }, kosdaq100: { min: 5, max: 5 } };
+  const half = buildLists({ nasdaqTrader: [directory, null] }, stored, { limits });
+  assert.equal(half.lists['nasdaq-trader'].refreshed, false);
+  assert.equal(half.lists['nasdaq-trader'].problem, 'one of the Nasdaq Trader directory files could not be read');
+  const both = buildLists({ nasdaqTrader: [directory, directory] }, stored, { limits, maxChangedShare: Infinity });
+  assert.equal(both.lists['nasdaq-trader'].refreshed, true);
+
+  const all = records('kosdaq.naver.json');
+  const short = buildLists({ kosdaq100Naver: [JSON.stringify(all.slice(0, 3))] }, {}, { limits, kosdaqSize: 5 });
+  assert.equal(short.lists.kosdaq100.problem, 'read 3 KOSDAQ members from Naver, need 5');
+  const unordered = buildLists({ kosdaq100Naver: [JSON.stringify([all[1], all[0], ...all.slice(2)])] }, {}, { limits, kosdaqSize: 5 });
+  assert.equal(unordered.lists.kosdaq100.problem, 'the Naver KOSDAQ list is not in market value order, or a market value is missing');
 });
 
 test('buildLists combines the fixtures: shared US sectors, Korean sectors by code and name, and the left-out codes', () => {
@@ -322,7 +371,7 @@ test('updateDataIndexes.mjs with OFFLINE=1 keeps every stored list, records why,
   assert.deepEqual(Object.keys(status), ['sp500', 'nasdaq100', 'nasdaq-trader', 'kospi200', 'kosdaq100']);
   assert.equal(status.sp500.refreshedAt, '2026-12-01T00:00:00.000Z');
   assert.equal(status.kospi200.refreshedAt, null);
-  assert.match(status.kosdaq100.problem, /read 0 rows/);
+  assert.equal(status.kosdaq100.problem, 'read 0 KOSDAQ members from Naver, need 100');
   assert.deepEqual(JSON.parse(await readFile(path.join(constituents, 'sp500.json'), 'utf8')), ['A', 'BF.B', 'BRK.B', 'FOX', 'FOXA', 'GOOG', 'GOOGL', 'IBM', 'MMM', 'OKE']);
   assert.deepEqual(JSON.parse(await readFile(path.join(constituents, 'nasdaq100.json'), 'utf8')), ['AAPL', 'ADBE', 'ALAB', 'GOOG', 'GOOGL', 'HONA', 'MRNA']);
 });
