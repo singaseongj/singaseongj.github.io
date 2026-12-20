@@ -818,13 +818,13 @@ test('an error message without Korean text, or an answer that is not JSON, gets 
   assert.equal(chat.retryButtons().length, 3);
 });
 
-test('a reply that takes longer than 45 seconds is aborted and can be sent again', async () => {
+test('a reply that takes longer than 60 seconds is aborted and can be sent again', async () => {
   const chat = loadChat();
   chat.hang();
   await chat.ask('느린 질문');
   assert.equal(chat.send.disabled, true);
-  await chat.clock.advance(44_000);
-  assert.equal(chat.last().typing, true, 'still waiting before 45 seconds');
+  await chat.clock.advance(59_000);
+  assert.equal(chat.last().typing, true, 'still waiting before 60 seconds');
 
   await chat.clock.advance(1_000);
   assert.equal(chat.last().kind, 'note-error');
@@ -854,7 +854,7 @@ test('a network failure shows a note and 다시 보내기, and the timer is clea
   chat.retryButtons()[0].click();
   await settle();
   assert.equal(chat.last().text, '연결됐어요');
-  assert.equal(chat.clock.pending(), 0, 'the 45-second timer is cleared once the answer arrives');
+  assert.equal(chat.clock.pending(), 0, 'the 60-second timer is cleared once the answer arrives');
 });
 
 test('offline: nothing is sent, the status line says so, and the question can be sent once back online', async () => {

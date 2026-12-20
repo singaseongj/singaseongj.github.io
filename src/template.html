@@ -1185,7 +1185,7 @@
         maxChars: 500,          // the Worker refuses a longer message
         sendCount: 8,           // recent turns sent with each question, newest last
         keepCount: 24,          // turns kept in memory
-        timeoutMs: 45000,
+        timeoutMs: 60000,       // the Worker ends a request within about 50 s at worst
         pauseAfterErrorMs: 3000
       });
 

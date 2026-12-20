@@ -40,7 +40,10 @@ export const SITE_DATA_MAX_CHARS = 20000;
 const CONTEXT_TIMEOUT_MS = 6000;
 const CONTEXT_EDGE_TTL_SECONDS = 300;
 const CONTEXT_MEMORY_TTL_MS = 5 * 60 * 1000;
-const OPENAI_TIMEOUT_MS = 60000;
+// Kept short so the whole request (moderation, answer, moderation) ends within the page's
+// 60-second wait: 10 + 30 + 10 seconds at worst, with the site data read meanwhile.
+const MODERATION_TIMEOUT_MS = 10000;
+const CHAT_TIMEOUT_MS = 30000;
 const MAX_ASSISTANT_CHARS = 1200;
 const SITE_DATA_START = "[SITE DATA START]";
 const SITE_DATA_END = "[SITE DATA END]";
@@ -389,7 +392,7 @@ function errorKind(err) {
   return (err && typeof err.name === "string" && err.name) || "unknown";
 }
 
-async function openai(env, path, payload) {
+async function openai(env, path, payload, timeoutMs) {
   let res;
   try {
     res = await fetch(`https://api.openai.com/v1/${path}`, {
@@ -399,7 +402,7 @@ async function openai(env, path, payload) {
         "Content-Type": "application/json",
       },
       body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(OPENAI_TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeoutMs),
     });
   } catch (err) {
     throw failure(`OpenAI ${path} ${errorKind(err)}`);
@@ -415,7 +418,7 @@ async function openai(env, path, payload) {
 }
 
 async function moderate(env, text) {
-  const data = await openai(env, "moderations", { model: "omni-moderation-latest", input: text });
+  const data = await openai(env, "moderations", { model: "omni-moderation-latest", input: text }, MODERATION_TIMEOUT_MS);
   const r = (data && data.results && data.results[0]) || {};
   const c = r.categories || {};
   return {
@@ -432,7 +435,7 @@ async function chat(env, cfg, system, history) {
     store: false, // ask OpenAI not to keep this conversation for later viewing in the dashboard
   };
   if (cfg.effort) payload.reasoning_effort = cfg.effort;
-  const data = await openai(env, "chat/completions", payload);
+  const data = await openai(env, "chat/completions", payload, CHAT_TIMEOUT_MS);
   const msg = data && data.choices && data.choices[0] && data.choices[0].message;
   return msg && typeof msg.content === "string" ? toPlainText(msg.content) : "";
 }
