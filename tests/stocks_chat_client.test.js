@@ -11,6 +11,7 @@ import { renderTemplate } from '../src/build.js';
 
 const template = readFileSync(new URL('../src/template.html', import.meta.url), 'utf8');
 const stylesheet = readFileSync(new URL('../stocks.css', import.meta.url), 'utf8');
+const privacyPolicy = readFileSync(new URL('../privacy_policy.html', import.meta.url), 'utf8');
 const chatScript = [...template.matchAll(/<script>([\s\S]*?)<\/script>/g)]
   .map(match => match[1])
   .find(source => source.includes('(function setupStockChat()'));
@@ -463,12 +464,40 @@ test('the panel keeps its heading, log, status line, note and form, and limits a
   assert.match(panelMarkup, /<p id="chatStatus" class="chat-status" role="status"><\/p>/);
   assert.match(panelMarkup, /<input id="chatInput" type="text" maxlength="500"/);
   assert.match(panelMarkup, /<button id="chatSend" type="submit">보내기<\/button>/);
-  const note = panelMarkup.match(/<p class="chat-note">([^<]*)<\/p>/)?.[1] ?? '';
-  for (const part of ['AI가 만든 추천', '틀릴 수 있으며', '투자 결정과 책임은 본인에게 있습니다', '사이트 서버를 거쳐 OpenAI로 전송되며',
-    '저장되지 않습니다', '하루 100개까지']) {
+  // On screen: the heading, the log, the status line, the note, then the form.
+  const order = ['<h2>AI 도우미</h2>', 'id="chatLog"', 'id="chatStatus"', '<p class="chat-note">', 'id="chatForm"']
+    .map(marker => panelMarkup.indexOf(marker));
+  assert.ok(order.every((at, i) => at !== -1 && (i === 0 || at > order[i - 1])), `the panel's parts are out of order: ${order}`);
+  assert.match(stylesheet, /#stockChat \.chat-text \{[^}]*white-space: pre-wrap;/);
+});
+
+test('the note under the log says where questions go and who may keep them, and links to the privacy policy', () => {
+  const noteHtml = panelMarkup.match(/<p class="chat-note">([\s\S]*?)<\/p>/)?.[1] ?? '';
+  const note = noteHtml.replace(/<[^>]*>/g, '');
+  for (const part of ['답변은 이 사이트의 데이터로 AI가 만든 추천이라 틀릴 수 있으며', '투자 결정과 책임은 본인에게 있습니다',
+    '질문은 답변을 만들기 위해 사이트의 Cloudflare 서버를 거쳐 OpenAI(미국)로 보내집니다',
+    '이 사이트는 질문을 저장하지 않지만, OpenAI는 안전 점검을 위해 최대 30일 보관할 수 있습니다',
+    '같은 인터넷 연결에서 하루 100개까지 물어볼 수 있습니다', '자세한 내용은 개인정보 처리방침을 보세요']) {
     assert.ok(note.includes(part), `the note under the log does not say "${part}"`);
   }
-  assert.match(stylesheet, /#stockChat \.chat-text \{[^}]*white-space: pre-wrap;/);
+  // The earlier note said questions were not stored at all, which is not true for OpenAI.
+  assert.equal(note.includes('저장되지 않습니다'), false);
+  // The only link goes to the AI 도우미 row of the site's privacy policy.
+  assert.deepEqual([...noteHtml.matchAll(/<a\b[^>]*>/g)].map(match => match[0]), ['<a href="privacy_policy.html#stocks-chat">']);
+  assert.match(stylesheet, /#stockChat \.chat-note a \{[^}]*color: var\(--chat-link\);/);
+});
+
+test('the privacy policy has the AI 도우미 row the note links to, and lists OpenAI as a recipient', () => {
+  assert.equal(privacyPolicy.match(/id="stocks-chat"/g)?.length, 1, 'privacy_policy.html needs exactly one id="stocks-chat"');
+  const row = privacyPolicy.match(/<tr id="stocks-chat">([\s\S]*?)<\/tr>/)?.[1] ?? '';
+  for (const part of ['주식 리포트 AI 도우미', '최근 메시지 8개까지', 'singaseong.uk/stocks/api/chat', 'OpenAI(미국)',
+    '운영자는 질문과 답변을 저장하지 않음', '최대 30일', 'Cloudflare KV', '48시간', '쿠키를 쓰지 않으며']) {
+    assert.ok(row.includes(part), `the AI 도우미 row of privacy_policy.html does not say "${part}"`);
+  }
+  assert.match(privacyPolicy, /<tr><td>OpenAI OpCo, LLC \(privacy@openai\.com\)<\/td><td>미국<\/td>/);
+  assert.match(privacyPolicy, /<strong>Stock report AI 도우미 \(AI assistant\):<\/strong>/);
+  // The stock report's own row no longer says that nothing of the page is sent.
+  assert.match(privacyPolicy, /<tr><td>주식 리포트\(AI 도우미 제외\), CNN 수업 시뮬레이터/);
 });
 
 test('the panel stays inert when its markup is incomplete', () => {

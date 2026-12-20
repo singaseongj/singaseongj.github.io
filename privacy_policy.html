@@ -32,6 +32,9 @@
         th, td { border: 1px solid var(--line); padding: 0.45rem 0.55rem; vertical-align: top; text-align: left; }
         th { background: var(--bg-soft); }
         .en { margin-top: 2.5rem; padding-top: 0.5rem; border-top: 1px solid var(--line); }
+        /* A linked section or row (such as #stocks-chat, linked from the stock report) stops below the sticky header. */
+        [id] { scroll-margin-top: 6.5rem; }
+        tr:target td { background: #f5f3ff; }
     </style>
 </head>
 <body>
@@ -43,7 +46,7 @@
         </div>
     </header>
     <main>
-        <p class="meta">시행일: 2026년 12월 12일 · Effective: 12 December 2026</p>
+        <p class="meta">시행일: 2026년 12월 20일 · Effective: 20 December 2026</p>
 
         <p>운영자 신가성(이하 “운영자”)은 「개인정보 보호법」에 따라 이용자의 개인정보를 보호하고 관련 고충을 빠르게 처리하기 위해 이 개인정보 처리방침을 정합니다. 이 방침은 <strong>https://singaseong.uk 아래의 모든 페이지</strong>(홈페이지와 그 아래에서 제공하는 게임·도구·실험 페이지)에 적용됩니다.</p>
         <p>다음 서비스는 별도의 개인정보 처리방침이 있으며, 그 서비스에는 해당 방침이 먼저 적용됩니다: <a href="chatwithsingaseong/privacy.html">AI 채팅(Chat with singaseong)</a>, 앱 <a href="privacy_policy_ms_kr.html">Manage Students</a>, <a href="logforeverything.html">Log for Everything</a>, <a href="privacy_policy_gs.html">Gridlock Shooter</a>, <a href="visitors/privacy.html">Comments</a>.</p>
@@ -54,6 +57,7 @@
                 <li><strong>회원가입이 없습니다.</strong> 대부분의 페이지는 아무것도 입력받지 않습니다.</li>
                 <li><strong>게임 순위표</strong>에 이름을 쓰면 점수와 함께 저장되어 <strong>누구나 볼 수 있게 공개</strong>됩니다. 실명 대신 별명을 쓰세요.</li>
                 <li><strong>Comments(댓글)</strong>는 Google 로그인을 거치며, 작성자 이름과 내용이 공개됩니다.</li>
+                <li><strong>주식 리포트의 AI 도우미</strong>에 쓴 질문은 답변을 만들기 위해 OpenAI(미국)로 보내집니다. 이 사이트는 질문을 저장하지 않지만, OpenAI는 안전 점검을 위해 최대 30일 보관할 수 있습니다.</li>
                 <li>방문 수는 숫자로만 셉니다.</li>
                 <li><strong>광고:</strong> 여러 페이지에 Google 광고가 나오며, Google이 쿠키를 쓸 수 있습니다.</li>
                 <li><strong>성적 분석 도구</strong>에 올린 파일은 서버로 보내지 않고 이용자의 브라우저에만 남습니다(공용 컴퓨터에서는 꼭 ‘초기화’를 누르세요).</li>
@@ -87,6 +91,7 @@
                 <li>웹페이지 전송과 안정적인 운영</li>
                 <li>게임 순위표 운영(이름·점수 저장과 공개)</li>
                 <li>댓글(Comments) 작성·표시·삭제와 스팸 방지</li>
+                <li>주식 리포트 AI 도우미의 답변 생성(생성형 인공지능 이용), 유해한 질문·답변 확인과 하루 이용 횟수 제한</li>
                 <li>방문 수 집계</li>
                 <li>문의 응답</li>
             </ol>
@@ -109,8 +114,9 @@
                         <tr><td>성시간(시간표 데모)</td><td>채팅 칸에 쓴 문장. 고친 시간표는 브라우저에만 저장</td><td>운영자의 Cloudflare Worker(현재 AI 연결 없음)</td><td>운영자는 저장하지 않음</td></tr>
                         <tr><td>Voice to Keys</td><td>마이크 음성(음성 인식), 인식된 문장. 이용자가 직접 넣은 AI 서비스 키와 설정</td><td>음성은 브라우저의 음성 인식 서비스(Chrome은 Google 서버). 키를 넣은 경우 문장은 이용자가 정한 AI 서비스(기본 OpenAI)로 직접 전송</td><td>운영자는 받지 않음. 키와 설정은 이용자 브라우저에 저장</td></tr>
                         <tr><td>Singaseong AI</td><td>입력한 메시지와 선택한 모델. 접속 코드는 브라우저에서만 확인하고 브라우저에 저장</td><td>운영자의 Cloudflare Worker(api.singaseong.uk)를 거쳐 운영자가 직접 관리하는 AI 서버</td><td>답변을 만드는 데만 쓰며 운영자는 대화를 따로 보관하지 않음</td></tr>
+                        <tr id="stocks-chat"><td>주식 리포트 AI 도우미</td><td>질문 내용과 최근 대화(질문과 AI 답변을 합쳐 최근 메시지 8개까지), 하루 이용 횟수를 세기 위한 IP 주소. 회원가입이 없고 쿠키를 쓰지 않으며, 대화는 열어 둔 탭의 메모리에만 있다가 새로고침하거나 페이지를 떠나면 사라짐</td><td>운영자의 Cloudflare Worker(singaseong.uk/stocks/api/chat)를 거쳐 OpenAI(미국)로 전송해 답변을 만들고, 질문과 답변에 유해한 내용이 있는지 확인함. IP 주소로 만든 해시는 Cloudflare KV에 저장</td><td>운영자는 질문과 답변을 저장하지 않음. OpenAI는 남용 감시를 위해 최대 30일 보관할 수 있음(5번). IP 주소는 원래 값을 저장하지 않고, IP 주소와 날짜에 비밀 값을 섞어 일방향으로 바꾼 값(해시)과 그날의 질문 수만 48시간 보관한 뒤 자동 삭제</td></tr>
                         <tr><td>성적 추이 분석 도구</td><td>이용자가 올린 엑셀 파일의 학생 이름, 번호, 점수</td><td>서버로 보내지 않음. 이용자 브라우저 안에서만 처리</td><td>이용자 브라우저의 로컬 스토리지에 ‘초기화’를 누를 때까지 남음</td></tr>
-                        <tr><td>주식 리포트, CNN 수업 시뮬레이터, Super Mario 등</td><td>추천 데이터 캐시, 시뮬레이션 상태, 최고 점수 같은 화면 상태(개인정보 아님)</td><td>보내지 않음</td><td>이용자 브라우저에 저장</td></tr>
+                        <tr><td>주식 리포트(AI 도우미 제외), CNN 수업 시뮬레이터, Super Mario 등</td><td>추천 데이터 캐시, 시뮬레이션 상태, 최고 점수 같은 화면 상태(개인정보 아님)</td><td>보내지 않음</td><td>이용자 브라우저에 저장</td></tr>
                         <tr><td>급식 메뉴, 과일 전지 실험, 숫자 뽑기, 효과음, 선형 변환 실습</td><td>입력받는 개인정보 없음(공개 데이터만 표시)</td><td>-</td><td>-</td></tr>
                         <tr><td>글꼴·라이브러리·이미지</td><td>IP 주소, 브라우저 정보, 페이지 주소</td><td>Google Fonts, jsDelivr·cdnjs(공개 CDN), 일부 페이지의 예시 이미지·지도 서비스</td><td>각 회사의 정책에 따름</td></tr>
                         <tr><td>이메일 문의</td><td>이메일 주소, 보낸 내용</td><td>Cloudflare 이메일 라우팅을 거쳐 운영자의 Gmail(Google)</td><td>답변을 마친 뒤 필요 없으면 지움</td></tr>
@@ -140,13 +146,14 @@
                 <table>
                     <thead><tr><th>받는 자</th><th>국가</th><th>이전 항목</th><th>맡긴 업무</th><th>보유 기간</th></tr></thead>
                     <tbody>
-                        <tr><td>Cloudflare, Inc. (legal@cloudflare.com)</td><td>미국 및 <a href="https://www.cloudflare.com/network/">Cloudflare 데이터센터가 있는 국가</a></td><td>접속 정보, 각 기능에서 보내는 데이터의 전달, 이메일 문의</td><td>웹사이트 전송, Worker 실행, 이메일 전달</td><td>Cloudflare 정책에 따름</td></tr>
+                        <tr><td>Cloudflare, Inc. (legal@cloudflare.com)</td><td>미국 및 <a href="https://www.cloudflare.com/network/">Cloudflare 데이터센터가 있는 국가</a></td><td>접속 정보, 각 기능에서 보내는 데이터의 전달(AI 도우미의 질문은 전달만 하고 저장하지 않음), AI 도우미의 해시한 IP와 질문 수, 이메일 문의</td><td>웹사이트 전송, Worker 실행, AI 도우미의 이용 횟수 제한, 이메일 전달</td><td>AI 도우미의 해시한 IP와 질문 수는 48시간. 그 밖에는 Cloudflare 정책에 따름</td></tr>
                         <tr><td>GitHub, Inc. (<a href="https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement">개인정보 처리방침</a>)</td><td>미국</td><td>접속 정보</td><td>웹페이지 호스팅</td><td>GitHub 정책에 따름</td></tr>
                         <tr><td>Google LLC (<a href="https://policies.google.com/privacy">개인정보처리방침</a>)</td><td>미국</td><td>순위표 이름·점수, 댓글과 로그인 확인 정보, 방문 수 요청, 이메일 문의</td><td>Apps Script·스프레드시트를 이용한 저장과 처리, Google 로그인, 이메일 보관</td><td>2번의 보유 기간까지</td></tr>
+                        <tr><td>OpenAI OpCo, LLC (privacy@openai.com)</td><td>미국</td><td>주식 리포트 AI 도우미의 질문과 최근 대화(메시지 8개까지, AI 답변 포함)</td><td>AI 답변 생성, 유해한 질문·답변 확인</td><td>유해한 내용 확인: 보관 안 함. 답변 생성: 남용 감시를 위해 최대 30일(법령상 필요하거나 서비스·다른 사람을 보호하기 위해 합리적으로 필요한 경우 더 길게). 모델 학습에 쓰지 않음</td></tr>
                     </tbody>
                 </table>
             </div>
-            <p><strong>거부 방법:</strong> 순위표, 댓글, 이메일 문의를 이용하지 않으면 해당 정보는 이전되지 않습니다. 웹페이지 접속 정보는 사이트를 보는 데 꼭 필요하므로, 원하지 않으면 사이트를 이용하지 않는 방법만 있습니다. AI 채팅의 이전 내용은 <a href="chatwithsingaseong/privacy.html">AI 채팅 방침</a>을 보세요.</p>
+            <p><strong>거부 방법:</strong> 순위표, 댓글, 주식 리포트의 AI 도우미, 이메일 문의를 이용하지 않으면 해당 정보는 이전되지 않습니다. 웹페이지 접속 정보는 사이트를 보는 데 꼭 필요하므로, 원하지 않으면 사이트를 이용하지 않는 방법만 있습니다. AI 채팅의 이전 내용은 <a href="chatwithsingaseong/privacy.html">AI 채팅 방침</a>을 보세요.</p>
         </section>
 
         <section id="s6">
@@ -232,8 +239,8 @@
         <section id="s14">
             <h2>14. 처리방침의 변경</h2>
             <ul>
-                <li>이 처리방침은 2026년 12월 12일부터 시행합니다.</li>
-                <li>이전 처리방침(일반 앱 양식)은 이 방침이 시행되기 전까지 적용되었으며, 운영자에게 요청하면 볼 수 있습니다.</li>
+                <li>이 처리방침은 2026년 12월 20일부터 시행합니다. 주식 리포트의 AI 도우미(질문을 OpenAI로 보내 답변을 만드는 기능)를 추가했으며, 다른 처리 내용은 바뀌지 않았습니다.</li>
+                <li>이전 처리방침은 2026년 12월 12일부터 12월 19일까지 적용되었고, 그 전의 처리방침(일반 앱 양식)은 2026년 12월 12일 전까지 적용되었습니다. 둘 다 운영자에게 요청하면 볼 수 있습니다.</li>
                 <li>내용이 바뀌면 시행 7일 전부터 이 페이지에 알립니다.</li>
             </ul>
         </section>
@@ -249,11 +256,13 @@
                 <li><strong>Grade tools</strong> never upload your file; the data stays in your browser's local storage until you press 초기화 (reset). On shared computers, reset after use.</li>
                 <li><strong>Voice to Keys</strong> uses your browser's speech recognition (in Chrome, Google's servers). If you add your own AI key, text goes straight from your browser to that AI service.</li>
                 <li><strong>Singaseong AI</strong> sends your messages through the operator's Cloudflare Worker to the operator's own AI server, only to write replies.</li>
-                <li><strong>Providers and overseas transfers:</strong> Cloudflare, Inc. (delivery, Workers, email forwarding), GitHub, Inc. (hosting) and Google LLC (Apps Script, Sheets, Sign-In, Gmail), all in the USA.</li>
+                <li><strong>Stock report AI 도우미 (AI assistant):</strong> your question and the recent conversation (up to the last 8 messages, the AI's replies included) go through the operator's Cloudflare Worker to OpenAI (USA), which writes the answer and checks your question and the answer for harmful content. This site doesn't store them. OpenAI doesn't keep the safety checks, may keep the answer's inputs and outputs for up to 30 days for abuse monitoring (longer only where required by law or reasonably necessary to protect its services or others), and doesn't use them for training. For the daily limit of 100 questions, only a salted one-way hash of your IP address and the date, with that day's count, is kept in Cloudflare KV for 48 hours; the IP address itself isn't stored. The assistant needs no account and sets no cookie, and the conversation exists only in the open tab until you reload or leave the page. If you don't want this, please don't use the AI 도우미.</li>
+                <li><strong>Providers and overseas transfers:</strong> Cloudflare, Inc. (delivery, Workers, the AI 도우미's daily limit, email forwarding), GitHub, Inc. (hosting), Google LLC (Apps Script, Sheets, Sign-In, Gmail) and OpenAI OpCo, LLC (the AI 도우미's answers and safety checks), all in the USA.</li>
                 <li><strong>Ads:</strong> several pages show Google AdSense ads. Third-party vendors, including Google, use cookies to serve ads based on a user's prior visits to this or other websites. Google's use of advertising cookies enables it and its partners to serve ads based on visits to this and other sites. You can opt out of personalized advertising in <a href="https://adssettings.google.com">Google Ads Settings</a> or at <a href="https://optout.aboutads.info">aboutads.info</a>. See <a href="https://policies.google.com/technologies/partner-sites">how Google uses information from sites that use its services</a>.</li>
                 <li><strong>Children under 14:</strong> please don't put real names or personal details on leaderboards or comments; we delete them when we learn of them.</li>
                 <li><strong>Your rights:</strong> ask to see, correct or delete your data (for example a leaderboard name) at <a href="mailto:admin@singaseong.uk">admin@singaseong.uk</a>. We answer within 10 days.</li>
                 <li><strong>Privacy officer:</strong> the operator, 신가성, admin@singaseong.uk.</li>
+                <li><strong>Changes:</strong> this version takes effect on 20 December 2026. It adds the stock report's AI 도우미; nothing else about how data is handled changed. The previous version applied from 12 to 19 December 2026, and the one before it (a generic app template) before 12 December 2026. Both are available from the operator on request.</li>
             </ul>
         </section>
     </main>

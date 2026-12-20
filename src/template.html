@@ -184,7 +184,7 @@
     <h2>AI 도우미</h2>
     <div id="chatLog" class="chat-log" role="log" aria-live="polite" aria-label="대화 내용"></div>
     <p id="chatStatus" class="chat-status" role="status"></p>
-    <p class="chat-note">답변은 이 사이트의 데이터로 AI가 만든 추천이라 틀릴 수 있으며, 투자 결정과 책임은 본인에게 있습니다. 질문은 답변을 만들기 위해 사이트 서버를 거쳐 OpenAI로 전송되며 저장되지 않습니다. 하루 100개까지 물어볼 수 있습니다.</p>
+    <p class="chat-note">답변은 이 사이트의 데이터로 AI가 만든 추천이라 틀릴 수 있으며, 투자 결정과 책임은 본인에게 있습니다. 질문은 답변을 만들기 위해 사이트의 Cloudflare 서버를 거쳐 OpenAI(미국)로 보내집니다. 이 사이트는 질문을 저장하지 않지만, OpenAI는 안전 점검을 위해 최대 30일 보관할 수 있습니다. 같은 인터넷 연결에서 하루 100개까지 물어볼 수 있습니다. 자세한 내용은 <a href="privacy_policy.html#stocks-chat">개인정보 처리방침</a>을 보세요.</p>
     <form id="chatForm" class="chat-form">
       <label for="chatInput" class="visually-hidden">질문 입력</label>
       <input id="chatInput" type="text" maxlength="500" autocomplete="off" aria-label="질문 입력" placeholder="예: 안전주와 공격주는 어떻게 다른가요?" />
