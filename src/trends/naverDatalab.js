@@ -144,6 +144,9 @@ export async function fetchNaverTrends(options, _retry = 0) {
         const controller = new AbortController();
         const timeout = setTimeout(() => controller.abort(), 10000); // 10s timeout
         let res;
+        // Only a response read from DataLab is cached and counted as completed. A stale
+        // copy or an empty stand-in after a timeout is used for this run only.
+        let fromNetwork = false;
         try {
           res = await fetch(endpoint, {
             method: 'POST',
@@ -172,7 +175,8 @@ export async function fetchNaverTrends(options, _retry = 0) {
           }
         }
 
-        if (!res.ok) {
+        // After a timeout there is no response, and json already holds the stand-in.
+        if (res && !res.ok) {
           if (_retry === 0 && (res.status === 429 || res.status >= 500)) {
             console.warn(`⚠️ Retrying Naver API after ${res.status}...`);
             await new Promise(r => setTimeout(r, 3000));
@@ -194,9 +198,14 @@ export async function fetchNaverTrends(options, _retry = 0) {
 
         if (!json) {
           json = await res.json();
+          fromNetwork = true;
         }
-        fetchStats.completed += 1;
-        await writeCache(cacheKey, json);
+        if (fromNetwork) {
+          fetchStats.completed += 1;
+          await writeCache(cacheKey, json);
+        } else {
+          fetchStats.partial += 1;
+        }
       }
     } else if (Number.isFinite(remainingBudget)) {
       // Using cached response; still decrement to avoid runaway loops when cache reads dominate.
