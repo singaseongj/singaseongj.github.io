@@ -1667,7 +1667,7 @@ export function rotateFromPools(pools, prevData, { seed = new Date().toLocaleDat
   }
   for (const [market, buckets] of Object.entries(pools || {})) {
     if (!hasAnyCandidates(buckets)) continue;
-    out[market] = {};
+    const rotated = {};
     const chosenKeys = new Set();
     for (const bucket of ['safe', 'aggressive']) {
       const candidates = [];
@@ -1691,12 +1691,14 @@ export function rotateFromPools(pools, prevData, { seed = new Date().toLocaleDat
       const topPoolSize = Math.max(5, Number(process.env.ROTATION_TOP_POOL || 12));
       const picked = pickDeterministic(candidates.slice(0, topPoolSize), 5, `${seed}:${market}:${bucket}`);
       for (const c of picked) chosenKeys.add(c.key);
-      out[market][bucket] = picked.map(c => fallbackItem({
+      rotated[bucket] = picked.map(c => fallbackItem({
         name: INDEX_NAME[c.ticker] || c.name,
         ticker: c.ticker,
         sector: INDEX_SECTOR[c.ticker] || null,
       }));
     }
+    // A market whose pool gives no usable pick keeps the previous file's picks.
+    if (chosenKeys.size > 0) out[market] = rotated;
   }
   return out;
 }

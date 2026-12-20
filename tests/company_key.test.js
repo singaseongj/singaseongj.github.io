@@ -139,8 +139,12 @@ test('the fallback rotation takes names and objects, gives every pick a ticker, 
     assert.deepEqual([item.score, item.ret5, item.ret20], [null, null, null]);
   }
   // A market carried over from the previous file keeps its picks, without its old figures.
-  assert.deepEqual(out.KOSPI, {
+  const carried = {
     safe: [{ name: '삼성전자', ticker: '005930.KS', sector: '정보기술', searchUrl: null, score: null, ret5: null, ret20: null }],
     aggressive: [],
-  });
+  };
+  assert.deepEqual(out.KOSPI, carried);
+  // So does a market whose pool has candidates but none with a ticker.
+  const noTickers = rotateFromPools({ KOSPI: { safe: ['No Ticker Anywhere Co'], aggressive: [] } }, previous, { seed: '2026-12-20' });
+  assert.deepEqual(noTickers.KOSPI, carried);
 });
