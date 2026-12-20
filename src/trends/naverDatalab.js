@@ -114,7 +114,11 @@ export async function fetchNaverTrends(options, _retry = 0) {
 
   const results = [];
   let remainingBudget = Number.isFinite(budgetLeftMs) ? Math.max(0, Number(budgetLeftMs)) : Infinity;
-  const fetchStats = { attempted: chunks.length, completed: 0, skipped: 0, partial: 0 };
+  const fetchStats = { attempted: chunks.length, completed: 0, skipped: 0, partial: 0, failed: 0 };
+  // After this many failed requests in a row (for example rejected credentials) the rest
+  // of the run asks no more, and uses stale copies or nothing.
+  const MAX_FAILURES_IN_A_ROW = 5;
+  let failuresInARow = 0;
   for (const chunk of chunks){
     const endpoint = NAVER_URL;
     const body = {
@@ -125,7 +129,19 @@ export async function fetchNaverTrends(options, _retry = 0) {
     const cacheKey = keyForNaver({ endpoint, body });
     const ttl = Number(cacheTtlMs ?? DEFAULT_TTL_MS);
 
+    // A request that fails gives its five groups the stale cached answer, or no trends.
+    // It never fails the others: before, one timeout threw away every company's trends.
+    const standIn = async reason => {
+      const stale = await readCacheStale(cacheKey);
+      console.warn(`[naver] ${reason} for group ${chunk.map(g => g.groupName).join(', ')}; ${stale ? 'using the stale cached response' : 'no trends for these groups this run'}`);
+      fetchStats.failed += 1;
+      return stale || { results: [] };
+    };
+
     let json = await readCache(cacheKey, ttl);
+    if (!json && failuresInARow >= MAX_FAILURES_IN_A_ROW) {
+      json = await standIn(`not asked after ${failuresInARow} failed requests in a row`);
+    }
     if (!json) {
       if (Number.isFinite(remainingBudget) && remainingBudget <= 0) {
         console.warn('[naver] budget exhausted before completing fetch; returning partial results');
@@ -155,18 +171,7 @@ export async function fetchNaverTrends(options, _retry = 0) {
             signal: controller.signal,
           });
         } catch (err) {
-          if (err.name === 'AbortError') {
-            console.warn(`[naver] Request timeout for group ${chunk.map(g => g.groupName).join(', ')}`);
-            const stale = await readCacheStale(cacheKey);
-            if (stale) {
-              console.warn('[naver] timeout – using stale cached response');
-              json = stale;
-            } else {
-              console.warn('⚠️ Naver API timeout without cache; using empty result for this chunk');
-              json = { results: [] };
-            }
-          }
-          if (!json) throw err;
+          json = await standIn(err.name === 'AbortError' ? 'request timeout' : `request failed (${err.message})`);
         } finally {
           clearTimeout(timeout);
           const elapsed = Date.now() - start;
@@ -175,36 +180,32 @@ export async function fetchNaverTrends(options, _retry = 0) {
           }
         }
 
-        // After a timeout there is no response, and json already holds the stand-in.
+        // After a failed request there is no response, and json already holds the stand-in.
         if (res && !res.ok) {
           if (_retry === 0 && (res.status === 429 || res.status >= 500)) {
             console.warn(`⚠️ Retrying Naver API after ${res.status}...`);
             await new Promise(r => setTimeout(r, 3000));
             return fetchNaverTrends({ ...originalOptions, budgetLeftMs: Math.max(0, remainingBudget) }, _retry + 1);
           }
-          if (res.status === 403) {
-            const stale = await readCacheStale(cacheKey);
-            if (stale) {
-              console.warn('[naver] 403 Forbidden – using cached response');
-              json = stale;
-            } else {
-              const body = await res.text().catch(() => '');
-              throw new Error(`Naver API error 403: ${body.slice(0, 120)}`);
-            }
-          } else {
-            throw new Error(`Naver API error ${res.status}: ${await res.text()}`);
-          }
+          const text = await res.text().catch(() => '');
+          json = await standIn(`Naver API error ${res.status}: ${text.slice(0, 120)}`);
         }
 
         if (!json) {
-          json = await res.json();
-          fromNetwork = true;
+          try {
+            json = await res.json();
+            fromNetwork = true;
+          } catch (err) {
+            json = await standIn(`unreadable response (${err.message})`);
+          }
         }
         if (fromNetwork) {
           fetchStats.completed += 1;
+          failuresInARow = 0;
           await writeCache(cacheKey, json);
         } else {
           fetchStats.partial += 1;
+          failuresInARow += 1;
         }
       }
     } else if (Number.isFinite(remainingBudget)) {
@@ -214,7 +215,7 @@ export async function fetchNaverTrends(options, _retry = 0) {
 
     results.push(json);
   }
-  console.log(`[naver] fetch summary attempted=${fetchStats.attempted}, completed=${fetchStats.completed}, skipped=${fetchStats.skipped}, partial=${fetchStats.partial}`);
+  console.log(`[naver] fetch summary attempted=${fetchStats.attempted}, completed=${fetchStats.completed}, skipped=${fetchStats.skipped}, partial=${fetchStats.partial}, failed=${fetchStats.failed}`);
 
   // Flatten and compute ASVI per group
   const seriesByGroup = new Map(); // groupName -> { dates:[], values:[] }
@@ -317,4 +318,22 @@ export function buildBasketsFromUniverse({ universe, nameToSymbol, keywordDict }
     }
   }
   return baskets;
+}
+
+/**
+ * Trends per symbol for this run's file: the fresh ones, plus, for a symbol that was
+ * asked for this run but got no fresh trends (its request failed), the previous
+ * file's trends marked stale: true. They are carried for one run only (an entry that
+ * is already stale is not carried again), so no figure is older than about one run.
+ * Without this, such a company read as popularity 0 instead of its last known value.
+ * requested is the list of symbols asked for this run.
+ */
+export function carryOverTrends(fresh, previous, requested) {
+  const out = { ...(fresh || {}) };
+  for (const sym of requested || []) {
+    if (out[sym]) continue;
+    const last = previous?.[sym];
+    if (last && typeof last === 'object' && !last.stale) out[sym] = { ...last, stale: true };
+  }
+  return out;
 }

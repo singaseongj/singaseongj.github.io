@@ -12,7 +12,7 @@ const dir = await mkdtemp(path.join(os.tmpdir(), 'naver-datalab-'));
 process.chdir(dir);
 process.env.NAVER_CLIENT_ID = 'dummy';
 process.env.NAVER_CLIENT_SECRET = 'dummy';
-const { fetchNaverTrends } = await import('../src/trends/naverDatalab.js');
+const { fetchNaverTrends, carryOverTrends } = await import('../src/trends/naverDatalab.js');
 
 test.after(() => rm(dir, { recursive: true, force: true }));
 
@@ -68,10 +68,44 @@ test('the answered request is read from the cache next time, and the timed-out o
   assert.deepEqual(Object.keys(result.perSymbol).sort(), ['A1', 'A2', 'A3', 'A4', 'A5', 'B1', 'B2']);
 });
 
-test('a request that fails in another way still fails the whole call, as before', async () => {
-  globalThis.fetch = async () => { throw new Error('getaddrinfo ENOTFOUND openapi.naver.com'); };
-  await assert.rejects(
-    fetchNaverTrends({ baskets: [basket('C1')], startDate: '2026-11-01', endDate: '2026-11-30', cacheTtlMs: 60_000 }),
-    /ENOTFOUND/,
-  );
+test('a request that fails in another way, or answers with an error, also costs only its own groups', async () => {
+  const baskets = ['C1', 'C2', 'C3', 'C4', 'C5', 'D1', 'E1'].map(basket);
+  globalThis.fetch = async (url, init) => {
+    const groups = JSON.parse(init.body).keywordGroups.map(g => g.groupName);
+    if (groups.includes('C1')) throw new Error('getaddrinfo ENOTFOUND openapi.naver.com');
+    if (groups.includes('D1')) return { ok: false, status: 400, text: async () => '{"errorMessage":"bad request"}' };
+    return { ok: true, status: 200, json: async () => ({ results: groups.map(groupResult) }) };
+  };
+  const result = await fetchNaverTrends({ baskets, startDate: '2026-11-01', endDate: '2026-11-30', cacheTtlMs: 60_000 });
+  // Both requests failed: C1 to C5 share the first, D1 and E1 the second.
+  assert.deepEqual(Object.keys(result.perSymbol), []);
+  globalThis.fetch = async (url, init) => {
+    const groups = JSON.parse(init.body).keywordGroups.map(g => g.groupName);
+    if (groups.includes('C1')) throw new Error('getaddrinfo ENOTFOUND openapi.naver.com');
+    return { ok: true, status: 200, json: async () => ({ results: groups.map(groupResult) }) };
+  };
+  const partial = await fetchNaverTrends({ baskets, startDate: '2026-11-01', endDate: '2026-11-30', cacheTtlMs: 60_000 });
+  assert.deepEqual(Object.keys(partial.perSymbol).sort(), ['D1', 'E1']);
+});
+
+test('after five failed requests in a row the rest of the run asks no more', async () => {
+  const baskets = Array.from({ length: 40 }, (_, i) => basket(`F${i}`));
+  let asked = 0;
+  globalThis.fetch = async () => {
+    asked += 1;
+    return { ok: false, status: 401, text: async () => '{"errorMessage":"Authentication failed"}' };
+  };
+  const result = await fetchNaverTrends({ baskets, startDate: '2026-11-01', endDate: '2026-11-30', cacheTtlMs: 60_000 });
+  assert.equal(asked, 5);
+  assert.deepEqual(result.perSymbol, {});
+});
+
+test('carryOverTrends keeps a failed company\'s previous trends for one run, marked stale', () => {
+  const fresh = { A: { naverPopularity: 0.4 } };
+  const previous = { A: { naverPopularity: 0.1 }, B: { naverPopularity: 0.7 }, C: { naverPopularity: 0.2, stale: true }, Z: { naverPopularity: 0.9 } };
+  assert.deepEqual(carryOverTrends(fresh, previous, ['A', 'B', 'C', 'D']), {
+    A: { naverPopularity: 0.4 },
+    B: { naverPopularity: 0.7, stale: true },
+  });
+  assert.deepEqual(carryOverTrends({}, undefined, ['A']), {});
 });

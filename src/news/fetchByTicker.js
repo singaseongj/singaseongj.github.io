@@ -13,7 +13,7 @@ import { cachedNewsJson } from "./helpers/jsonCache.js";
 import { createNewsDataClient, newsDataKeywordQuery, normalizeNewsDataArticle, stripHtml, toUniqueStrings } from "./helpers/newsdata.js";
 import { computeReputation } from './reputation.js';
 // for CLI-only cache builders
-import { fetchNaverTrends, buildBasketsFromUniverse } from '../trends/naverDatalab.js';
+import { fetchNaverTrends, buildBasketsFromUniverse, carryOverTrends } from '../trends/naverDatalab.js';
 import { buildKeywordDict } from '../trends/keywordBuilder.js';
 import { KO_ALIASES } from '../trends/koAliases.js';
 
@@ -2313,9 +2313,13 @@ export async function buildNewsCachesCli() {
     console.warn('[news-caches] skipping Naver trends write due to missing results');
   }
   const previousTrends = readJsonSafe(NAVER_TRENDS_FILE) || {};
-  const perSymbol = naverResult?.perSymbol || {};
+  const freshPerSymbol = naverResult?.perSymbol || {};
   const rawMeta = naverResult?.raw ? Object.keys(naverResult.raw) : [];
-  const hasFreshTrends = Object.keys(perSymbol).length > 0;
+  const hasFreshTrends = Object.keys(freshPerSymbol).length > 0;
+  // A company whose request failed this run keeps its previous trends for one run (stale: true).
+  const perSymbol = hasFreshTrends
+    ? carryOverTrends(freshPerSymbol, previousTrends?.perSymbol, baskets.map(b => b.symbol || b.groupName))
+    : freshPerSymbol;
   const nextTrends = hasFreshTrends ? { perSymbol, rawMeta } : previousTrends;
   if (!hasFreshTrends) {
     console.warn('[news-caches] trend providers failed or returned empty trends; keeping previous cache');
