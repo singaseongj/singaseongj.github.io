@@ -57,12 +57,29 @@ The module then works like the student chat's handler, with a few changes:
    avoid for the user's goal, horizon and risk, with reasons from the data and the main risk, and ends with one
    line saying that this is AI analysis of the site's data and that the decision and responsibility are the
    user's. It never invents figures, price targets or returns. News headlines, keywords and the AI 선정 list are
-   treated as third-party or AI text: the bot attributes their figures and never rates a stock because of them.
+   treated as third-party or AI text: the bot attributes their figures and never rates a stock because of them,
+   and a name that is only in the AI 선정 list never gets 매수 고려 (a name that is also a 포트폴리오 추천 pick is
+   judged by its row). 안전주 and 공격주 are described as the site's labels: neither list is chosen by volatility,
+   so 안전주 is not a lower-risk rating, and cautious users are steered by each row's own 5-day and 20-day moves.
+   The rules also explain the price notes in the site data (a market date, a price fetched in the latest update,
+   or a price kept from an earlier update) and let the bot answer privacy questions with what the page says:
+   questions go through the site's Cloudflare server to OpenAI (USA), the site does not store them, OpenAI may keep
+   them for up to 30 days for abuse monitoring, and each internet connection can ask 100 questions a day (the
+   `STOCKS_DAILY_LIMIT_PER_IP` in effect, if it is set). Nothing else about how the service is built is disclosed.
 7. Prepares the reply as plain text (Markdown bold, headings, code fences and link targets are removed):
-   - An answer that reached the token limit (`finish_reason: "length"`) loses its unfinished last line and gets
-     "(답변이 길어 여기까지만 보여 드려요.)" and the closing line. If no finished line is left, or reasoning used the
-     whole limit, the reply is "답변이 길어져 끝까지 만들지 못했어요. 질문을 조금 좁혀서 다시 물어봐 주세요."
-     The log gets `stocks chat: reply cut (length)`.
+   - An answer that reached the token limit (`finish_reason: "length"`) is handled in one of two ways. The log
+     gets `stocks chat: reply cut (length)` either way.
+     - A caring reply, one that gives 109 or 1577-0199, is kept whole, its unfinished last line included (that line
+       can hold a help number), with no note and no closing line. A 109 inside an amount, a price or a count
+       ("1,109원", "109.5", "109주") does not count.
+     - Any other answer loses its unfinished last line and gets "(답변이 길어 여기까지만 보여 드려요.)". The closing
+       line follows only if the kept text recommends, rates or splits stocks (매수 고려, 보유, 피하기, 비중, 매수,
+       매도 or 추천; in English buy, hold, avoid, sell, allocate, recommend or position as words) or the model had
+       already written the closing line. When the kept text has no Hangul, the note and the closing line are in
+       English: "(The answer was long, so only this part is shown.)" and "This answer is AI analysis based on the
+       site's data; investment decisions and their responsibility are yours." If no finished line is left, or
+       reasoning used the whole limit, the reply is "답변이 길어져 끝까지 만들지 못했어요. 질문을 조금 좁혀서 다시 물어봐
+       주세요."
    - An empty answer for another reason gets a short "ask again" message.
 8. Moderates the reply exactly as it will be sent. If moderation reads it as self-harm (for example a caring
    reply that talks about suicide), the answer is the crisis card, so the page still shows the help numbers.
@@ -236,7 +253,8 @@ Run step 4's two calls against `https://singaseong.uk/stocks/api/chat` and `http
 `{"type":"error","message":"Not found"}` means the dispatch lines in `worker.js` are missing.
 
 Then open the Worker's real-time logs (**Workers & Pages > singaseong-chat > Logs**, or
-`npx wrangler tail singaseong-chat`) and ask one real question. This uses one OpenAI call and one KV write:
+`npx wrangler tail singaseong-chat`) and ask one real question. One question makes one chat completion and two
+moderation calls to OpenAI (one for the question, one for the answer), and one KV write:
 
 ```bash
 curl -s -X POST https://singaseong.uk/stocks/api/chat -H 'Origin: https://singaseong.uk' \
@@ -244,8 +262,25 @@ curl -s -X POST https://singaseong.uk/stocks/api/chat -H 'Origin: https://singas
   -d '{"messages":[{"role":"user","content":"안전주 중 지금 가장 나은 종목은?"}]}'
 ```
 
-The answer must be `{"type":"reply",...}` and quote a 매력점수 or a 기준일 from the site data, and the logs must not
-show `stocks chat: site data unavailable`. Merge the page's AI 도우미 only after this check passes.
+Before the page merge, the answer must be `{"type":"reply",...}` and the logs must not show
+`stocks chat: site data unavailable`. The answer cannot quote the picks yet. The Worker reads the site data from
+GitHub Pages, and GitHub Pages serves `main`, whose `data/chat-context.md` is the older file without picks, prices or
+dates, so the bot is expected to say that it cannot see the current picks. Merge the page's AI 도우미 only after
+this check passes.
+
+### 7. After the page merge, check that the bot sees the picks
+
+The merge brings the new `src/chatContext.js` and its `data/chat-context.md` to `main`. Wait until the GitHub Pages
+build of the merge has finished, then up to about 10 minutes more (5 minutes of Cloudflare's edge cache and 5 minutes
+of the Worker's memory cache), and ask the question above again (again one chat completion, two moderation calls
+and one KV write). Only now must the answer quote a pick's 매력점수 or 기준일 from the site data. If it does not,
+look at the file GitHub Pages serves: `curl -s https://singaseongj.github.io/data/chat-context.md | grep -c '| 매력점수 [0-9]'`
+must print a number above 0.
+
+The merged `data/chat-context.md` holds the data of the day it was built, so until it is rebuilt the bot can
+quote older figures than the page shows. `main`'s next publish run (`stock-recs.yml`) rebuilds it with the merged
+builder from `main`'s current data files. To do that at once, run the workflow by hand: **Actions > Stocks: build
+and publish recommendations > Run workflow**.
 
 ### Rolling back
 
