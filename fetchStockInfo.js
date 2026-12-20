@@ -1833,59 +1833,64 @@ const rawRows = [
 ];
 
 // Build robust maps from index data that may have swapped fields
-const INDEX_NAME = {};   // ticker -> company name
-const INDEX_SECTOR = {}; // ticker -> normalized sector
+/**
+ * Company names and sectors by ticker, from index rows written as { symbol, name, sector }.
+ * A row with _supplemental set (the Nasdaq Trader directory) may add a missing name, but
+ * never replaces a name or sets a sector.
+ */
+export function buildIndexNameMaps(rows) {
+  const INDEX_NAME = {};   // ticker -> company name
+  const INDEX_SECTOR = {}; // ticker -> normalized sector
+  for (const r of rows) {
+    // Pull and canonicalize
+    const s1 = canonSymbol(r.symbol);
+    const s2 = canonSymbol(r.name);
 
-for (const r of rawRows) {
-  // Pull and canonicalize
-  const s1 = canonSymbol(r.symbol);
-  const s2 = canonSymbol(r.name);
+    const s1IsTicker = looksLikeTicker(s1);
+    const s2IsTicker = looksLikeTicker(s2);
 
-  const s1IsTicker = looksLikeTicker(s1);
-  const s2IsTicker = looksLikeTicker(s2);
+    // Determine ticker and company name. The lists are written as { symbol, name, sector },
+    // so a row whose symbol has a ticker shape is read as written, also when the company
+    // name looks like a ticker too (HLB, NHN, KT, IBM, ONEOK). The sector is never read as
+    // a name: that showed sectors such as 정보기술 as company names. Only a row whose
+    // symbol is not a ticker and whose name is one is read with the two fields swapped.
+    let ticker = null;
+    let company = null;
+    if (s1IsTicker) {
+      ticker = s1;
+      company = r.name?.toString().trim() || null;
+    } else if (s2IsTicker) {
+      ticker = s2;
+      company = r.symbol?.toString().trim() || null;
+    } else {
+      // Neither clearly ticker → skip; we can’t trust this row
+      continue;
+    }
 
-  // Determine ticker
-  let ticker = null;
-  if (s1IsTicker && !s2IsTicker) ticker = s1;
-  else if (!s1IsTicker && s2IsTicker) ticker = s2;
-  else if (s1IsTicker && s2IsTicker) {
-    // Both look like tickers: pick s1 by default; if static sector knows s2 but not s1, prefer s2
-    ticker = s1;
-    if (STATIC_SECTORS?.[s2] && !STATIC_SECTORS?.[s1]) ticker = s2;
-  } else {
-    // Neither clearly ticker → skip; we can’t trust this row
-    continue;
-  }
-
-  // Determine company name: pick the non-ticker field; if both tickers, try r.sector if it looks like a name
-  let company = null;
-  if (s1IsTicker && !s2IsTicker) company = r.name?.toString().trim();
-  else if (!s1IsTicker && s2IsTicker) company = r.symbol?.toString().trim();
-  else if (s1IsTicker && s2IsTicker) {
-    const maybeName = (r.sector || '').toString().trim();
-    if (maybeName && !GICS_SECTORS.has(maybeName.toUpperCase())) company = maybeName;
-  }
-
-  // Determine sector – accept known English sectors or any Korean text
-  let sector = r.sector;
-  if (sector && typeof sector === 'string') {
-    sector = sector.trim();
-    const upper = sector.toUpperCase();
-    const isKorean = /[\u3131-\uD79D]/.test(sector);
-    if (GICS_SECTORS.has(upper)) {
-      sector = SECTOR_NORMALIZE[sector] || sector;
-    } else if (!isKorean) {
+    // Determine sector – accept known English sectors or any Korean text
+    let sector = r.sector;
+    if (sector && typeof sector === 'string') {
+      sector = sector.trim();
+      const upper = sector.toUpperCase();
+      const isKorean = /[\u3131-\uD79D]/.test(sector);
+      if (GICS_SECTORS.has(upper)) {
+        sector = SECTOR_NORMALIZE[sector] || sector;
+      } else if (!isKorean) {
+        sector = null;
+      }
+    } else {
       sector = null;
     }
-  } else {
-    sector = null;
-  }
 
-  if (company && !looksLikeTicker(company) && !GICS_SECTORS.has(company.toUpperCase())) {
-    if (!r._supplemental || !INDEX_NAME[ticker]) INDEX_NAME[ticker] = company;
+    if (company && canonSymbol(company) !== ticker && !GICS_SECTORS.has(company.toUpperCase())) {
+      if (!r._supplemental || !INDEX_NAME[ticker]) INDEX_NAME[ticker] = company;
+    }
+    if (sector && !r._supplemental) INDEX_SECTOR[ticker] = sector;
   }
-  if (sector && !r._supplemental) INDEX_SECTOR[ticker] = sector;
+  return { names: INDEX_NAME, sectors: INDEX_SECTOR };
 }
+
+const { names: INDEX_NAME, sectors: INDEX_SECTOR } = buildIndexNameMaps(rawRows);
 
 const INDEX_SYMBOL_SET = new Set([...new Set([...Object.keys(INDEX_NAME), ...Object.keys(INDEX_SECTOR)])]);
 
@@ -1893,7 +1898,9 @@ const INDEX_SYMBOL_SET = new Set([...new Set([...Object.keys(INDEX_NAME), ...Obj
 const STATIC_MAP = (() => {
   const merged = { ...TICKER_MAP };
   for (const [sym, nm] of Object.entries(INDEX_NAME)) {
-    if (nm) merged[nm] = sym;
+    // A name that looks like a ticker (KT, NC, HLB) is not added as a name key: it could
+    // stand for a ticker of another market and send that ticker to this company.
+    if (nm && !looksLikeTicker(nm)) merged[nm] = sym;
   }
   const out = {};
   for (const [k, v] of Object.entries(merged)) out[normalizeKey(k)] = v;

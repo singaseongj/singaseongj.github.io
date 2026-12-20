@@ -1,18 +1,23 @@
 // Tests for src/data/candleMetrics.js and for the candle reader that uses it.
 //
-// The fault they guard against: a data provider returns a bar without a close
-// (Yahoo sends null for a bar that is not final). Read as a number that is 0, and
-// the return against the previous bar becomes exactly -100 %. In December 2026,
-// 116 Korean stocks were scored from such figures.
+// The faults they guard against: a data provider returns a bar without a close
+// (Yahoo sends null for a bar that is not final, or for a session it misses).
+// Read as a number that is 0, the return against the previous bar becomes exactly
+// -100 %; in December 2026, 116 Korean stocks were scored from such figures.
+// Dropped instead, the bars after it move up one place, and a "5-day" return
+// compares against six sessions back. A series of a suspended stock can still
+// arrive with weeks of bars, and Yahoo can list the running session twice.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  cleanSeries,
+  alignSeries,
   computeCandleMetrics,
+  hasPricedBar,
   isPositivePrice,
+  measureSeries,
   nearestPricedBarIndex,
   sanitizeReturn,
 } from '../src/data/candleMetrics.js';
@@ -51,25 +56,49 @@ test('isPositivePrice accepts only finite numbers above zero', () => {
   for (const value of [0, -1, NaN, Infinity, null, undefined, '', '100', {}, []]) assert.equal(isPositivePrice(value), false);
 });
 
-test('cleanSeries drops bars without a real close and keeps closes and volumes aligned', () => {
-  const cleaned = cleanSeries({
+test('alignSeries keeps every bar in its place, with null for a missing close', () => {
+  const aligned = alignSeries({
     c: [100, null, 102, 0, 104, NaN, -5, undefined, '', 109, '110.5'],
     v: [10, 11, 12, 13, 14, 15, 16, 17, 18, 19, '20'],
   });
-  assert.deepEqual(cleaned.c, [100, 102, 104, 109, 110.5]);
-  assert.deepEqual(cleaned.v, [10, 12, 14, 19, 20]);
+  assert.deepEqual(aligned.c, [100, null, 102, null, 104, null, null, null, null, 109, 110.5]);
+  assert.deepEqual(aligned.v, [10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]);
+  assert.equal(aligned.t, null);
 });
 
-test('cleanSeries keeps a bar whose volume is unusable, with volume 0', () => {
-  const cleaned = cleanSeries({ c: [100, 101, 102, 103], v: [null, NaN, -3] });
-  assert.deepEqual(cleaned.c, [100, 101, 102, 103]);
-  assert.deepEqual(cleaned.v, [0, 0, 0, 0]);
+test('alignSeries gives null for a volume that is not a finite number of at least 0', () => {
+  const aligned = alignSeries({ c: [100, 101, 102, 103], v: [null, NaN, -3] });
+  assert.deepEqual(aligned.c, [100, 101, 102, 103]);
+  assert.deepEqual(aligned.v, [null, null, null, null]);
 });
 
-test('cleanSeries returns empty arrays for missing or malformed input', () => {
-  for (const input of [undefined, null, {}, { c: 'x', v: 5 }, { c: [null, 0], v: [1, 2] }]) {
-    assert.deepEqual(cleanSeries(input), { c: [], v: [] });
+test('alignSeries returns empty arrays for missing or malformed input, and hasPricedBar needs one real close', () => {
+  for (const input of [undefined, null, {}, { c: 'x', v: 5 }]) {
+    const aligned = alignSeries(input);
+    assert.deepEqual([aligned.c, aligned.v, aligned.t], [[], [], null]);
+    assert.equal(hasPricedBar(aligned), false);
   }
+  assert.equal(hasPricedBar(alignSeries({ c: [null, 0], v: [1, 2] })), false);
+  assert.equal(hasPricedBar(alignSeries({ c: [null, 5], v: [1, 2] })), true);
+});
+
+// Daily bar times at 09:00 in Seoul (00:00 UTC), with Yahoo's offset for Seoul.
+const KST = 9 * 3600;
+const DAY = 86_400;
+const dayStart = isoDate => Date.parse(`${isoDate}T00:00:00Z`) / 1000;
+
+test('alignSeries puts dated bars in order and keeps only the later bar of a day', () => {
+  // Yahoo listing the running session twice: the last two bars fall on 12-18 in Seoul.
+  const t = [dayStart('2026-12-16'), dayStart('2026-12-17'), dayStart('2026-12-18'), dayStart('2026-12-18') + 6 * 3600];
+  const aligned = alignSeries({ t, c: [100, 101, 102, 102], v: [10, 11, 31170, 32422], gmtoffset: KST, lastTradeTime: t[3] });
+  assert.deepEqual(aligned.c, [100, 101, 102]);
+  assert.deepEqual(aligned.v, [10, 11, 32422]);
+  assert.deepEqual(aligned.t, [t[0], t[1], t[3]]);
+  assert.equal(aligned.gmtoffset, KST);
+  assert.equal(aligned.lastTradeTime, t[3]);
+  // Out of order bars are sorted; times that cannot be read leave the series undated.
+  assert.deepEqual(alignSeries({ t: [t[1], t[0]], c: [101, 100], v: [1, 2] }).c, [100, 101]);
+  assert.equal(alignSeries({ t: [t[0], null], c: [100, 101], v: [1, 2] }).t, null);
 });
 
 test('computeCandleMetrics gives the same figures as the unchecked formulas on a clean series', () => {
@@ -95,15 +124,55 @@ test('a missing last close gives no figure, where the unchecked formulas gave ex
   assert.deepEqual(computeCandleMetrics(closes, VOLUMES), NO_METRICS);
 });
 
-test('after cleanSeries the figures come from the bars that do have a close', () => {
-  const cleaned = cleanSeries({ c: [...CLOSES.slice(0, 24), null], v: VOLUMES });
-  assert.equal(cleaned.c.length, 24);
-  const metrics = computeCandleMetrics(cleaned.c, cleaned.v);
-  // The last real close is 123: 118 five bars earlier and 103 twenty bars earlier.
-  assert.ok(Math.abs(metrics.ret5 - (5 / 118) * 100) < 1e-12);
-  assert.ok(Math.abs(metrics.ret20 - (20 / 103) * 100) < 1e-12);
-  assert.equal(metrics.close, 123);
-  assert.ok(metrics.vol20 < 0.01, `vol20 ${metrics.vol20}`);
+test('a missing close inside the window gives no figure, where dropping the bar stretched the window', () => {
+  // The close of the session before the last one is missing.
+  const closes = [...CLOSES];
+  closes[23] = null;
+  const aligned = alignSeries({ c: closes, v: VOLUMES });
+  assert.deepEqual(computeCandleMetrics(aligned.c, aligned.v), NO_METRICS);
+  // Dropping the bar gave a "5-day" return over six sessions: 124 against 118 instead of 119.
+  const dropped = closes.filter(close => close !== null);
+  const stretched = computeCandleMetrics(dropped, VOLUMES.slice(0, 24));
+  assert.ok(Math.abs(stretched.ret5 - (6 / 118) * 100) < 1e-12);
+});
+
+// 25 daily bars ending on the given day, each a calendar day apart, in Seoul time.
+function datedSeries(lastIsoDate, extra = {}) {
+  const last = dayStart(lastIsoDate);
+  const t = Array.from({ length: 25 }, (_, i) => last - (24 - i) * DAY);
+  return alignSeries({ t, c: CLOSES, v: VOLUMES, gmtoffset: KST, lastTradeTime: last + 6 * 3600, ...extra });
+}
+const NOW = Date.parse('2026-12-18T08:00:00Z'); // 17:00 in Seoul, after the close
+
+test('measureSeries gives the figures of current dated bars', () => {
+  const measured = measureSeries(datedSeries('2026-12-18'), { now: NOW });
+  assert.equal(measured.unknownReason, null);
+  assert.deepEqual({ ...measured, unknownReason: undefined }, { ...computeCandleMetrics(CLOSES, VOLUMES), unknownReason: undefined });
+});
+
+test('measureSeries gives nothing for undated bars, old bars, an old last trade or bars without trading', () => {
+  assert.equal(measureSeries(alignSeries({ c: CLOSES, v: VOLUMES }), { now: NOW }).unknownReason, 'the bars have no dates');
+  const old = measureSeries(datedSeries('2026-12-08'), { now: NOW });
+  assert.equal(old.ret5, null);
+  assert.equal(old.unknownReason, 'the last bar is from 2026-12-08');
+  // Placeholder bars of a suspended stock run up to today, but the last trade is long ago.
+  const suspended = measureSeries(datedSeries('2026-12-18', { lastTradeTime: Date.parse('2025-03-21T06:30:00Z') / 1000 }), { now: NOW });
+  assert.equal(suspended.ret20, null);
+  assert.equal(suspended.unknownReason, 'the last trade was on 2025-03-21');
+  const idle = datedSeries('2026-12-18', { v: [...VOLUMES.slice(0, 20), 0, 0, 0, 0, 0] });
+  assert.equal(measureSeries(idle, { now: NOW }).unknownReason, 'no trading in the last 5 bars');
+  assert.equal(measureSeries(null, { now: NOW }).unknownReason, 'no bars');
+});
+
+test('measureSeries leaves out today\'s bar while it has no close, but not an older one', () => {
+  // Before the open the running session can be listed without a close.
+  const today = datedSeries('2026-12-18', { c: [...CLOSES.slice(0, 24), null] });
+  const before = measureSeries(today, { now: Date.parse('2026-12-17T23:30:00Z') }); // 08:30 in Seoul
+  assert.equal(before.unknownReason, null);
+  assert.equal(before.close, 123);
+  assert.ok(Math.abs(before.ret5 - (5 / 118) * 100) < 1e-12);
+  // A day later the same bar is a missing close, and nothing is computed.
+  assert.equal(measureSeries(today, { now: Date.parse('2026-12-18T23:30:00Z') }).ret5, null);
 });
 
 test('fewer than 21 bars, or a bad close among the last 21, gives no figure', () => {
@@ -153,7 +222,7 @@ test('nearestPricedBarIndex skips a bar without a close even when it is the near
   assert.equal(nearestPricedBarIndex(null, null, 4 * day), -1);
 });
 
-test('getCandles never returns a bar without a close, also for a series read from the cache', async t => {
+test('getCandles keeps a missing close in its place, also for a series read from the cache', async t => {
   // A cached Yahoo series whose newest bar has no close, as it was stored in December 2026.
   const dir = mkdtempSync(path.join(os.tmpdir(), 'candles-'));
   const cacheDir = path.join(dir, 'data', 'cache', 'candles', 'yahoo');
@@ -177,16 +246,18 @@ test('getCandles never returns a bar without a close, also for a series read fro
   const { getCandles } = await import('../src/data/candles.js');
   const candles = await getCandles('005930.KS');
   assert.equal(candles.source, 'yahoo');
-  assert.equal(candles.c.length, 24);
-  assert.equal(candles.v.length, 24);
-  assert.ok(candles.c.every(isPositivePrice));
-  assert.equal(candles.c.at(-1), 123);
+  assert.equal(candles.c.length, 25);
+  assert.equal(candles.v.length, 25);
+  assert.equal(candles.c.at(-1), null);
+  assert.ok(candles.c.slice(0, 24).every(isPositivePrice));
+  // The last close is missing, so nothing is computed from this series.
+  assert.deepEqual(computeCandleMetrics(candles.c, candles.v), NO_METRICS);
 
   // A cached series with no real close at all is not an answer.
   assert.equal(await getCandles('000660.KS'), null);
 });
 
-test('a Yahoo series is requested for two months, and its bar without a close is dropped', async t => {
+test('a Yahoo series is requested for two months and arrives with its bar times, offset and last trade', async t => {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'candles-yahoo-'));
   const originalCwd = process.cwd();
   const originalFetch = globalThis.fetch;
@@ -195,9 +266,11 @@ test('a Yahoo series is requested for two months, and its bar without a close is
   // 42 daily bars, the newest without a close.
   const closes = [...Array.from({ length: 41 }, (_, i) => 200 + i), null];
   const volumes = Array.from({ length: 42 }, (_, i) => 5000 + i);
+  const times = Array.from({ length: 42 }, (_, i) => dayStart('2026-11-07') + i * DAY + 14.5 * 3600);
   globalThis.fetch = async url => {
     requested.push(String(url));
-    const body = { chart: { result: [{ indicators: { quote: [{ close: closes, volume: volumes }] } }] } };
+    const meta = { gmtoffset: -18000, regularMarketTime: times[41] + 3600 };
+    const body = { chart: { result: [{ meta, timestamp: times, indicators: { quote: [{ close: closes, volume: volumes }] } }] } };
     return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
   };
   t.after(() => {
@@ -212,12 +285,17 @@ test('a Yahoo series is requested for two months, and its bar without a close is
   assert.equal(candles.source, 'yahoo');
   assert.equal(requested.length, 1);
   assert.match(requested[0], /\/v8\/finance\/chart\/ZZTEST\?range=2mo&interval=1d$/);
-  assert.equal(candles.c.length, 41);
-  assert.equal(candles.c.at(-1), 240);
+  assert.equal(candles.c.length, 42);
+  assert.equal(candles.c.at(-1), null);
+  assert.deepEqual(candles.t, times);
+  assert.equal(candles.gmtoffset, -18000);
+  assert.equal(candles.lastTradeTime, times[41] + 3600);
 
-  const metrics = computeCandleMetrics(candles.c, candles.v);
-  assert.ok(Math.abs(metrics.ret5 - (5 / 235) * 100) < 1e-12);
-  assert.ok(Math.abs(metrics.ret20 - (20 / 220) * 100) < 1e-12);
+  // On the day of that bar (New York time) it is the session that has not closed yet.
+  const sameDay = measureSeries(candles, { now: (times[41] + 4 * 3600) * 1000 });
+  assert.equal(sameDay.unknownReason, null);
+  assert.ok(Math.abs(sameDay.ret5 - (5 / 235) * 100) < 1e-12);
+  assert.ok(Math.abs(sameDay.ret20 - (20 / 220) * 100) < 1e-12);
 });
 
 test('a fresh read asks the provider even when a stored series exists, and stores the answer with its fetch time', async t => {
@@ -264,4 +342,40 @@ test('a fresh read asks the provider even when a stored series exists, and store
   // With the provider down a fresh read gives nothing. It does not fall back to the stored series.
   providerUp = false;
   assert.equal(await getCandles('ZZFRESH', { fresh: true }), null);
+});
+
+test('an answer without any close is not stored over a good series, and one answer resets the error count', async t => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'candles-store-'));
+  const cacheFile = path.join(dir, 'data', 'cache', 'candles', 'yahoo', 'ZZKEEP.json');
+  mkdirSync(path.dirname(cacheFile), { recursive: true });
+  writeFileSync(cacheFile, JSON.stringify({ c: CLOSES, v: VOLUMES }));
+  const originalCwd = process.cwd();
+  const originalFetch = globalThis.fetch;
+  process.chdir(dir);
+  let answer = 'empty';
+  globalThis.fetch = async () => {
+    if (answer === 'fail') throw new Error('provider is down in this test');
+    const close = answer === 'empty' ? CLOSES.map(() => null) : CLOSES;
+    const body = { chart: { result: [{ indicators: { quote: [{ close, volume: VOLUMES }] } }] } };
+    return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+  };
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+    process.chdir(originalCwd);
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  const { getCandles, providerState } = await import('../src/data/candles.js');
+  const { readFileSync } = await import('node:fs');
+  assert.equal(await getCandles('ZZKEEP', { fresh: true }), null);
+  assert.deepEqual(JSON.parse(readFileSync(cacheFile, 'utf8')).c, CLOSES, 'the stored series is kept');
+
+  answer = 'fail';
+  providerState.yahoo.errors = 0;
+  providerState.yahoo.coolUntil = 0;
+  assert.equal(await getCandles('ZZKEEP', { fresh: true }), null);
+  assert.ok(providerState.yahoo.errors > 0);
+  answer = 'good';
+  assert.equal((await getCandles('ZZKEEP', { fresh: true })).c.at(-1), 124);
+  assert.equal(providerState.yahoo.errors, 0, 'an answer resets the count of failures in a row');
 });
