@@ -53,12 +53,13 @@ The table lists each data file that the build or a page reads, the script that p
 
 Notes:
 
-- `stock-recs.yml` also commits cache and helper files that are not listed here: `cache/`, `ticker-cache.json`, `pools-cache.json`, `data/news-features.json`, `data/naver-trends.json` and `src/maps.indexes.json`.
+- `stock-recs.yml` also commits cache and helper files that are not listed here: `cache/`, `ticker-cache.json`, `pools-cache.json`, `data/news-features.json`, `data/naver-trends.json`, `src/maps.indexes.json`, and the index member lists in `data/indexes` and `data/index-constituents`.
+- The index member lists come from `node tools/updateDataIndexes.mjs`: S&P 500 and NASDAQ 100 from English Wikipedia, KOSPI 200 and the 100 largest KOSDAQ stocks by market value from Naver. A list that cannot be read completely, has an implausible size, or would change by more than a quarter at once (added and removed members both count) keeps its stored rows, and `data/indexes/status.json` says when each list was last refreshed. The pool builder keeps only index members as S&P 500 and NASDAQ 100 candidates.
 
 ## Common commands
 
 ```bash
-npm ci                                            # install dependencies (Node.js 18 or newer)
+npm ci                                            # install dependencies (Node.js 20.18.1 or newer)
 npm test                                          # run every test in tests/
 npm run build                                     # regenerate stocks.html (no network calls)
 OFFLINE=1 node src/build.js                       # same build; reuses keyword.json if data/tags.json is missing
@@ -96,7 +97,7 @@ npm test
 
 `npm run lint` runs ESLint with one rule as an error: `no-undef`, a name that is used but never declared or imported. CI runs it on every pull request.
 
-Node.js 18 or newer is required (see `engines` in `package.json`). CI uses Node 24.
+Node.js 20.18.1 or newer is required (see `engines` in `package.json`; the HTML parser cheerio needs it). CI uses Node 24.
 
 ## Updating recommendation data
 

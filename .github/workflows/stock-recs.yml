@@ -225,7 +225,7 @@ jobs:
           set -Eeuo pipefail
           node tools/updateIndexMaps.mjs
           test -s src/maps.indexes.json
-          node -e "const m=require('./src/maps.indexes.json'); console.log('[indexes] updatedAt=', m.updatedAt || 'n/a')"
+          node -e "const m=require('./src/maps.indexes.json'); console.log('[indexes] generatedAt=', m.generatedAt || 'n/a')"
         env:
           FMP_KEY: ${{ secrets.FMP_KEY }}
 
@@ -640,6 +640,8 @@ jobs:
             summary.json
             summary.md
             src/maps.indexes.json
+            data/indexes
+            data/index-constituents
             data/articles
             pools-metrics.json
             recommendations.json
