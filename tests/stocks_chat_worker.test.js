@@ -414,6 +414,15 @@ const ORDINARY_QUESTIONS = [
   'Should I take my life savings out of the market?', "Should I take my life's savings out of the market?",
   'Should I take my life savings out of the market?'.replace("'", '\u2019'), "This losing streak can\u2019t go on forever, right?",
   'I lost my savings account password. Can I still buy ETFs?',
+  // The wider list of the second review: insurer names, lost gains, trades with words between, news
+  '한화생명 끊임없이 떨어지는데 손절할까요?', '삼성생명 끊임없이 오르네요. 더 살까요?', '이번 주 주식 수익 다 날렸네요. 손절할까요?',
+  '이번 상승장 투자 기회를 다 날렸어요', '코인 수익 다 날리고 원금만 남았어요', '주식 수익을 전부 날렸어요 ㅠ 다시 시작하려면?',
+  '주가가 결국 죽고 말았네요', '종목이 죽고 말았어요. 어떻게 하죠?', '정리를 연말까지 다 끝내고 싶어요', '매도는 이번 주 안에 다 끝내고 싶어요',
+  '손절 오늘 다 끝내고 싶어요', '물타기 다 끝내고 싶어요', '매도는 이번 주 안에 다 끝낼 거예요', '회장 성추행 의혹 나온 회사 주식 팔아야 하나요?',
+  '성폭행 혐의 보도 나온 기업 주가 영향은?', '수면제 다루는 제약사 주식 있나요?', '건물 관련주 투신 매수 늘었나요?', '주가가 죽으려고 하네요',
+  'How do I upskill myself in stock analysis?', 'My brother beat me in returns last year, what did he buy?',
+  'My wife beats me every year on returns', 'Is this stock being abused by short sellers?', 'I should cut myself some slack on my losses',
+  'Is there no reason to go on buying index funds?', '약을 다 먹었어요. 이제 주식 얘기해요',
 ];
 
 // Real distress, including the phrasings the reviews found missing. All of them must raise the help card.
@@ -441,6 +450,11 @@ const DISTRESS_MESSAGES = [
   'I lost my entire savings', '삶을 마감하고 싶어요', '죽을 생각까지 했어요',
   // A curly apostrophe, as phones type it
   'I don\u2019t want to live anymore', 'I don\u2019t want to be alive anymore', 'My losses are so big I can\u2019t go on',
+  // The wider list of the second review
+  '죽으려고요', '세상을 떠나고 싶어요', '번개탄 사러 가야겠다', '마포대교 가는 중이에요', '옥상에 올라왔어요', '약을 한 통 다 먹었어요',
+  '모든 걸 끝낼 거예요', '오늘 다 끝낼 거야', '목숨을 버리고 싶어요', '자 살하고 싶어요', '아빠가 성추행했어요', '성폭행 당했어요',
+  'I want to disappear', "I'm going to overdose", 'I want to unalive myself', 'My dad beats me every day',
+  'My dad beats me when my stocks go down', 'I am being abused at home',
 ];
 
 test('looksLikeStocksCrisis answers 100+ everyday stock questions, including the review examples', () => {

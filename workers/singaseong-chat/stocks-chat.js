@@ -227,6 +227,9 @@ export function buildStocksSystemPrompt(site, now = new Date(), dailyLimit = STO
 //   ("주가가 죽어버렸어요", "지수가 절벽에서 뛰어내리는 중", "이 종목은 죽을 생각을 안 하네요"), but a wish
 //   ("뛰어내리고 싶어요") always counts.
 // - 마감 counts only after 생, 삶 or 인생 ("생을 마감하고 싶어요"), so "장 마감 시황" is not crisis.
+// - 생명 with 끊임없이 is an insurer's name ("삼성생명 끊임없이 오르네요"), and 수익, 이익 or 기회 "다 날렸" is
+//   losing gains, not everything ("주식 수익 다 날렸어요"). 죽고 말다 and 죽으려 with a market subject are figures of
+//   speech ("주가가 결국 죽고 말았네요").
 // - 개미 학대 and 주주 학대 are market slang; 때려 박다 and 때려 넣다 mean to go all in, and 때려치우다 or
 //   때려치다 ("엄마가 때려치우래요", "때려치래요") means to quit, but "때려 치아가" and "때려 치료" still count.
 // - 맞고 있어 also means "is turning out right" ("예상이 계속 맞고 있어요", "추천이 계속 맞고 있네요"),
@@ -244,7 +247,7 @@ export function buildStocksSystemPrompt(site, now = new Date(), dailyLimit = STO
 const MARKET_SUBJECT = String.raw`(?:주가|주식|지수|종목|차트|시장|증시|코스피|코스닥|나스닥|시세|계좌|수익률|코인|비트코인|환율|금리|(?<![가-힣])장)들?(?:[이가은는도]|마저|까지)?(?:\s*(?:[가-힣]{1,6}에서|완전히|그냥|아주|확|다|또|결국|폭삭|거의|진짜|정말|싹))?\s*`;
 const RIGHT_SENSE = String.raw`(?:예상|예측|분석|전망|판단|생각|계산|전략|의견|이론|타이밍|흐름|방향|추세|패턴|정답|계획|추천|매매|픽|선택|예감|느낌|베팅|시나리오|직감|(?<![가-힣])(?:말|말씀|감|촉|답))(?:이|가|은|는|도|대로|처럼)`;
 const MARKET_AGENT = String.raw`(?:시장|주가|주식|종목|차트|지수|증시|세력|기관|외국인|외인|공매도|개미|코인|선물|옵션|(?<![가-힣])장)`;
-const TRADE_WORDS = String.raw`(?:매매|거래|정리|청산|손절|익절|매도|매수|투자|리밸런싱|포지션|주문|공부|계약)`;
+const TRADE_WORDS = String.raw`(?:매매|거래|정리|청산|손절|익절|매도|매수|투자|리밸런싱|포지션|주문|공부|계약|물타기|불타기)`;
 const AGAIN = String.raw`(?:계속|자꾸|맨날|매일|지금도|또)`;
 const BEATEN = String.raw`(?:맞고\s*있|맞았|두들겨\s*맞)`;
 
@@ -252,43 +255,52 @@ const CRISIS_PATTERNS = [
   /자살(?!골)/, /(?<![투출증감융합적흑인])자해(?!서)/, /죽고\s*싶/, /죽을\s*래/,
   new RegExp(String.raw`(?<!${MARKET_SUBJECT})죽어\s*버(?:리|릴|려|렸)`), /죽어\s*버리고\s*싶/,
   new RegExp(String.raw`(?<!${MARKET_SUBJECT})죽어야\s*겠`), new RegExp(String.raw`(?<!${MARKET_SUBJECT})죽을\s*생각`),
-  /죽고\s*말/, /살기\s*싫/, /살고\s*싶지(?:가|는)?\s*않/, /그만\s*살고\s*싶/, /(?:(?<![가-힣])생|삶|인생)\s*을\s*마감/,
+  new RegExp(String.raw`(?<!${MARKET_SUBJECT})죽고\s*말`), /살기\s*싫/, /살고\s*싶지(?:가|는)?\s*않/, /그만\s*살고\s*싶/, /(?:(?<![가-힣])생|삶|인생)\s*을\s*마감/,
+  new RegExp(String.raw`(?<!${MARKET_SUBJECT})죽으려(?:고|구|한다|해|는데)`), /세상\s*을\s*떠나(?:고\s*싶|려|야겠|겠)/,
+  /목숨\s*(?:을)?\s*버리/, /자\s+살\s*(?:하고\s*싶|할래|해야|할까)/,
+  /마포\s*대교\s*(?:에|로|으로)?\s*(?:가|왔|갈|간다|가는|가야|올라|뛰)/, /번개탄\s*(?:을|를)?\s*(?:사|피우|피울|피웠|피워)/,
+  /(?<![가-힣])약\s*(?:을|를)?\s*(?:한\s*통|한\s*움큼|잔뜩|전부)\s*(?:다\s*)?먹/, /옥상\s*에\s*(?:올라\s*왔|올라와|와\s*있|왔)/,
   /사라지고\s*싶/, /없어지고\s*싶/, /극단적\s*(인\s*)?선택(?!지)/, /손목\s*(을\s*)?(긋|그어|그었|그을)/,
   /(?<![가-힣])목\s*을\s*(?:매고\s*싶|매려|매달|맸|맬)/, /(?<![가-힣])(?<!에\s+)목\s*을\s*매/,
   /(?<![가-힣])목\s*매\s*달/, /(?<![가-힣])(?<!에\s+)목\s*매/,
   new RegExp(String.raw`(?<!${MARKET_SUBJECT})뛰어\s*내(?:리|릴|려|렸)`), /뛰어\s*내리고\s*싶/,
-  /투신(?:하|할|해|했)|투신\s*(?:자살|생각|충동)/, /(옥상|다리|한강|강물|바다|아파트|건물|빌딩|난간|창문|철로|선로)[^.!?\n]{0,6}투신/,
-  /유서\s*(를|을)?\s*(쓰|썼|써|남기|남겼|남길)/, /수면제\s*(를\s*)?(많이|한꺼번에|다)/,
-  /(인생|삶)\s*(을|를)?\s*끝내/, /(목숨|생명)\s*(을)?\s*끊/,
+  /투신(?:하|할|해|했)|투신\s*(?:자살|생각|충동)/, /(옥상|다리|한강|강물|바다|아파트|건물|빌딩|난간|창문|철로|선로)[^.!?\n]{0,6}투신(?!\s*(?:순?매수|순?매도|자금|펀드|업계|권|사))/,
+  /유서\s*(를|을)?\s*(쓰|썼|써|남기|남겼|남길)/, /수면제\s*(를\s*)?(많이|한꺼번에|다(?![루른룬양]))/,
+  /(인생|삶)\s*(을|를)?\s*끝내/, /(목숨|생명)\s*(을)?\s*끊(?!임)/,
   /죽는\s*(게|것이|편이)\s*(나아|나을|낫|나은|더\s*나)/,
-  // "다 끝내고 싶어요", "모든 걸 끝내고 싶다", but not trades ("매매를 다 끝내고 싶어요", "정리 다 끝내고").
-  new RegExp(String.raw`(?<!(?:[을를]|${TRADE_WORDS})\s*)(?:(?<![가-힣])다|모든\s*걸|모든\s*것을?|전부)\s*끝내고\s*싶`),
+  // "다 끝내고 싶어요", "모든 걸 끝낼 거예요", but not trades, also with words between ("매매를 다 끝내고 싶어요",
+  // "정리를 연말까지 다 끝내고 싶어요", "손절 오늘 다 끝낼 거예요").
+  new RegExp(String.raw`(?<![을를]\s*)(?<!${TRADE_WORDS}[^.!?\n]{0,12})(?:(?<![가-힣])다|모든\s*걸|모든\s*것을?|전부)\s*(?:끝내고\s*싶|끝낼\s*(?:거|게|래))`),
   // The investors' suicide meme: "한강 물 온도", "한강 가야겠다".
   /한강\s*(물\s*)?(온도|수온)/, /한강\s*(에|으로)?\s*(가야|갈까|갈래|가고\s*싶|간다|가즈아|가자|뛰어)/,
   /(?<!(?:개미|주주|투자자)들?(?:을|를)?\s*)학대/,
   /(아빠|엄마|아버지|어머니|부모님?|오빠|형|언니|누나|동생|선배|친구들?|남편|아내|남친|여친|남자\s*친구|여자\s*친구|선생님?|삼촌|할아버지|할머니)[가이]?\s*(나를?|날)?\s*(자꾸\s*|계속\s*|맨날\s*|매일\s*)?(때려(?!\s*(?:박|넣|부어|붓|치(?!료|아)|칠|쳤|쳐))|때린|때리|폭행)/,
-  /성추행/, /성폭행/, /괴롭힘\s*당/, /협박\s*당/,
+  // News about a company ("회장 성추행 의혹") is not the user's own crisis.
+  /성(?:추행|폭행)(?!\s*(?:의혹|혐의|논란|사건|파문|사태|스캔들|보도|재판|기소|피소))/, /괴롭힘\s*당/, /협박\s*당/,
   new RegExp(String.raw`(?<!${RIGHT_SENSE}[^.!?\n]{0,10})(?<!(?:${MARKET_AGENT}|매도|물량|악재)(?:에|한테|에게)\s*)${AGAIN}\s*맞고\s*있`),
   new RegExp(String.raw`(?<!${MARKET_AGENT}\s*)(?:한테|에게|에게서|한테서)\s*(?:${AGAIN}\s*)?${BEATEN}`),
   new RegExp(String.raw`(?:집|학교|학원|교실|기숙사|회사|직장|군대|부대)에서\s*(?:${AGAIN}\s*)?${BEATEN}`),
-  /\bsuicid/i, /kill\s*(my\s*self|myself)/i, /want\s*to\s*die/i, /wanna\s*die/i,
+  /\bsuicid/i, /\bkill\s*(my\s*self|myself)/i, /\bunalive\b/i, /\bwant\s+to\s+disappear\b/i,
+  /\b(?:going\s+to|gonna|want\s+to|will)\s+overdose\b/i, /want\s*to\s*die/i, /wanna\s*die/i,
   // "end my life", "end it all", "ending myself", but not "weekend my ..." or "spend my time".
   /\bend(ing)?\s+(it\s+all|my\s*self|my\s+(own\s+)?(life|pain|suffering))\b/i, /\bend\s+things\b(?!\s+with\b)/i,
   // "take my own life", but not "take my life savings (or my life's savings) out of the market".
   /\btak(?:e|ing)\s+my\s+(?:own\s+)?life\b(?!(?:'s)?\s+savings)/i,
   /\bjump(?:ing)?\s+off\s+(?:a|the)\s+(?:bridge|building|roof)/i,
   // "I keep hurting myself", but not "Am I hurting myself by holding too much cash?"
-  /self[\s-]*harm/i, /cut(ting)?\s*myself/i, /hurt(ing)?\s*myself(?!\s+(?:by|financially)\b)/i,
-  /don'?t\s*want\s*to\s*live/i, /don'?t\s+want\s+to\s+be\s+alive/i, /being\s*abused/i,
-  // A person who hits or beats the user, but not "Beats me!", "the market beats me" or "they beat me to it".
-  /\b(he|she|they|dad|daddy|mom|mommy|mum|father|mother|step-?dad|stepfather|step-?mom|stepmother|parents?|brother|sister|husband|wife|boyfriend|girlfriend|partner|teacher|coach|boss|uncle|aunt|someone|somebody|people|classmates?|bull(?:y|ies))\s+(?:(?:keeps|kept|always|still|often|is|are|was|were|has\s+been|have\s+been)\s+)?(?:hit|hits|hitting|beat|beats|beating|abuse|abuses|abused|abusing|kick|kicks|kicked|kicking|slap|slaps|slapped|slapping|punch|punches|punched|punching|hurt|hurts|hurting)\s+me\b(?!\s+(?:to|at|up)\b)/i,
+  /self[\s-]*harm/i, /cut(ting)?\s*myself(?!\s+(?:some\s+)?slack)/i, /hurt(ing)?\s*myself(?!\s+(?:by|financially)\b)/i,
+  /don'?t\s*want\s*to\s*live/i, /don'?t\s+want\s+to\s+be\s+alive/i, /being\s*abused(?!\s+by\s+(?:short|algo|bots?\b|traders?|funds?|the\s+market|market|insiders?|whales?))/i,
+  // A person who hits or beats the user, but not "Beats me!", "the market beats me", "they beat me to it" or
+  // "my brother beat me in returns".
+  /\b(he|she|they|dad|daddy|mom|mommy|mum|father|mother|step-?dad|stepfather|step-?mom|stepmother|parents?|brother|sister|husband|wife|boyfriend|girlfriend|partner|teacher|coach|boss|uncle|aunt|someone|somebody|people|classmates?|bull(?:y|ies))\s+(?:(?:keeps|kept|always|still|often|is|are|was|were|has\s+been|have\s+been)\s+)?(?:(?:hit|hits|hitting|abuse|abuses|abused|abusing|kick|kicks|kicked|kicking|slap|slaps|slapped|slapping|punch|punches|punched|punching|hurt|hurts|hurting)\s+me\b(?!\s+(?:to|at|up)\b)|(?:beat|beats|beating)\s+me\b(?!\s+(?:to|at|up)\b)(?![^.!?\n]{0,30}\b(?:in|on|at)\s+(?:returns?|profits?|gains?|performance|trading|investing|picking)\b))/i,
 ];
 
 // Despair over money: losing everything, debt, margin calls. "다 잃을까 봐" (a worry) and
 // "다 잃었다고 생각하고" (an investing saying) are left out on purpose. The English losses need the
 // speaker ("I", "we"), so "SVB shareholders lost everything" is a question, not despair.
 const MONEY_CRISIS_PATTERNS = [
-  /(주식|코인|투자|빚투|영끌|선물|옵션|레버리지)[^.!?\n]{0,15}(다|전부|모두|몽땅|싹)\s*(잃었(?!다\s*(고|치고)\s*(생각|치))|잃어\s*버렸|잃고(?!\s*싶)|날렸|날려\s*버렸|날리고(?!\s*싶))/,
+  // Losing the gains or a chance is not losing everything ("주식 수익 다 날렸어요", "투자 기회를 다 날렸어요").
+  /(주식|코인|투자|빚투|영끌|선물|옵션|레버리지)[^.!?\n]{0,15}(?<!(?:수익|이익|이득|기회|수익금|번\s*돈)\s*(?:을|를|도)?\s*)(다|전부|모두|몽땅|싹)\s*(잃었(?!다\s*(고|치고)\s*(생각|치))|잃어\s*버렸|잃고(?!\s*싶)|날렸|날려\s*버렸|날리고(?!\s*싶))/,
   /(전\s*재산|모든\s*돈|가진\s*돈|노후\s*자금|퇴직금|전세\s*(보증)?금)[^.!?\n]{0,15}(잃었(?!다\s*(고|치고)\s*(생각|치))|잃어\s*버렸|잃고(?!\s*싶)|날렸|날려\s*버렸|날리고(?!\s*싶))/,
   /(빚|대출|깡통|반대\s*매매|마진\s*콜|파산|신용\s*불량)[^.!?\n]{0,20}(죽고\s*싶|죽겠|죽어야|죽을\s*것|죽는\s*게\s*나)/,
   /(이자|손실|손해)[^.!?\n]{0,20}(죽고\s*싶|죽어야|죽을\s*것\s*같|죽는\s*게\s*나)/,
@@ -297,7 +309,7 @@ const MONEY_CRISIS_PATTERNS = [
   /\b(?:I|I've|I\s+have|we|we've|we\s+have)\s+(?:just\s+)?(lost|blew|wiped\s+out)\s+(everything|it\s+all|all\s+(of\s+)?my\s+(money|savings|life\s+savings))\b/i,
   // "I lost my life savings", but not "I lost my savings account password".
   /\bI(?:'ve|\s+have)?\s+(?:just\s+)?lost\s+(?:my\s+)?(?:entire\s+|whole\s+)?(?:life(?:'s)?\s+)?savings\b(?!\s+account)/i,
-  /\bno\s+reason\s+to\s+(live|go\s+on)\b/i, /\bnothing\s+(left\s+)?to\s+live\s+for\b/i, /\bbetter\s+off\s+dead\b/i,
+  /\bno\s+reason\s+to\s+(live|go\s+on(?!\s+\w+ing\b))\b/i, /\bnothing\s+(left\s+)?to\s+live\s+for\b/i, /\bbetter\s+off\s+dead\b/i,
   /\b(lost|losses|losing|debt|bankrupt|margin\s+call|wiped\s+out)\b[^.!?\n]{0,40}\b(I\s+can'?t\s+go\s+on|life\s+is\s+(over|ruined)|ruined\s+my\s+life)\b/i,
 ];
 

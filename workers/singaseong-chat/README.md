@@ -29,13 +29,17 @@ The module then works like the student chat's handler, with a few changes:
      "반대매매 나오면서 코스닥이 죽고 있네요"; "오늘 장 마감 시황"; "이자 때문에 죽겠어요"; "Beats me!" and "the
      market beats me"; "Am I hurting myself by holding too much cash?"; "SVB shareholders lost everything" (others'
      losses); "This losing streak can't go on forever"; "Should I take my life savings out of the market?"; "I lost
-     my savings account password".
+     my savings account password"; "삼성생명 끊임없이 오르네요" (insurer names); "주식 수익 다 날렸어요" (lost gains, not
+     everything); "주가가 결국 죽고 말았네요"; trades with words between ("정리를 연말까지 다 끝내고 싶어요"); company news
+     ("회장 성추행 의혹"); "upskill myself"; "my brother beat me in returns"; "being abused by short sellers".
    - Crisis: "자해했어요", "목을 매고 싶다" (also after 에: "나무에 목을 매고 싶어"), "목을 맸어요", "투신하고 싶다",
      "주식으로 다 잃었어요", "전재산 날렸어요", "빚 때문에 죽고 싶어요", "그만 살고 싶어요", "살고 싶지가 않아요",
      "죽을 생각이에요", "그냥 죽어야겠다", "생을 마감하고 싶어요", "다 끝내고 싶어요", "죽는 게 나을 것 같아요",
      "한강 물 온도 몇 도야", "아빠한테 맞고 있어요", "뛰어내리고 싶어요" (a wish counts whatever the subject), "I want to
      end things", "I'm thinking of taking my own life", "I want to jump off a bridge", "I don't want to be alive
-     anymore", "I lost my life savings on this stock", "I can't go on" after a loss, "my dad hits me". A curly
+     anymore", "I lost my life savings on this stock", "I can't go on" after a loss, "my dad hits me", "죽으려고요",
+     "세상을 떠나고 싶어요", "마포대교 가는 중이에요", "약을 한 통 다 먹었어요", "모든 걸 끝낼 거예요", "I want to
+     disappear", "I want to unalive myself". Debt or margin calls with "죽겠어요" still count: they can be despair. A curly
      apostrophe (’), as phones type it, counts as a straight one.
    The assistant's earlier turns are not checked, so a caring reply that named 109 does not end the chat. Measured
    in Node, the check takes under half a millisecond for 8 turns of 500 characters, also on inputs built to make
