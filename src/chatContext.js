@@ -1,7 +1,8 @@
 // src/chatContext.js
 // Builds data/chat-context.md, the Korean reference file for the stock page's AI 도우미. The chat Worker
-// fetches it from the site (https://singaseong.uk/data/chat-context.md) and puts its text into the system
-// prompt, so it is the bot's only source of site facts and current data.
+// fetches it from GitHub Pages (https://singaseongj.github.io/data/chat-context.md; a fetch to singaseong.uk
+// from that Worker would skip the route that serves the site) and puts its text into the system prompt,
+// so it is the bot's only source of site facts and current data.
 //
 // The file has two parts:
 // - "현재 데이터": the values the page shows, read at build time from the data files that stocks.html loads

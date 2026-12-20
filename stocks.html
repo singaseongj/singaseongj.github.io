@@ -184,7 +184,7 @@
     <h2>AI 도우미</h2>
     <div id="chatLog" class="chat-log" role="log" aria-live="polite" aria-label="대화 내용"></div>
     <p id="chatStatus" class="chat-status" role="status"></p>
-    <p class="chat-note">답변은 이 사이트의 데이터로 AI가 만든 추천이라 틀릴 수 있으며, 투자 결정과 책임은 본인에게 있습니다. 질문은 답변을 만들기 위해 사이트 서버를 거쳐 OpenAI로 전송되며 저장되지 않습니다. 하루 100개까지 물어볼 수 있습니다.</p>
+    <p class="chat-note">답변은 이 사이트의 데이터로 AI가 만든 추천이라 틀릴 수 있으며, 투자 결정과 책임은 본인에게 있습니다. 질문은 답변을 만들기 위해 사이트의 Cloudflare 서버를 거쳐 OpenAI(미국)로 보내집니다. 이 사이트는 질문을 저장하지 않지만, OpenAI는 안전 점검을 위해 최대 30일 보관할 수 있습니다. 같은 인터넷 연결에서 하루 100개까지 물어볼 수 있습니다. 자세한 내용은 <a href="privacy_policy.html#stocks-chat">개인정보 처리방침</a>을 보세요.</p>
     <form id="chatForm" class="chat-form">
       <label for="chatInput" class="visually-hidden">질문 입력</label>
       <input id="chatInput" type="text" maxlength="500" autocomplete="off" aria-label="질문 입력" placeholder="예: 안전주와 공격주는 어떻게 다른가요?" />
@@ -959,6 +959,10 @@
       }
     }
 
+    // The earlier AI 도우미 panel saved the API key a visitor typed, and the model they chose, in this browser.
+    // The current panel needs neither, so both are removed on every visit.
+    try { localStorage.removeItem('stocks.chat.apiKey'); localStorage.removeItem('stocks.chat.model'); } catch (e) {}
+
     async function fetchRecs() {
       const loading = document.getElementById('loading');
       const container = document.getElementById('recommendations');
@@ -1297,7 +1301,8 @@
             line('109', '자살예방상담전화 (24시간)'),
             line('1577-0199', '정신건강 위기상담전화'),
             line('112', '긴급 신고')),
-          h('p', null, 'AI 도우미는 직접 도움을 드릴 수 없어요. 가족이나 믿을 수 있는 사람에게도 지금 이야기해 주세요.'));
+          h('p', null, 'AI 도우미는 직접 도움을 드릴 수 없어요. 가족이나 믿을 수 있는 사람에게도 지금 이야기해 주세요.'),
+          h('p', { class: 'chat-care-why' }, '질문에 위기 상황을 뜻할 수 있는 말이 있어 답변 대신 도움받을 곳을 먼저 알려 드려요. 그런 뜻이 아니었다면 표현을 바꿔 다시 물어봐 주세요.'));
         card.tabIndex = -1;
         el.log.append(card);
         reveal(card);
@@ -1432,7 +1437,8 @@
           return;
         }
         if (data.type === 'crisis') {
-          // A question that was not answered is left out of later requests: the Worker checks only the newest one.
+          // A question that was not answered is left out of later requests: the Worker checks every question
+          // in the history, so keeping it would block the visitor's next questions too.
           forget(turn);
           addCrisisCard();
         } else if (data.type === 'blocked') {

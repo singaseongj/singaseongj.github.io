@@ -753,7 +753,8 @@ test('a crisis answer shows the help card with 109, 1577-0199 and 112 instead of
   const card = entries.at(-1);
   assert.equal(card.kind, 'care');
   assert.equal(card.node.getAttribute('role'), 'alert');
-  for (const part of ['109', '자살예방상담전화 (24시간)', '1577-0199', '정신건강 위기상담전화', '112', '긴급']) {
+  for (const part of ['109', '자살예방상담전화 (24시간)', '1577-0199', '정신건강 위기상담전화', '112', '긴급',
+    '답변 대신 도움받을 곳을 먼저 알려 드려요', '표현을 바꿔 다시 물어봐 주세요']) {
     assert.ok(card.text.includes(part), `the help card does not show "${part}"`);
   }
   const links = byClass(card.node, 'chat-care-line').map(link => link.getAttribute('href'));
@@ -779,7 +780,7 @@ test('at the daily limit the Worker\'s note is shown and the box stays usable fo
   const chat = loadChat();
   chat.answer(200, { type: 'reply', reply: '네', remaining: 1 });
   await chat.ask('질문');
-  const limitText = '오늘 AI 도우미 질문 횟수(100회)를 다 썼어요. 한국 시간 자정이 지나면 다시 물어볼 수 있어요.';
+  const limitText = '이 인터넷 연결에서 오늘 쓸 수 있는 AI 도우미 질문(100회)을 다 썼어요. 한국 시간 자정이 지나면 다시 물어볼 수 있어요.';
   chat.answer(429, { type: 'limit', message: limitText });
   await chat.ask('또 질문');
   assert.equal(chat.last().kind, 'note-limit');

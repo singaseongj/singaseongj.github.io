@@ -1301,7 +1301,8 @@
             line('109', '자살예방상담전화 (24시간)'),
             line('1577-0199', '정신건강 위기상담전화'),
             line('112', '긴급 신고')),
-          h('p', null, 'AI 도우미는 직접 도움을 드릴 수 없어요. 가족이나 믿을 수 있는 사람에게도 지금 이야기해 주세요.'));
+          h('p', null, 'AI 도우미는 직접 도움을 드릴 수 없어요. 가족이나 믿을 수 있는 사람에게도 지금 이야기해 주세요.'),
+          h('p', { class: 'chat-care-why' }, '질문에 위기 상황을 뜻할 수 있는 말이 있어 답변 대신 도움받을 곳을 먼저 알려 드려요. 그런 뜻이 아니었다면 표현을 바꿔 다시 물어봐 주세요.'));
         card.tabIndex = -1;
         el.log.append(card);
         reveal(card);
@@ -1436,7 +1437,8 @@
           return;
         }
         if (data.type === 'crisis') {
-          // A question that was not answered is left out of later requests: the Worker checks only the newest one.
+          // A question that was not answered is left out of later requests: the Worker checks every question
+          // in the history, so keeping it would block the visitor's next questions too.
           forget(turn);
           addCrisisCard();
         } else if (data.type === 'blocked') {
