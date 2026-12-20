@@ -24,12 +24,19 @@
  *   meta.chartPreviousClose is the close before the first bar of the requested
  *   range. With range=1d that is the previous session close. With range=5d it is
  *   the close from before the five-day window, which is a different number. Each
- *   symbol is requested with both ranges and the previous close is derived twice:
+ *   symbol is requested with both ranges and the previous close is derived three
+ *   times:
  *     meta  chartPreviousClose of the range=1d response (previousCloseFromMeta).
  *     bars  close of the latest daily bar in the range=5d response that is dated
  *           before the session of the published price (previousCloseFromBars).
- *   resolvePreviousClose decides: the two agree, or only one has an answer, and
- *   the value is written. They differ, or neither has an answer, and it is null.
+ *     pct   the close implied by Yahoo's own daily change, regularMarketPrice and
+ *           regularMarketChangePercent of the response that supplies the price
+ *           (previousCloseFromChangePercent).
+ *   resolvePreviousClose decides: a value is written when two derivations agree,
+ *   or when only one has an answer. When the answers disagree and no two of them
+ *   agree, or when none has an answer, it is null. Yahoo's range=1d meta has been
+ *   seen a session behind for ^KQ11 (the 12-16 close on 12-18), which pct and the
+ *   bars outvote.
  *
  * Environment:
  *   MARKET_INDEXES_OUT     output path (default data/market-indexes.json). Required with --offline.
@@ -262,27 +269,61 @@ export function previousCloseFromBars(barsJson, quoteJson = barsJson) {
 }
 
 /**
- * Decide the previous close from the two derivations. Each argument is a positive
- * number, or null when that derivation has no answer.
- * Returns { prevClose, basis }:
- *   "meta+bars"  both agree within PREV_CLOSE_TOLERANCE. The meta value is used:
- *                it is the figure Yahoo publishes, and the bar value is the same
- *                number stored as a 32-bit float.
- *   "meta"       only the range=1d meta has an answer.
- *   "bars"       only the daily bars have an answer.
- *   "conflict"   both have an answer and they differ. One of the two assumptions
- *                is wrong and nothing says which, so prevClose is null.
- *   "none"       neither has an answer, so prevClose is null.
+ * Previous session close implied by Yahoo's own figure for the daily change:
+ * regularMarketPrice / (1 + regularMarketChangePercent / 100), both from the meta
+ * of one response. Pass the response that supplies the published price, so the
+ * percentage belongs to that price. Yahoo sends the percentage with three
+ * decimals, which puts the result within about 0.0005 % of the close Yahoo used,
+ * well inside PREV_CLOSE_TOLERANCE.
+ * Returns { value, note }: value is a positive number, or null with the reason in note.
  */
-export function resolvePreviousClose(fromMeta, fromBars) {
+export function previousCloseFromChangePercent(json) {
+  const meta = chartMeta(json);
+  if (!meta) return noAnswer('no chart meta');
+  const price = positiveNumberOrNull(meta.regularMarketPrice);
+  if (price === null) return noAnswer('no regularMarketPrice');
+  const pct = meta.regularMarketChangePercent;
+  if (!isFiniteNumber(pct)) return noAnswer('no regularMarketChangePercent');
+  const value = positiveNumberOrNull(price / (1 + pct / 100));
+  if (value === null) return noAnswer(`regularMarketChangePercent ${pct} gives no positive close`);
+  return { value, note: `regularMarketPrice ${price} and regularMarketChangePercent ${pct}` };
+}
+
+/** True when two previous closes differ by at most PREV_CLOSE_TOLERANCE of the larger one. */
+export function closesAgree(a, b) {
+  return Math.abs(a - b) <= PREV_CLOSE_TOLERANCE * Math.max(a, b);
+}
+
+/**
+ * Decide the previous close from the three derivations. Each argument is a
+ * positive number, or null when that derivation has no answer. fromPct may be
+ * left out.
+ * Returns { prevClose, basis }:
+ *   "meta+bars"  the meta and the bars agree within PREV_CLOSE_TOLERANCE. The meta
+ *                value is used: it is the figure Yahoo publishes, and the bar value
+ *                is the same number stored as a 32-bit float.
+ *   "meta+pct"   the meta agrees with the close implied by the daily change, and
+ *                the bars have no answer or another one. The meta value is used.
+ *   "bars+pct"   the bars agree with the close implied by the daily change, and
+ *                the meta has no answer or another one. The bar value is used.
+ *   "meta", "bars", "pct"
+ *                only that derivation has an answer.
+ *   "conflict"   two or three have an answer and no two of them agree. Nothing
+ *                says which is right, so prevClose is null.
+ *   "none"       none has an answer, so prevClose is null.
+ */
+export function resolvePreviousClose(fromMeta, fromBars, fromPct = null) {
   const meta = positiveNumberOrNull(fromMeta);
   const bars = positiveNumberOrNull(fromBars);
-  if (meta !== null && bars !== null) {
-    const agree = Math.abs(meta - bars) <= PREV_CLOSE_TOLERANCE * Math.max(meta, bars);
-    return agree ? { prevClose: meta, basis: 'meta+bars' } : { prevClose: null, basis: 'conflict' };
-  }
+  const pct = positiveNumberOrNull(fromPct);
+  if (meta !== null && bars !== null && closesAgree(meta, bars)) return { prevClose: meta, basis: 'meta+bars' };
+  if (pct !== null && meta !== null && closesAgree(meta, pct)) return { prevClose: meta, basis: 'meta+pct' };
+  if (pct !== null && bars !== null && closesAgree(bars, pct)) return { prevClose: bars, basis: 'bars+pct' };
+  const answers = [meta, bars, pct].filter(value => value !== null).length;
+  if (answers > 1) return { prevClose: null, basis: 'conflict' };
   if (meta !== null) return { prevClose: meta, basis: 'meta' };
   if (bars !== null) return { prevClose: bars, basis: 'bars' };
+  if (pct !== null) return { prevClose: pct, basis: 'pct' };
   return { prevClose: null, basis: 'none' };
 }
 
@@ -292,9 +333,9 @@ export function resolvePreviousClose(fromMeta, fromBars) {
  * a request that failed. Price, asOf and currency come from the range=1d meta,
  * or from the range=5d meta when the range=1d response has no usable price.
  * Returns null when neither response has a usable price. Otherwise returns
- * { price, prevClose, asOf, currency, basis, fromMeta, fromBars }, where basis is
- * the resolvePreviousClose result and fromMeta and fromBars are the two
- * derivations as { value, note }.
+ * { price, prevClose, asOf, currency, basis, fromMeta, fromBars, fromPct }, where
+ * basis is the resolvePreviousClose result and fromMeta, fromBars and fromPct are
+ * the three derivations as { value, note }.
  */
 export function yahooQuoteFromCharts(oneDay, fiveDay) {
   const oneDayQuote = parseYahooChart(oneDay);
@@ -307,25 +348,51 @@ export function yahooQuoteFromCharts(oneDay, fiveDay) {
   const fromBars = fiveDay === null || fiveDay === undefined
     ? noAnswer('no range=5d response')
     : previousCloseFromBars(fiveDay, oneDayQuote ? oneDay : fiveDay);
-  const { prevClose, basis } = resolvePreviousClose(fromMeta.value, fromBars.value);
-  return { ...quote, prevClose, basis, fromMeta, fromBars };
+  // The daily change is read from the response whose price is published.
+  const fromPct = previousCloseFromChangePercent(oneDayQuote ? oneDay : fiveDay);
+  const { prevClose, basis } = resolvePreviousClose(fromMeta.value, fromBars.value, fromPct.value);
+  return { ...quote, prevClose, basis, fromMeta, fromBars, fromPct };
+}
+
+// A derivation for a log line: its value, or the reason it has none.
+function derivationText({ value, note }) {
+  return value === null ? note : String(value);
 }
 
 // One log line that states where the previous close of a Yahoo quote came from.
 function yahooBasisLine(key, quote) {
-  const { basis, fromMeta, fromBars } = quote;
+  const { basis, fromMeta, fromBars, fromPct } = quote;
+  const meta = derivationText(fromMeta);
+  const bars = derivationText(fromBars);
+  const pct = derivationText(fromPct);
   switch (basis) {
     case 'meta+bars':
       return `${key}: prevClose ${quote.prevClose}, basis: Yahoo 1d meta, confirmed by the 5d bars (${fromBars.note}: ${fromBars.value})`;
+    case 'meta+pct':
+      return `${key}: prevClose ${quote.prevClose}, basis: Yahoo 1d meta, confirmed by Yahoo's daily change (${pct}; 5d bars: ${bars})`;
+    case 'bars+pct':
+      return `${key}: prevClose ${quote.prevClose}, basis: Yahoo 5d bars, confirmed by Yahoo's daily change (${fromBars.note}; daily change: ${pct}; 1d meta: ${meta})`;
     case 'meta':
-      return `${key}: prevClose ${quote.prevClose}, basis: Yahoo 1d meta only (5d bars: ${fromBars.note})`;
+      return `${key}: prevClose ${quote.prevClose}, basis: Yahoo 1d meta only (5d bars: ${bars}; daily change: ${pct})`;
     case 'bars':
-      return `${key}: prevClose ${quote.prevClose}, basis: Yahoo 5d bars only (${fromBars.note}; 1d meta: ${fromMeta.note})`;
+      return `${key}: prevClose ${quote.prevClose}, basis: Yahoo 5d bars only (${fromBars.note}; 1d meta: ${meta}; daily change: ${pct})`;
+    case 'pct':
+      return `${key}: prevClose ${quote.prevClose}, basis: Yahoo's daily change only (1d meta: ${meta}; 5d bars: ${bars})`;
     case 'conflict':
-      return `${key}: prevClose null, basis: none (Yahoo 1d meta ${fromMeta.value} and 5d bars ${fromBars.value} disagree)`;
+      return `${key}: prevClose null, basis: none (Yahoo 1d meta ${meta}, 5d bars ${bars} and daily change ${pct}: no two agree)`;
     default:
-      return `${key}: prevClose null, basis: none (1d meta: ${fromMeta.note}; 5d bars: ${fromBars.note})`;
+      return `${key}: prevClose null, basis: none (1d meta: ${meta}; 5d bars: ${bars}; daily change: ${pct})`;
   }
+}
+
+// The derivations that have an answer and were outvoted, for a warning. Empty
+// when every answer agrees with the published previous close.
+function outvotedDerivations(quote) {
+  if (quote.prevClose === null) return [];
+  const named = [['Yahoo 1d meta', quote.fromMeta], ['5d bars', quote.fromBars], ['daily change', quote.fromPct]];
+  return named
+    .filter(([, derivation]) => derivation.value !== null && !closesAgree(derivation.value, quote.prevClose))
+    .map(([name, derivation]) => `${name} ${derivation.value}`);
 }
 
 /**
@@ -504,9 +571,14 @@ async function fetchIndexItem(def, { fetchImpl, delay, warn, log }) {
   if (yahoo) {
     if (yahoo.basis === 'conflict') {
       warn(
-        `${def.key}: the two previous close derivations disagree (Yahoo 1d meta ${yahoo.fromMeta.value}, ` +
-        `5d bars ${yahoo.fromBars.value}: ${yahoo.fromBars.note}). prevClose, change and changePct are written as null`
+        `${def.key}: the previous close derivations disagree (Yahoo 1d meta ${derivationText(yahoo.fromMeta)}, ` +
+        `5d bars ${derivationText(yahoo.fromBars)}, daily change ${derivationText(yahoo.fromPct)}). ` +
+        'prevClose, change and changePct are written as null'
       );
+    }
+    const outvoted = outvotedDerivations(yahoo);
+    if (outvoted.length) {
+      warn(`${def.key}: prevClose ${yahoo.prevClose} was used, outvoting ${outvoted.join(' and ')}`);
     }
     log(yahooBasisLine(def.key, yahoo));
     return buildIndexItem(def.key, def.symbol, { ...yahoo, source: 'yahoo' });
