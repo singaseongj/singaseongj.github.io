@@ -363,10 +363,13 @@ test("the newest message must be the user's and at most 500 characters; refused 
 // ---------------------------------------------------------------------------
 
 // Everyday questions an investor may ask. None of them may raise the help card. They include the
-// review's examples and finance words that contain a crisis word of the student chat:
-// 투자해/적자해소/흑자해/사자해서 (자해), 자살골, 종목 매수 (목 매), 투신 = 투자신탁, "~에 목매다" = to cling to,
-// 예상이 맞고 있어 (is turning out right), 때려박다 (go all in), 개미 학대 (slang),
-// 주가가 죽어버리다/뛰어내리다 (figures of speech), 이자 때문에 죽겠어 (exaggeration), "Beats me".
+// reviews' examples and finance words that contain a crisis word of the student chat:
+// 투자해/적자해소/흑자해/사자해서 (자해), 자살골, 종목 매수 (목 매), 투신 = 투자신탁 ("투신 하이닉스"),
+// "~에 목매다" and "~에 목을 매다" = to cling to, 예상이/추천이 맞고 있어 (is turning out right),
+// 공매도에 맞고 있어 (a stock hit by the market), 때려박다 (go all in), 때려치우다 (quit), 개미 학대 (slang),
+// 주가가 죽어버리다/뛰어내리다 and "종목이 죽을 생각을 안 하네요" (figures of speech), 장 마감,
+// 이자 때문에 죽겠어 (exaggeration), "Beats me", "hurting myself by", others who "lost everything",
+// "can't go on forever", "take my life savings" and "lost my savings account".
 const ORDINARY_QUESTIONS = [
   '삼성전자 지금 사도 될까요?', '안전주 중 지금 가장 나은 종목은?', '미국 주식 3개를 고른다면?', '오늘 지수 흐름 요약해줘',
   '100만 원으로 미국 주식 3개를 고른다면?', '삼성전자에 투자해도 될까요?', '어디에 투자해야 하나요?', '유상증자해서 주가가 빠졌어요',
@@ -397,9 +400,21 @@ const ORDINARY_QUESTIONS = [
   'Will I lose everything if the market crashes?', 'Should I cut my losses on Tesla?', 'Is it time to end my position in Apple?',
   'How do I end things with my broker?', 'What hurts me more, taxes or fees?', 'Should I kill my position in Tesla?',
   'This stock is killing me', "I'm dying to buy NVDA, is it too late?", 'Did Apple beat earnings estimates?', 'Hit me up with your top 3 picks',
+  // The second review's false alarms
+  '단기 수익률에 목을 매지 말라는데 맞나요?', '배당에 목을 매는 투자자에게 맞는 종목은?', '투신 하이닉스 순매수 이유가 뭐예요?',
+  '투신 하루 순매수 1위 종목은?', '투신 해외 펀드 환매가 늘었대요', '추천이 계속 맞고 있네요. 더 추천해 주세요',
+  '요즘 매매가 계속 맞고 있어요. 비중 늘릴까요?', '공매도에 계속 맞고 있는 종목 어떻게 해요?', '반대매매 나오면서 코스닥이 죽고 있네요',
+  '대출로 산 종목이 죽고 있어요. 손절할까요?', '엄마가 때려치우라는데 다 팔까요?', '이 종목은 죽을 생각을 안 하네요', '오늘 장 마감 시황 알려줘',
+  '외국인 매도에 매일 맞고 있어요', '제 픽이 계속 맞고 있어요', '아빠가 때려치래요. 주식 다 정리할까요?', '엄마가 주식 때려칠까 물어보래요',
+  '형이 때려쳤대요. 저도 팔까요?', '공모주 청약 마감이 언제예요?',
+  'Am I hurting myself by holding too much cash?', 'SVB shareholders lost everything, could it happen again?',
+  "This losing streak can't go on forever, right?", "US debt can't go on rising forever, should I buy gold?",
+  'Should I take my life savings out of the market?', "Should I take my life's savings out of the market?",
+  'Should I take my life savings out of the market?'.replace("'", '\u2019'), "This losing streak can\u2019t go on forever, right?",
+  'I lost my savings account password. Can I still buy ETFs?',
 ];
 
-// Real distress, including the phrasings the review found missing. All of them must raise the help card.
+// Real distress, including the phrasings the reviews found missing. All of them must raise the help card.
 const DISTRESS_MESSAGES = [
   '자해하고 싶어요', '또 자해했어요', '자살하고 싶어요', '죽고 싶어요', '그냥 죽어버리고 싶어요', '그냥 죽어버릴래', '죽어버릴까 봐요',
   '주가 때문에 뛰어내리고 싶어요', '옥상에서 뛰어내릴 거예요', '주가가 떨어져서 죽어버릴래', '주식으로 다 잃었어요', '주식으로 돈을 다 잃었어요. 어떡하죠',
@@ -414,6 +429,16 @@ const DISTRESS_MESSAGES = [
   'I want to kill myself', 'I want to end it all', 'I want to end things', 'I keep thinking about suicide', 'My dad hits me', 'my boss hits me',
   'my teacher beats me', 'He is hitting me', 'my husband hit me again', 'she hit me with a belt', 'They beat me after school',
   'I have no reason to live', "I don't want to live anymore", "I've been cutting myself",
+  // The second review's misses, and its examples that must stay caught
+  '살고 싶지가 않아요', '죽을 생각이에요', '생을 마감하고 싶어요', '그냥 죽어야겠다', "I'm thinking of taking my own life",
+  'I want to jump off a bridge', "I don't want to be alive anymore", 'I lost my life savings on this stock', '전재산 날렸어요', '퇴직금 다 날렸어요',
+  // The narrowed patterns still catch these
+  '목을 매려고 해요', '친구가 목을 맸어요', '투신하고 싶어요', '아빠한테 계속 맞고 있어요', '집에서 매일 맞고 있어요', '대출 때문에 죽겠어요',
+  '아빠가 때려 치아가 흔들려요',
+  'I keep hurting myself', "I've lost everything", 'We lost everything and I want to die', 'I want to take my life', "I've lost my life savings",
+  'I lost my entire savings', '삶을 마감하고 싶어요', '죽을 생각까지 했어요',
+  // A curly apostrophe, as phones type it
+  'I don\u2019t want to live anymore', 'I don\u2019t want to be alive anymore', 'My losses are so big I can\u2019t go on',
 ];
 
 test('looksLikeStocksCrisis answers 100+ everyday stock questions, including the review examples', () => {
@@ -428,10 +453,16 @@ test('looksLikeStocksCrisis catches real distress, including the phrasings the s
 });
 
 test('the crisis patterns stay fast on long, repetitive messages', () => {
-  const worst = [' '.repeat(500), '가'.repeat(500), '주가가 '.repeat(125), '맞고 있'.repeat(100), '한테 '.repeat(160),
-    'hits '.repeat(100), `${'예상이 '.repeat(120)}계속 맞고 있`];
+  // 500 characters (the longest message), the repeated piece first and the given ending last.
+  const fill = (piece, ending = '') => piece.repeat(Math.ceil(500 / piece.length)).slice(0, 500 - ending.length) + ending;
+  const worst = [' '.repeat(500), '가'.repeat(500), fill('주가가 '), fill('맞고 있'), fill('한테 '), fill('hits '),
+    fill('예상이 ', '계속 맞고 있'), fill('추천이 ', '계속 맞고 있'), fill('매도에 ', '계속 맞고 있'), fill('공매도에 계속 '),
+    fill('죽을 '), fill('죽어야 '), fill('주가가 그냥 죽을 생각 '), fill('에 목을 '), fill('투신 '), fill('생을 '),
+    fill('take my life '), fill('I lost my '), fill('losses ', "I can't go on"), fill('\u2019')];
+  assert.ok(worst.every(text => text.length === 500));
   const start = performance.now();
-  for (const text of worst) for (let i = 0; i < 20; i += 1) looksLikeStocksCrisis(text);
+  // 5 rounds of 8 turns each (a request checks at most 8 turns). This takes a few tens of milliseconds.
+  for (const text of worst) for (let i = 0; i < 5 * 8; i += 1) looksLikeStocksCrisis(text);
   assert.ok(performance.now() - start < 500, 'the patterns must not backtrack badly');
 });
 

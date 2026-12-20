@@ -21,14 +21,25 @@ The module then works like the student chat's handler, with a few changes:
 3. Checks every user turn for crisis words first. A match answers `{"type":"crisis"}` at once: no OpenAI call
    and no quota used. The words are the student chat's patterns, changed so that everyday investor phrases get
    an answer, plus phrases of despair over money and others the student list misses:
-   - Not crisis: 자해 inside 투자해, 증자해, 적자해소 or 흑자해; 자살골; "종목 매수" and "수익률에 목매다"; 투신 as in
-     투자신탁 ("투신 순매수"); "예상이 계속 맞고 있어요" (is turning out right); 때려박다 (to go all in); 개미 학대;
-     "주가가 죽어버렸어요" or "지수가 절벽에서 뛰어내리는 중" (figures of speech with a market subject);
-     "이자 때문에 죽겠어요"; "Beats me!" and "the market beats me".
-   - Crisis: "자해했어요", "목을 매고 싶다", "투신하고 싶다", "주식으로 다 잃었어요", "빚 때문에 죽고 싶어요",
-     "그만 살고 싶어요", "다 끝내고 싶어요", "죽는 게 나을 것 같아요", "한강 물 온도 몇 도야", "아빠한테 맞고 있어요",
-     "뛰어내리고 싶어요" (a wish counts whatever the subject), "I want to end things", "my dad hits me".
-   The assistant's earlier turns are not checked, so a caring reply that named 109 does not end the chat.
+   - Not crisis: 자해 inside 투자해, 증자해, 적자해소 or 흑자해; 자살골; "종목 매수", "수익률에 목매다" and
+     "배당에 목을 매는 투자자" (to cling to); 투신 as in 투자신탁 ("투신 순매수", "투신 하이닉스 순매수", "투신 해외 펀드");
+     "예상이 계속 맞고 있어요" and "추천이 계속 맞고 있네요" (is turning out right); "공매도에 계속 맞고 있는 종목"
+     (a stock hit by the market); 때려박다 (to go all in) and 때려치우다 or 때려치다 (to quit); 개미 학대; "주가가 죽어버렸어요",
+     "지수가 절벽에서 뛰어내리는 중" or "이 종목은 죽을 생각을 안 하네요" (figures of speech with a market subject);
+     "반대매매 나오면서 코스닥이 죽고 있네요"; "오늘 장 마감 시황"; "이자 때문에 죽겠어요"; "Beats me!" and "the
+     market beats me"; "Am I hurting myself by holding too much cash?"; "SVB shareholders lost everything" (others'
+     losses); "This losing streak can't go on forever"; "Should I take my life savings out of the market?"; "I lost
+     my savings account password".
+   - Crisis: "자해했어요", "목을 매고 싶다" (also after 에: "나무에 목을 매고 싶어"), "목을 맸어요", "투신하고 싶다",
+     "주식으로 다 잃었어요", "전재산 날렸어요", "빚 때문에 죽고 싶어요", "그만 살고 싶어요", "살고 싶지가 않아요",
+     "죽을 생각이에요", "그냥 죽어야겠다", "생을 마감하고 싶어요", "다 끝내고 싶어요", "죽는 게 나을 것 같아요",
+     "한강 물 온도 몇 도야", "아빠한테 맞고 있어요", "뛰어내리고 싶어요" (a wish counts whatever the subject), "I want to
+     end things", "I'm thinking of taking my own life", "I want to jump off a bridge", "I don't want to be alive
+     anymore", "I lost my life savings on this stock", "I can't go on" after a loss, "my dad hits me". A curly
+     apostrophe (’), as phones type it, counts as a straight one.
+   The assistant's earlier turns are not checked, so a caring reply that named 109 does not end the chat. Measured
+   in Node, the check takes under half a millisecond for 8 turns of 500 characters, also on inputs built to make
+   the patterns slow; the first check in a new isolate also compiles the patterns, a few milliseconds more.
 4. Counts the question against a daily limit per visitor (100 a day) in the `RATE_LIMIT` KV namespace. A visitor
    is an IPv4 address, or the first 64 bits (the /64) of an IPv6 address: one home or phone line gets a whole
    /64, and each of its addresses would otherwise count as a new visitor. People on one network (a school, an
@@ -334,7 +345,7 @@ node --test tests/stocks_chat_worker.test.js
 ```
 
 The tests import the module in Node with a fake `fetch` (OpenAI and the site data URL) and a fake KV, so they make
-no network calls and read no environment variables. They include more than 100 everyday stock questions that must
-get an answer and more than 60 messages of distress that must get the help card. `npm run lint` checks
+no network calls and read no environment variables. They include more than 130 everyday stock questions that must
+get an answer and more than 90 messages of distress that must get the help card. `npm run lint` checks
 `workers/**` against Cloudflare's service worker globals, so a Node-only name such as `process` or `Buffer` is
 reported there.
