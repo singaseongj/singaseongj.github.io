@@ -12,6 +12,8 @@ import { fileURLToPath } from 'url';
 const META_KEYS = new Set(['lastUpdated', 'mode']);
 const BUCKETS = ['safe', 'aggressive'];
 const MIN_TOTAL_ITEMS = 6;
+// Each list is meant to hold this many picks. A shorter list is a warning, not an error.
+export const BUCKET_SIZE = 5;
 // 매력점수 scale. fetchStockInfo.js maps every score onto it, and the pages state it.
 export const SCORE_MIN = 80;
 export const SCORE_MAX = 100;
@@ -33,6 +35,8 @@ function isPlainObject(value) {
  *   present, must be a string or null. score, when present, must be a finite
  *   number from SCORE_MIN to SCORE_MAX (null means the score is unknown).
  * - Names must not repeat within one bucket.
+ * - Warnings, which never fail the check: a bucket with fewer than BUCKET_SIZE
+ *   items, and a ticker that is listed more than once in one market.
  * - There must be at least MIN_TOTAL_ITEMS items in total.
  *
  * @param {unknown} obj Parsed JSON value.
@@ -69,6 +73,19 @@ export function validateRecommendations(obj) {
     const section = obj[market];
     const hasNonEmptyBucket = BUCKETS.some(b => Array.isArray(section[b]) && section[b].length > 0);
 
+    // The same company in both lists of a market, or twice in one, shows up as a repeated ticker.
+    const tickerPlaces = new Map();
+    for (const bucket of BUCKETS) {
+      for (const item of Array.isArray(section[bucket]) ? section[bucket] : []) {
+        const ticker = isPlainObject(item) && typeof item.ticker === 'string' ? item.ticker.trim().toUpperCase() : '';
+        if (!ticker) continue;
+        tickerPlaces.set(ticker, [...(tickerPlaces.get(ticker) ?? []), bucket]);
+      }
+    }
+    for (const [ticker, places] of tickerPlaces) {
+      if (places.length > 1) warnings.push(`${market} lists ticker ${ticker} ${places.length} times (${places.join(', ')})`);
+    }
+
     for (const bucket of BUCKETS) {
       const arr = section[bucket];
       const where = `${market}.${bucket}`;
@@ -84,6 +101,9 @@ export function validateRecommendations(obj) {
         } else {
           errors.push(`${where} is empty and no bucket in ${market} has items`);
         }
+      }
+      if (arr.length > 0 && arr.length < BUCKET_SIZE) {
+        warnings.push(`${where} has ${arr.length} item(s), ${BUCKET_SIZE} expected`);
       }
 
       const seenNames = new Set();

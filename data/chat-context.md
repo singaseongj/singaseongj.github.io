@@ -22,7 +22,7 @@
 - `stocks/fx_rates/fx_rates.json`, `stocks/fx_rates/fx_history*.json` — 사용: `stocks.html`, `stocks/fx_rates/index.html`; 생성: `node fetchFxRates.js`
 - `summary.json`, `summary.md`, `data/articles/<TICKER>.json` — 사용: `stocks/index.html`; 생성: `node summarize-news.js`, `node build-articles.js`
 - `pools.json` — 사용: `fetchStockInfo.js`; 생성: `node tools/buildPoolsTrendy.js`
-- `pools-metrics.json` — 사용: `stocks.html`, `stocks/rationale.html`; 생성: `node tools/buildPoolsTrendy.js`, `node fetchReturns.js`
+- `pools-metrics.json` — 사용: `fetchStockInfo.js`, `summarize-news.js`, `stocks/rationale.html`, `stocks.html`; 생성: `node tools/buildPoolsTrendy.js`, `node fetchReturns.js`
 - `data/finance_keywords.json` — 사용: `stocks/stockKeywords.cjs`; 생성: `node stocks/generateFinanceKeywords.cjs`, `node stocks/trimFinanceKeywords.cjs`
 - `data/keyword_trends.csv` — 사용: `stocks/keywords.html`; 생성: 이 저장소에 생성 스크립트 없음
 - `data/trend_log.json` — 사용: `stocks/keywords.html`, `stocks/stockKeywords.cjs`; 생성: 이 저장소에 생성 스크립트 없음
@@ -34,8 +34,8 @@
 - 일일 실행은 UTC 23:30, 한국 시간 다음 날 08:30입니다.
 
 ## 용어
-- 안전주: 시가총액과 인기도를 반영한 대형주.
-- 공격주: 시가총액을 제외한 키워드와 인기도를 기반으로 한 종목.
+- 안전주: 종목은 검색 인기도, 뉴스 반응, 거래량과 20일 수익률로 고릅니다. 미국 시장에서는 시가총액이 클수록 안전주에 유리하고.
+- 공격주: 최근 상승세를 더 반영하며 시가총액 2,000억 달러 이상인 종목은 제외합니다..
 - 매력점수: 화면에 표시되는 종목 점수로, 80~100점 범위입니다. 네이버 검색 인기도, 수익률·변동성·거래 규모, 뉴스를 합친 종합점수(0~1)를 80~100점 구간으로 옮긴 값이며, 종목 이름이나 난수에 따른 가감은 없습니다. 값이 없으면 점수를 알 수 없다는 뜻입니다. 계산식은 `stocks/rationale.html`에 있습니다.
 - 시장 지수 (4개): KOSPI, KOSDAQ, S&P 500, NASDAQ 100. 값은 data/market-indexes.json에 있습니다.
 - 현재가(최근가격): 가장 최근에 가져온 가격입니다. 시장 지수 값 뒤에 '(이전 값)'이 붙으면 이번 갱신에서 실시간 값을 얻지 못해 마지막으로 얻은 값을 보여준다는 뜻입니다.

@@ -1,5 +1,6 @@
 import fs from 'fs/promises';
 import path from 'path';
+import { alignSeries, hasPricedBar } from './candleMetrics.js';
 
 const FINNHUB = process.env.FINNHUB_API_KEY || '';
 const TWELVE = process.env.TWELVEDATA_API_KEY || '';
@@ -35,24 +36,42 @@ async function writeAtomic(file, data){
   await fs.rename(tmp, file);
 }
 
-async function withCache(provider, symbol, ttl, fetcher){
+// The series as it is stored: the provider's answer plus the time it was fetched.
+function cacheRecord(data){
+  return JSON.stringify({ ...data, fetchedAt: new Date().toISOString() });
+}
+
+// An answer is stored only when it has at least one real close, so an empty or all-null
+// answer never replaces a stored series.
+function isUsableAnswer(data){
+  return hasPricedBar(alignSeries(data));
+}
+
+// fresh: true never returns the stored file. The provider is asked, the answer is stored and
+// returned, and a failure is thrown to the caller. It is for the few symbols whose figures are
+// published as today's: a stored series can be days old, and its last bar can be an intraday
+// price from an earlier run.
+async function withCache(provider, symbol, ttl, fetcher, { fresh = false } = {}){
   const file = path.join(CACHE_DIR, provider, `${symbol}.json`);
+  const fetchAndStore = async () => {
+    const data = await fetcher();
+    if (!isUsableAnswer(data)) throw new Error('no bar with a close');
+    await writeAtomic(file, cacheRecord(data));
+    return data;
+  };
+  if (fresh) return fetchAndStore();
   try {
     const stat = await fs.stat(file);
     const age = Date.now() - stat.mtimeMs;
     const txt = await fs.readFile(file, 'utf8');
     const data = JSON.parse(txt);
     if (age < ttl) return data;
-    fetcher()
-      .then(res => writeAtomic(file, JSON.stringify(res)))
-      .catch(e => {
-        if (process.env.DEBUG_CACHE) console.warn('[cache] refresh failed:', e.message);
-      });
+    fetchAndStore().catch(e => {
+      if (process.env.DEBUG_CACHE) console.warn('[cache] refresh failed:', e.message);
+    });
     return data;
   } catch {
-    const data = await fetcher();
-    if (data) await writeAtomic(file, JSON.stringify(data));
-    return data;
+    return fetchAndStore();
   }
 }
 
@@ -74,7 +93,10 @@ async function fetchJSON(url, { timeout=REQ_TIMEOUT_MS, retries=2 }={}){
       clearTimeout(timer);
       lastErr = e;
       if (i < retries){
-        const backoff = Math.pow(2,i)*200 + Math.random()*200;
+        // A 429 asks to slow down: wait seconds, not milliseconds, before the next try.
+        const backoff = e.status === 429
+          ? 1500 * Math.pow(2, i) + Math.random()*500
+          : Math.pow(2,i)*200 + Math.random()*200;
         await new Promise(r=>setTimeout(r, backoff));
         continue;
       }
@@ -83,13 +105,19 @@ async function fetchJSON(url, { timeout=REQ_TIMEOUT_MS, retries=2 }={}){
   throw lastErr;
 }
 
+// Epoch seconds of a "YYYY-MM-DD" date (midnight UTC), or null.
+function dateToSeconds(value){
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(value || ''));
+  return m ? Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])) / 1000 : null;
+}
+
 async function finnhubCandles(symbol){
   const to = Math.floor(Date.now()/1000);
   const from = to - 60*60*24*40;
   const url = `https://finnhub.io/api/v1/stock/candle?symbol=${encodeURIComponent(symbol)}&resolution=D&from=${from}&to=${to}&token=${FINNHUB}`;
   const j = await fetchJSON(url);
   if (j?.s !== 'ok') throw new Error('bad finnhub response');
-  return { c: j.c, v: j.v };
+  return { t: j.t, c: j.c, v: j.v };
 }
 
 async function twelveCandles(symbol){
@@ -98,12 +126,13 @@ async function twelveCandles(symbol){
   const j = await fetchJSON(url);
   const data = j?.values;
   if (!Array.isArray(data)) throw new Error('bad twelve data');
-  const c=[],v=[];
+  const t=[],c=[],v=[];
   for (let i=data.length-1;i>=0;i--){
+    t.push(dateToSeconds(data[i].datetime));
     c.push(Number(data[i].close));
-    v.push(Number(data[i].volume||0));
+    v.push(data[i].volume === undefined || data[i].volume === null ? null : Number(data[i].volume));
   }
-  return { c, v };
+  return { t, c, v };
 }
 
 async function fmpCandles(symbol){
@@ -111,20 +140,32 @@ async function fmpCandles(symbol){
   const j = await fetchJSON(url);
   const hist = j?.historical;
   if (!Array.isArray(hist) || hist.length===0) throw new Error('bad fmp');
-  const slice = hist.slice(0,40);
-  const close = slice.map(d=>Number(d.close)).reverse();
-  const volumes = slice.map(d=>Number(d.volume||0)).reverse();
-  return { c: close, v: volumes };
+  const slice = hist.slice(0,40).reverse();
+  return {
+    t: slice.map(d=>dateToSeconds(d.date)),
+    c: slice.map(d=>Number(d.close)),
+    v: slice.map(d=>(d.volume === undefined || d.volume === null ? null : Number(d.volume))),
+  };
 }
 
 async function yahooCandles(symbol){
-  const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?range=1mo&interval=1d`;
+  // Two months is about 42 daily bars, in line with the 40 the other providers are asked for.
+  // One month is 20 to 23 bars: too few for the 20-day figures once a bar without a close is dropped.
+  const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?range=2mo&interval=1d`;
   const j = await fetchJSON(url);
   const res = j?.chart?.result?.[0];
   if (!res) throw new Error('bad yahoo');
   const close = res.indicators?.quote?.[0]?.close || [];
   const vol = res.indicators?.quote?.[0]?.volume || [];
-  return { c: close, v: vol };
+  // The bar times and the exchange's UTC offset date each bar, and regularMarketTime is the
+  // last trade: a suspended stock keeps getting placeholder bars after it.
+  return {
+    t: Array.isArray(res.timestamp) ? res.timestamp : null,
+    c: close,
+    v: vol,
+    gmtoffset: res.meta?.gmtoffset,
+    lastTradeTime: res.meta?.regularMarketTime,
+  };
 }
 
 async function polygonCandles(symbol){
@@ -134,9 +175,11 @@ async function polygonCandles(symbol){
   const url = `https://api.polygon.io/v2/aggs/ticker/${encodeURIComponent(symbol)}/range/1/day/${fmt(from)}/${fmt(to)}?adjusted=true&apiKey=${POLYGON}`;
   const j = await fetchJSON(url);
   if (!Array.isArray(j?.results)) throw new Error('bad polygon');
-  const close = j.results.map(r=>Number(r.c));
-  const vol = j.results.map(r=>Number(r.v||0));
-  return { c: close, v: vol };
+  return {
+    t: j.results.map(r=>(Number.isFinite(r.t) ? Math.floor(r.t / 1000) : null)),
+    c: j.results.map(r=>Number(r.c)),
+    v: j.results.map(r=>(r.v === undefined || r.v === null ? null : Number(r.v))),
+  };
 }
 
 async function naverCandles(symbol){
@@ -144,7 +187,7 @@ async function naverCandles(symbol){
   if (!m) throw new Error('naver supports only KR');
   const sym = m[1];
   const url = `https://api.stock.naver.com/chart/domestic/item/${sym}?timeframe=day&count=40`;
-  const res = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0', 'Referer': 'https://stock.naver.com' }});
+  const res = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0', 'Referer': 'https://stock.naver.com' }, signal: AbortSignal.timeout(REQ_TIMEOUT_MS) });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const j = await res.json();
   const data = j?.data;
@@ -156,7 +199,7 @@ async function naverCandles(symbol){
 
 async function googleCandles(symbol){
   const url = `https://www.google.com/finance/quote/${encodeURIComponent(symbol)}?window=1M`;
-  const res = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0' }});
+  const res = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(REQ_TIMEOUT_MS) });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const text = await res.text();
   const m = text.match(/"prices":(\[[^\]]+\])/);
@@ -208,9 +251,15 @@ export async function getCandles(symbol, opts={}){
     attempts.push(p);
     try {
       const start = Date.now();
-      const data = await withCache(p, symbol, ttl, ()=>adapters[p](symbol));
+      const raw = await withCache(p, symbol, ttl, ()=>adapters[p](symbol), { fresh: opts.fresh === true });
+      // Every bar keeps its place, with null for a missing close or volume, so a window of N
+      // bars always spans N sessions (see alignSeries). A series with no real close is no answer.
+      const data = alignSeries(raw);
+      if (!hasPricedBar(data)) throw new Error('no bar with a close');
       s.count++;
       s.ok++;
+      // Only failures in a row open the circuit: one answer resets the count.
+      s.errors = 0;
       return { ...data, source: p, attempts, fetchMs: Date.now()-start };
     } catch(e){
       s.errors++;

@@ -9,6 +9,7 @@ import fsp from 'fs/promises';
 import crypto from 'crypto';
 import { TICKER_MAP } from '../src/maps.js';
 import { getCandles, providerState } from '../src/data/candles.js';
+import { computeCandleMetrics, sanitizeReturn } from '../src/data/candleMetrics.js';
 import { buildUniverse } from '../src/universe/index.js';
 import { buildNewsFeatures, newsScoreFromFeatures } from '../src/news/fetchByTicker.js';
 import { fetchNaverTrends, buildBasketsFromUniverse } from '../src/trends/naverDatalab.js';
@@ -1760,27 +1761,9 @@ async function finnhubEarningsWindowSet() {
 // Finnhub earnings window ±10d
 // ---------- Metrics from candles ----------
 function computeMetrics(c, v){
-  // c: closes oldest..newest, v: volumes oldest..newest
-  if (!Array.isArray(c) || c.length < 21) return { ret5: null, ret20: null, vol20: null, turnover: null, adv20: null, close: null };
-  const n = c.length;
-  const ret5  = (c[n-1] - c[n-6]) / c[n-6] * 100;   // %
-  const ret20 = (c[n-1] - c[n-21]) / c[n-21] * 100; // %
-  // simple volatility: stdev of last 20 daily returns
-  const rets = [];
-  for (let i=n-20; i<n; i++){
-    const r = (c[i] - c[i-1]) / c[i-1];
-    rets.push(r);
-  }
-  const mean = rets.reduce((a,b)=>a+b,0)/rets.length;
-  const variance = rets.reduce((a,b)=>a+(b-mean)*(b-mean),0)/rets.length;
-  const vol20 = Math.sqrt(variance); // daily stdev
-  // turnover proxy: avg volume last 5 relative to last 20
-  const avg = (arr, s, e)=>arr.slice(s,e).reduce((a,b)=>a+b,0)/(e-s);
-  const v5 = avg(v, n-5, n), v20avg = avg(v, n-20, n);
-  const turnover = v20avg ? (v5 / v20avg) : null;
-  const adv20 = v20avg || null;
-  const close = c[n-1];
-  return { ret5, ret20, vol20, turnover, adv20, close };
+  // c: closes oldest..newest, v: volumes oldest..newest.
+  // Every figure is null unless the last 21 closes are real prices (see src/data/candleMetrics.js).
+  return computeCandleMetrics(c, v);
 }
 
 function coverageRatio(metrics) {
@@ -1848,7 +1831,8 @@ function carryForwardIfEmpty(byName, n, market){
   for (const f of fields){
     const cur = byName[n][f];
     if (!Number.isFinite(cur) || cur === 0){
-      const pv = prev[f];
+      // A stored return of -100 % or less came from a missing close, not from the market. It is not carried on.
+      const pv = (f === 'ret5' || f === 'ret20') ? sanitizeReturn(prev[f]) : prev[f];
       if (Number.isFinite(pv)) byName[n][f] = pv * PREV_CARRY;
     }
   }

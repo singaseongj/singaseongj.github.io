@@ -90,6 +90,112 @@ test('attractiveness score stays on the 80 to 100 scale for the worst and the be
   }
 });
 
+test('a return of -100 % counts as unknown in the score, not as the worst possible return', () => {
+  // -100 % is what a missing close used to produce. A real fall, however large, stays above -100 %.
+  const base = { vol20: 0.02, turnover: 0.8, adv20: 5e8, naverPopularity: 0.5 };
+  for (const [market, ticker] of SCORE_MARKETS) {
+    const score = metrics => mod.recalculateAttractivenessScoreByRegion(market, ticker, metrics, 'x');
+    const unknown = score({ ...base, ret5: null, ret20: null });
+    assert.equal(score({ ...base, ret5: -100, ret20: -100 }), unknown, `${market}: -100 % must score like an unknown return`);
+    assert.equal(score({ ...base, ret5: -180, ret20: -100.5 }), unknown, `${market}: a loss beyond -100 % must score like an unknown return`);
+    assert.ok(score({ ...base, ret5: -60, ret20: -60 }) < unknown, `${market}: a real large loss must score below an unknown return`);
+  }
+});
+
+const NO_PRICE_FIGURES = { ret5: null, ret20: null, vol20: null, turnover: null, adv20: null };
+
+// 25 daily bars ending on 2026-12-18 in Seoul, as getCandles returns them from Yahoo.
+const NOW_MS = Date.parse('2026-12-18T08:00:00Z');
+function datedBars({ closes, volumes, lastDay = '2026-12-18', lastTrade = null }) {
+  const last = Date.parse(`${lastDay}T00:00:00Z`) / 1000;
+  const t = closes.map((_, i) => last - (closes.length - 1 - i) * 86_400);
+  return { t, c: closes, v: volumes, gmtoffset: 9 * 3600, lastTradeTime: lastTrade ?? last + 6 * 3600, source: 'test' };
+}
+
+test('measuredPriceMetrics computes a pick\'s figures from bars that it asks to be fetched now', async () => {
+  const closes = Array.from({ length: 25 }, (_, i) => 100 + i);
+  const volumes = Array.from({ length: 25 }, (_, i) => 1000 + i * 10);
+  const calls = [];
+  const candles = async (ticker, opts) => {
+    calls.push({ ticker, opts });
+    return datedBars({ closes, volumes });
+  };
+  const figures = await mod.measuredPriceMetrics('005930.KS', { candles, now: () => NOW_MS });
+  assert.deepEqual(calls, [{ ticker: '005930.KS', opts: { fresh: true } }]);
+  assert.deepEqual(Object.keys(figures), ['ret5', 'ret20', 'vol20', 'turnover', 'adv20']);
+  // The last close is 124: 119 five bars earlier and 104 twenty bars earlier.
+  assert.ok(Math.abs(figures.ret5 - (5 / 119) * 100) < 1e-12);
+  assert.ok(Math.abs(figures.ret20 - (20 / 104) * 100) < 1e-12);
+  assert.ok(figures.vol20 > 0 && figures.turnover > 0 && figures.adv20 > 0);
+});
+
+test('measuredPriceMetrics gives unknown figures, never stored or invented ones, when bars are missing', async () => {
+  let asked = 0;
+  // No ticker: nothing is asked.
+  assert.deepEqual(await mod.measuredPriceMetrics('', { candles: async () => { asked += 1; return null; } }), NO_PRICE_FIGURES);
+  assert.equal(asked, 0);
+  // No provider answered.
+  assert.deepEqual(await mod.measuredPriceMetrics('AAPL', { candles: async () => null }), NO_PRICE_FIGURES);
+  // Too few bars for the 20-day figures.
+  const short = datedBars({ closes: Array.from({ length: 20 }, (_, i) => 100 + i), volumes: Array(20).fill(1000) });
+  assert.deepEqual(await mod.measuredPriceMetrics('AAPL', { candles: async () => short, now: () => NOW_MS }), NO_PRICE_FIGURES);
+  const closes = Array.from({ length: 25 }, (_, i) => 100 + i);
+  const volumes = Array(25).fill(1000);
+  const quiet = fn => { const original = console.warn; console.warn = () => {}; return fn().finally(() => { console.warn = original; }); };
+  // Bars without dates, bars that stop ten days ago, and a stock whose last trade was last year.
+  await quiet(async () => {
+    assert.deepEqual(await mod.measuredPriceMetrics('AAPL', { candles: async () => ({ c: closes, v: volumes }), now: () => NOW_MS }), NO_PRICE_FIGURES);
+    assert.deepEqual(await mod.measuredPriceMetrics('AAPL', { candles: async () => datedBars({ closes, volumes, lastDay: '2026-12-08' }), now: () => NOW_MS }), NO_PRICE_FIGURES);
+    const suspended = datedBars({ closes, volumes, lastTrade: Date.parse('2025-03-21T06:30:00Z') / 1000 });
+    assert.deepEqual(await mod.measuredPriceMetrics('001570.KS', { candles: async () => suspended, now: () => NOW_MS }), NO_PRICE_FIGURES);
+    // A missing close inside the window.
+    const gap = datedBars({ closes: closes.map((close, i) => (i === 23 ? null : close)), volumes });
+    assert.deepEqual(await mod.measuredPriceMetrics('005930.KS', { candles: async () => gap, now: () => NOW_MS }), NO_PRICE_FIGURES);
+  });
+  // The reader fails.
+  const warnings = [];
+  const originalWarn = console.warn;
+  console.warn = (...args) => warnings.push(args.join(' '));
+  try {
+    assert.deepEqual(await mod.measuredPriceMetrics('AAPL', { candles: async () => { throw new Error('reader failed'); } }), NO_PRICE_FIGURES);
+  } finally {
+    console.warn = originalWarn;
+  }
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /AAPL.*reader failed/);
+});
+
+test('measuredPriceMetrics stops asking once the run\'s time budget for bars is used up', async () => {
+  const closes = Array.from({ length: 25 }, (_, i) => 100 + i);
+  let asked = 0;
+  const slow = async () => {
+    asked += 1;
+    await new Promise(resolve => setTimeout(resolve, 30));
+    return datedBars({ closes, volumes: Array(25).fill(1000) });
+  };
+  const original = console.warn;
+  const warnings = [];
+  console.warn = (...args) => warnings.push(args.join(' '));
+  try {
+    const spent = { ms: 0 };
+    const first = await mod.measuredPriceMetrics('A', { candles: slow, now: () => NOW_MS, budgetMs: 20, spent });
+    assert.ok(Number.isFinite(first.ret5), 'the first request runs');
+    assert.ok(spent.ms >= 20, `spent ${spent.ms} ms`);
+    assert.deepEqual(await mod.measuredPriceMetrics('B', { candles: slow, now: () => NOW_MS, budgetMs: 20, spent }), NO_PRICE_FIGURES);
+  } finally {
+    console.warn = original;
+  }
+  assert.equal(asked, 1);
+  assert.match(warnings.at(-1), /B: not fetched, the 0 s budget for daily bars is used up/);
+});
+
+test('hasMeasuredPrices: a pick without a single measured price figure gets no score', () => {
+  assert.equal(mod.hasMeasuredPrices(NO_PRICE_FIGURES), false);
+  assert.equal(mod.hasMeasuredPrices(null), false);
+  assert.equal(mod.hasMeasuredPrices({ ...NO_PRICE_FIGURES, ret5: -2.5 }), true);
+  assert.equal(mod.hasMeasuredPrices({ ...NO_PRICE_FIGURES, adv20: 0 }), true);
+});
+
 test('selection score is null for an entry with no metrics', () => {
   assert.equal(mod.metricScoreForSelection('NASDAQ 100', 'No Such Company Zzz', 'safe'), null);
   assert.equal(mod.metricScoreForSelection('NO_SUCH_MARKET', 'Apple', 'aggressive'), null);

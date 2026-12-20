@@ -14,6 +14,7 @@ time it was recorded (UTC).
 | --- | --- | --- | --- |
 | `2026-12-18T0753Z` | 2026-12-18, 07:53 UTC | `^KS11`, `^KQ11`, `^GSPC`, `^NDX`, each with `range=1d` and `range=5d` | Korea: after the 12-18 close. United States: before the 12-18 open, so the last session is 12-17. |
 | `2026-12-18T0511Z` | 2026-12-18, about 05:11 UTC | `^KQ11` with `range=1d` and `range=5d` | Korea: during the 12-18 session. The `range=5d` response has `null` as the close of the 12-17 bar. |
+| `2026-12-20T0007Z` | 2026-12-20, 00:07 UTC | `^KQ11` with `range=1d` and `range=5d` | Korea: weekend after the 12-18 session. The `range=1d` meta gives 732.52, the 12-16 close, as `chartPreviousClose`: a session behind. The bars and `regularMarketChangePercent` (0.465) give the 12-17 close, 743.46. |
 
 ## What was kept
 
@@ -25,8 +26,9 @@ changed.
 - `timestamp`: the start time of each bar.
 - `indicators.quote[0].close`: the close of each bar.
 
-The fetcher does not read `regularMarketChangePercent`. It is Yahoo's own figure
-for the daily change, and the tests compare the fetcher's result with it.
+`regularMarketChangePercent` is Yahoo's own figure for the daily change, with three
+decimals. The fetcher derives a third previous close from it, and the tests also
+compare the fetcher's result with it.
 
 ## What the files show
 

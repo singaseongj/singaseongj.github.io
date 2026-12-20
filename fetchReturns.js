@@ -1,10 +1,15 @@
 // fetchReturns.js
-// Patches trailing returns (ret5 = 5 bars, ret20 = 20 bars, in percent) into
-// pools-metrics.json for every ticker in recommendations.json.
+// Copies each pick's 5-day and 20-day return (ret5, ret20, in percent) from
+// recommendations.json into its entry in pools-metrics.json.
 // Run after fetchStockInfo.js has produced recommendations.json.
+//
+// fetchStockInfo.js measures these from daily bars fetched in the same run, and
+// writes null when they could not be measured. They are copied as they are, so
+// the dashboard and the pool file never show a figure from older bars or a
+// filled-in value for a pick. An item without the fields (a file written before
+// they existed) leaves its entry unchanged.
 
 import fs from 'fs/promises';
-import { getCandles } from './src/data/candles.js';
 
 const REC_FILE = 'recommendations.json';
 const METRICS_FILE = 'pools-metrics.json';
@@ -16,13 +21,9 @@ async function writeJsonAtomic(dest, value) {
   await fs.rename(tmp, dest);
 }
 
-// Percent change from `base` to `latest`, or null when either price is missing or unusable.
-function pctChange(latest, base) {
-  if (latest == null || base == null) return null;
-  const last = Number(latest);
-  const prior = Number(base);
-  if (!Number.isFinite(last) || !Number.isFinite(prior) || prior === 0) return null;
-  return ((last - prior) / prior) * 100;
+// A return as published: a finite number, or null.
+function publishedReturn(value) {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
 
 const rec = JSON.parse(await fs.readFile(REC_FILE, 'utf8'));
@@ -49,30 +50,20 @@ for (const [market, buckets] of Object.entries(rec)) {
       const ticker = entry?.ticker;
       if (!ticker || !name) continue;
 
-      try {
-        const candles = await getCandles(ticker);
-        if (!candles || !Array.isArray(candles.c)) continue;
-        const c = candles.c;
-        const n = c.length;
-        const latest = c[n - 1];
-        const ret5 = n >= 6 ? pctChange(latest, c[n - 6]) : null;
-        const ret20 = n >= 21 ? pctChange(latest, c[n - 21]) : null;
+      if (!Object.hasOwn(entry, 'ret5') && !Object.hasOwn(entry, 'ret20')) continue;
 
-        // Only ret5/ret20 are touched; the rest of the entry (score, components) is kept.
-        if (!metrics[market] || typeof metrics[market] !== 'object' || Array.isArray(metrics[market])) {
-          metrics[market] = {};
-        }
-        if (!metrics[market][name] || typeof metrics[market][name] !== 'object') {
-          metrics[market][name] = {};
-        }
-        metrics[market][name].ret5 = ret5;
-        metrics[market][name].ret20 = ret20;
-      } catch (e) {
-        console.warn(`[returns] ${ticker} failed: ${e.message}`);
+      // Only ret5/ret20 are touched; the rest of the entry (score, components) is kept.
+      if (!metrics[market] || typeof metrics[market] !== 'object' || Array.isArray(metrics[market])) {
+        metrics[market] = {};
       }
+      if (!metrics[market][name] || typeof metrics[market][name] !== 'object') {
+        metrics[market][name] = {};
+      }
+      metrics[market][name].ret5 = publishedReturn(entry.ret5);
+      metrics[market][name].ret20 = publishedReturn(entry.ret20);
     }
   }
 }
 
 await writeJsonAtomic(METRICS_FILE, JSON.stringify(metrics, null, 2));
-console.log('Updated pools-metrics.json with return metrics (ret5/ret20).');
+console.log('Updated pools-metrics.json with the picks\' measured returns (ret5/ret20).');

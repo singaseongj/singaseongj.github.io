@@ -735,8 +735,9 @@ async function fetchYahooDailySeries(symbol, startMs, endMs) {
   const points = [];
   for (let i = 0; i < timestamps.length; i++) {
     const ts = Number(timestamps[i]);
-    const close = Number(closes[i]);
-    if (!Number.isFinite(ts) || !Number.isFinite(close)) continue;
+    // A bar without a close is skipped. Number(null) is 0, which would be read as a price of zero.
+    const close = typeof closes[i] === 'number' ? closes[i] : NaN;
+    if (!Number.isFinite(ts) || !Number.isFinite(close) || close <= 0) continue;
     const kst = toKSTDayFromUnix(ts);
     if (!kst) continue;
     points.push({ day: kst.day, iso: kst.iso, value: close });

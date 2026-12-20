@@ -100,8 +100,14 @@ function buildCompanySummary({ market, bucket, entry }) {
 
   const m = findMetricBlockFor(market, name) || {};
   const norm = m.norm || {};
-  const ret5 = Number.isFinite(m.ret5) ? `${m.ret5.toFixed(1)}%` : "n/a";
-  const ret20 = Number.isFinite(m.ret20) ? `${m.ret20.toFixed(1)}%` : "n/a";
+  // The pick's own returns, measured from daily bars in the same run as the page (null when they
+  // could not be measured). The pool file's figures can be days old or filled in, so they are
+  // used only for an item written before these fields existed.
+  const hasOwnReturns = entry && (Object.hasOwn(entry, "ret5") || Object.hasOwn(entry, "ret20"));
+  const r5 = hasOwnReturns ? entry.ret5 : m.ret5;
+  const r20 = hasOwnReturns ? entry.ret20 : m.ret20;
+  const ret5 = Number.isFinite(r5) ? `${r5.toFixed(1)}%` : "n/a";
+  const ret20 = Number.isFinite(r20) ? `${r20.toFixed(1)}%` : "n/a";
   const volBand = labelVolatility(norm.vol20);
   const earn = m.recentEarnings === true ? "Yes" : "No";
 
@@ -121,7 +127,7 @@ function buildCompanySummary({ market, bucket, entry }) {
 
   return {
     market, bucket, name, ticker, sector,
-    metrics: { ret5: m.ret5 ?? null, ret20: m.ret20 ?? null, volBand, earningsWindow: earn === "Yes" },
+    metrics: { ret5: Number.isFinite(r5) ? r5 : null, ret20: Number.isFinite(r20) ? r20 : null, volBand, earningsWindow: earn === "Yes" },
     news: { count: newsCount, blogs, sentiment: nf.sentiment ?? null, momentum },
     links: { searchUrl },
     bullets

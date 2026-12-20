@@ -45,7 +45,7 @@ The table lists each data file that the build or a page reads, the script that p
 | `summary.json`, `summary.md` | `node summarize-news.js` | `stock-recs.yml` | `stocks/index.html` (`summary.json`) |
 | `data/articles/<TICKER>.json` | `node build-articles.js` | `stock-recs.yml` | `stocks/index.html` |
 | `pools.json` | `node tools/buildPoolsTrendy.js` (`stock-recs.yml`) | `stock-recs.yml` | `fetchStockInfo.js` |
-| `pools-metrics.json` | `node tools/buildPoolsTrendy.js`, then `node fetchReturns.js` | `stock-recs.yml` | `stocks.html` (metric tooltips), `stocks/rationale.html` |
+| `pools-metrics.json` | `node tools/buildPoolsTrendy.js`, then `node fetchReturns.js` | `stock-recs.yml` | `fetchStockInfo.js` (candidate selection), `summarize-news.js`, `stocks/rationale.html` |
 | `data/finance_keywords.json` | `node stocks/generateFinanceKeywords.cjs`, then `node stocks/trimFinanceKeywords.cjs` | `stock-recs.yml` | `stocks/stockKeywords.cjs` |
 | `data/keyword_trends.csv` | No generator in this repo | None. `stock-recs.yml` stages it only if it already exists. | `stocks/keywords.html` |
 | `data/trend_log.json` | No generator in this repo | None | `stocks/keywords.html`, `stocks/stockKeywords.cjs` |
@@ -191,7 +191,7 @@ The page itself shows the data time in its header, and a notice when the data is
 
 Values are never invented. A symbol with no live value keeps its last good value, marked `stale: true` and `source: "cache"`. A symbol with no good value is written with `null` numbers and `source: "none"`.
 
-The daily change compares the price with the close of the previous session. The fetcher requests each symbol with `range=1d` and `range=5d` and derives that close twice: from the `range=1d` chart meta, and from the daily bars of the `range=5d` chart. If the two differ, or neither has an answer, `prevClose`, `change` and `changePct` are written as `null` and the page shows no change. The file carries `prevCloseBasis: "previous-session"`. A cached `prevClose` from a file without that marker is not reused.
+The daily change compares the price with the close of the previous session. The fetcher requests each symbol with `range=1d` and `range=5d` and derives that close three times: from the `range=1d` chart meta, from the daily bars of the `range=5d` chart, and from Yahoo's own daily change (`regularMarketChangePercent`) in the response that gives the price. The value is written when two of them agree, or when only one has an answer. If they differ and no two agree, or none has an answer, `prevClose`, `change` and `changePct` are written as `null` and the page shows no change. Yahoo's `range=1d` meta for KOSDAQ has been seen a session behind, which the other two outvote. The file carries `prevCloseBasis: "previous-session"`. A cached `prevClose` from a file without that marker is not reused.
 
 ```bash
 node fetchMarketIndexes.js            # live fetch

@@ -348,6 +348,24 @@ tr:hover {
 }
 
 /* Text for screen readers only (table captions, loading labels). */
+/* First link of the page: off screen until it has keyboard focus. */
+.skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 8px;
+  z-index: 100;
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: #1d4ed8;
+  color: #fff;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.skip-link:focus {
+  left: 8px;
+}
+
 .visually-hidden {
   position: absolute;
   width: 1px;

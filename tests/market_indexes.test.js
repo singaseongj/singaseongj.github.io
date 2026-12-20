@@ -17,6 +17,7 @@ import {
   PREV_CLOSE_BASIS,
   buildIndexItem,
   buildLivePayload,
+  closesAgree,
   collectIndexItems,
   exitCodeFor,
   formatSeoulIso,
@@ -24,6 +25,7 @@ import {
   parseNaverRealtime,
   parseYahooChart,
   previousCloseFromBars,
+  previousCloseFromChangePercent,
   previousCloseFromMeta,
   resolvePreviousClose,
   writeJsonAtomic,
@@ -48,6 +50,7 @@ const silent = () => {};
 // Recorded captures. See tests/fixtures/market_indexes/README.md.
 const CAPTURE_0753 = '2026-12-18T0753Z'; // all four indexes, range=1d and range=5d
 const CAPTURE_0511 = '2026-12-18T0511Z'; // ^KQ11 only: its 12-17 daily bar has no close
+const CAPTURE_0007 = '2026-12-20T0007Z'; // ^KQ11 only: its range=1d meta is a session behind
 
 // Daily changes in the 07:53 UTC capture, worked out by hand from the recorded daily bars:
 //   KOSPI       5150.48   against the 12-17 close  5153.66
@@ -350,6 +353,52 @@ test('resolvePreviousClose treats a difference of up to 0.01 % as agreement', ()
   assert.equal(resolvePreviousClose(10_002, 10_000).basis, 'conflict');
 });
 
+test('resolvePreviousClose with the daily change: two agreeing derivations win, one alone is used, none agreeing gives null', () => {
+  // 12-20 capture of ^KQ11: the meta is the 12-16 close, the bars and the daily change give the 12-17 close.
+  assert.deepEqual(resolvePreviousClose(732.52, 743.4600219726562, 743.4628975265017), { prevClose: 743.4600219726562, basis: 'bars+pct' });
+  // The meta and the daily change agree and the bars do not: the meta value is used.
+  assert.deepEqual(resolvePreviousClose(743.46, 732.52001953125, 743.4628975265017), { prevClose: 743.46, basis: 'meta+pct' });
+  // The meta and the bars agree: they are used whatever the daily change says.
+  assert.deepEqual(resolvePreviousClose(5153.66, 5153.66015625, 5153.675), { prevClose: 5153.66, basis: 'meta+bars' });
+  assert.deepEqual(resolvePreviousClose(5153.66, 5153.66015625, 5039.69), { prevClose: 5153.66, basis: 'meta+bars' });
+  // A single other derivation that disagrees blocks the value.
+  assert.deepEqual(resolvePreviousClose(732.52, null, 743.4628975265017), { prevClose: null, basis: 'conflict' });
+  assert.deepEqual(resolvePreviousClose(null, 732.52001953125, 743.4628975265017), { prevClose: null, basis: 'conflict' });
+  // No two of three agree.
+  assert.deepEqual(resolvePreviousClose(732.52, 743.4600219726562, 707.88), { prevClose: null, basis: 'conflict' });
+  // One answer only.
+  assert.deepEqual(resolvePreviousClose(null, null, 743.4628975265017), { prevClose: 743.4628975265017, basis: 'pct' });
+  assert.deepEqual(resolvePreviousClose(743.46, null, null), { prevClose: 743.46, basis: 'meta' });
+  assert.deepEqual(resolvePreviousClose(null, null, Number.NaN), { prevClose: null, basis: 'none' });
+  assert.equal(closesAgree(10_000, 10_001), true);
+  assert.equal(closesAgree(10_000, 10_002), false);
+});
+
+test('previousCloseFromChangePercent derives the close behind Yahoo\'s daily change, within 0.0005 % of the recorded close', () => {
+  FIXTURE_NAMES.forEach((name, i) => {
+    for (const range of ['1d', '5d']) {
+      const { value } = previousCloseFromChangePercent(recorded(CAPTURE_0753, `${name}.${range}`));
+      const expected = EXPECTED_0753[i].prevClose;
+      assert.ok(Math.abs(value - expected) / expected <= 5e-6, `${name}.${range}: ${value} against ${expected}`);
+      assert.ok(closesAgree(value, expected), `${name}.${range}`);
+    }
+  });
+  const kosdaq = previousCloseFromChangePercent(recorded(CAPTURE_0007, 'KQ11.1d'));
+  assert.ok(Math.abs(kosdaq.value - 743.46) < 0.005, String(kosdaq.value));
+});
+
+test('previousCloseFromChangePercent on edited fixtures: no answer without a price or a percentage, or for a change of -100 % or less', () => {
+  const without = field => edited(CAPTURE_0753, 'KS11.1d', result => { delete result.meta[field]; });
+  assert.equal(previousCloseFromChangePercent(without('regularMarketChangePercent')).value, null);
+  assert.equal(previousCloseFromChangePercent(without('regularMarketPrice')).value, null);
+  assert.equal(previousCloseFromChangePercent(edited(CAPTURE_0753, 'KS11.1d', r => { r.meta.regularMarketChangePercent = '0.5'; })).value, null);
+  assert.equal(previousCloseFromChangePercent(edited(CAPTURE_0753, 'KS11.1d', r => { r.meta.regularMarketChangePercent = -100; })).value, null);
+  assert.equal(previousCloseFromChangePercent(edited(CAPTURE_0753, 'KS11.1d', r => { r.meta.regularMarketChangePercent = -150; })).value, null);
+  assert.equal(previousCloseFromChangePercent(null).value, null);
+  // A change of 0 % means the price is the previous close.
+  assert.equal(previousCloseFromChangePercent(edited(CAPTURE_0753, 'KS11.1d', r => { r.meta.regularMarketChangePercent = 0; })).value, 5150.48);
+});
+
 // ---------------------------------------------------------------------------
 // Yahoo: one quote from both responses
 // ---------------------------------------------------------------------------
@@ -366,11 +415,11 @@ test('yahooQuoteFromCharts on the 07:53 UTC capture: both derivations agree for 
   });
 });
 
-test('yahooQuoteFromCharts on the 05:11 UTC capture: the bars give no answer and the range=1d meta is used', () => {
+test('yahooQuoteFromCharts on the 05:11 UTC capture: the bars give no answer and the range=1d meta, confirmed by the daily change, is used', () => {
   const quote = yahooQuoteFromCharts(recorded(CAPTURE_0511, 'KQ11.1d'), recorded(CAPTURE_0511, 'KQ11.5d'));
   assert.equal(quote.price, 749.17);
   assert.equal(quote.prevClose, 743.46); // the 12-17 close
-  assert.equal(quote.basis, 'meta');
+  assert.equal(quote.basis, 'meta+pct');
   assert.equal(quote.fromBars.value, null);
   const item = buildIndexItem('KOSDAQ', '^KQ11', { ...quote, source: 'yahoo' });
   assert.equal(item.change, 5.71);
@@ -387,7 +436,7 @@ test('a range=5d response alone never yields its chartPreviousClose as the previ
 
     // The range=1d request failed, so the range=5d response is all there is.
     const alone = yahooQuoteFromCharts(null, fiveDay);
-    assert.equal(alone.basis, 'bars', name);
+    assert.equal(alone.basis, 'bars+pct', name);
     assert.equal(alone.prevClose, BAR_CLOSES_0753[i], name);
     assert.notEqual(alone.prevClose, beforeWindow, name);
 
@@ -416,7 +465,7 @@ test('yahooQuoteFromCharts takes the price from the range=5d meta only when the 
   const quote = yahooQuoteFromCharts(noPrice, fiveDay);
   assert.equal(quote.price, 5150.48);
   assert.equal(quote.fromMeta.value, null);
-  assert.equal(quote.basis, 'bars');
+  assert.equal(quote.basis, 'bars+pct');
   // Edited: the two responses name different prices. The range=1d one is published.
   const moved = edited(CAPTURE_0753, 'KS11.5d', result => { result.meta.regularMarketPrice = 1; });
   assert.equal(yahooQuoteFromCharts(recorded(CAPTURE_0753, 'KS11.1d'), moved).price, 5150.48);
@@ -469,7 +518,7 @@ test('with only the range=5d responses the previous close comes from the daily b
   assert.equal(warnings.length, 4);
   for (const key of KEYS) {
     assert.ok(warnings.some(w => w.startsWith(`${key}: Yahoo range=1d failed`)), `no warning for ${key}`);
-    assert.match(logs.find(l => l.startsWith(`${key}: `)), /basis: Yahoo 5d bars only/);
+    assert.match(logs.find(l => l.startsWith(`${key}: `)), /basis: Yahoo 5d bars, confirmed by Yahoo's daily change/);
   }
 });
 
@@ -480,13 +529,17 @@ test('with only the range=1d responses the previous close comes from the meta', 
   assert.equal(warnings.length, 4);
   for (const key of KEYS) {
     assert.ok(warnings.some(w => w.startsWith(`${key}: Yahoo range=5d failed`)), `no warning for ${key}`);
-    assert.match(logs.find(l => l.startsWith(`${key}: `)), /basis: Yahoo 1d meta only/);
+    assert.match(logs.find(l => l.startsWith(`${key}: `)), /basis: Yahoo 1d meta, confirmed by Yahoo's daily change/);
   }
 });
 
-test('edited fixture: when the two derivations disagree the change is null and a warning names both values', async () => {
-  // The range=1d response of ^KS11 is given the close from before the five-day window.
-  const disagreeing = edited(CAPTURE_0753, 'KS11.1d', result => { result.meta.chartPreviousClose = 5064.32; });
+test('edited fixture: when the meta and the bars disagree and there is no daily change, the change is null and a warning names both values', async () => {
+  // The range=1d response of ^KS11 is given the close from before the five-day window,
+  // and Yahoo's daily change is taken out of it, so nothing can settle the disagreement.
+  const disagreeing = edited(CAPTURE_0753, 'KS11.1d', result => {
+    result.meta.chartPreviousClose = 5064.32;
+    delete result.meta.regularMarketChangePercent;
+  });
   const { items, calls, warnings, logs } = await collect(captureRoute(CAPTURE_0753, { 'KS11.1d': disagreeing }));
 
   const [kospi, ...others] = items;
@@ -503,6 +556,72 @@ test('edited fixture: when the two derivations disagree the change is null and a
   assert.match(logs.find(l => l.startsWith('KOSPI: ')), /prevClose null, basis: none/);
   // Naver is the fallback for a missing price only. It is not asked for a previous close.
   assert.equal(calls.filter(u => u.includes('naver')).length, 0);
+});
+
+test('the 12-20 capture: the range=1d meta of KOSDAQ is a session behind, and the bars with the daily change outvote it', async () => {
+  const oneDay = recorded(CAPTURE_0007, 'KQ11.1d');
+  const fiveDay = recorded(CAPTURE_0007, 'KQ11.5d');
+  // The recorded figures: the meta holds the 12-16 close, the bars hold the 12-17 close.
+  assert.equal(oneDay.chart.result[0].meta.chartPreviousClose, 732.52);
+  assert.equal(previousCloseFromBars(fiveDay, oneDay).value, 743.4600219726562);
+  // With the meta and the bars alone nothing could be decided, and the page showed no change.
+  assert.equal(resolvePreviousClose(732.52, 743.4600219726562).basis, 'conflict');
+
+  const kospi = captureRoute(CAPTURE_0753);
+  const { items, warnings, logs } = await collect(url => {
+    if (url.includes('%5EKQ11')) return url.includes('range=1d') ? oneDay : fiveDay;
+    return kospi(url);
+  });
+  const kosdaq = items[1];
+  assert.equal(kosdaq.price, 746.92);
+  assert.equal(kosdaq.prevClose, 743.4600219726562);
+  assert.equal(kosdaq.change, 3.46);
+  assert.equal(kosdaq.changePct, 0.47);
+  assert.equal(kosdaq.changePct, Math.round(oneDay.chart.result[0].meta.regularMarketChangePercent * 100) / 100);
+  assert.equal(kosdaq.source, 'yahoo');
+
+  assert.deepEqual(warnings, ['KOSDAQ: prevClose 743.4600219726562 was used, outvoting Yahoo 1d meta 732.52']);
+  assert.match(logs.find(l => l.startsWith('KOSDAQ: ')), /basis: Yahoo 5d bars, confirmed by Yahoo's daily change/);
+});
+
+test('the 12-20 capture without the range=5d response: the stale meta is not used, because the daily change disagrees', async () => {
+  const { items, warnings, logs } = await collect(url => {
+    if (url.includes('%5EKQ11') && url.includes('range=1d')) return recorded(CAPTURE_0007, 'KQ11.1d');
+    return new Error('down (test)');
+  });
+  const kosdaq = items[1];
+  assert.equal(kosdaq.price, 746.92);
+  // Against the meta alone the change would read +1.97 %. It is left out instead.
+  assert.equal(kosdaq.prevClose, null);
+  assert.equal(kosdaq.changePct, null);
+  const disagreement = warnings.find(w => w.startsWith('KOSDAQ: the previous close derivations disagree'));
+  assert.ok(disagreement, warnings.join('\n'));
+  assert.ok(disagreement.includes('732.52'), disagreement);
+  assert.match(logs.find(l => l.startsWith('KOSDAQ: ')), /prevClose null, basis: none/);
+});
+
+test('edited fixture: when all three derivations disagree the change is null', async () => {
+  // The meta is set to the 12-11 close and the daily change to +1 %, so no two agree.
+  const disagreeing = edited(CAPTURE_0753, 'KS11.1d', result => {
+    result.meta.chartPreviousClose = 5064.32;
+    result.meta.regularMarketChangePercent = 1;
+  });
+  const { items, warnings } = await collect(captureRoute(CAPTURE_0753, { 'KS11.1d': disagreeing }));
+  assert.equal(items[0].prevClose, null);
+  assert.equal(items[0].changePct, null);
+  assert.deepEqual(items.slice(1).map(it => it.changePct), [0.47, 3.19, 4.39]);
+  assert.equal(warnings.length, 1);
+  for (const value of ['5064.32', '5153.66015625', '5099.4851']) assert.ok(warnings[0].includes(value), warnings[0]);
+});
+
+test('edited fixture: an agreeing meta and bars are used when the daily change disagrees, with a warning', async () => {
+  const offPct = edited(CAPTURE_0753, 'KS11.1d', result => { result.meta.regularMarketChangePercent = 1; });
+  const { items, warnings, logs } = await collect(captureRoute(CAPTURE_0753, { 'KS11.1d': offPct }));
+  assert.equal(items[0].prevClose, 5153.66);
+  assert.equal(items[0].changePct, -0.06);
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /^KOSPI: prevClose 5153\.66 was used, outvoting daily change 5099\.4851/);
+  assert.match(logs.find(l => l.startsWith('KOSPI: ')), /basis: Yahoo 1d meta, confirmed by the 5d bars/);
 });
 
 test('live run: Yahoo wins for KOSPI, Naver is used only for KOSDAQ when Yahoo fails, US symbols never call Naver', async () => {
