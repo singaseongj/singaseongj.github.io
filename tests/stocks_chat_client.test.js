@@ -1044,3 +1044,154 @@ test('the chat never touches localStorage, sessionStorage or IndexedDB', async (
   assert.deepEqual(chat.storageAccess, []);
   assert.deepEqual(chat.unexpected, []);
 });
+
+// ---------------------------------------------------------------------------
+// The notice under the log closes with an X and stays closed in this browser
+// ---------------------------------------------------------------------------
+
+// The small script after the panel that closes and reopens the notice.
+const noteScript = [...template.matchAll(/<script>([\s\S]*?)<\/script>/g)]
+  .map(match => match[1])
+  .find(source => source.includes('(function setupChatNote()'));
+const NOTE_KEY = 'stocksChatNoteHidden';
+
+// A storage stand-in that records every call. With blocked: true every use throws, like disabled site data.
+function makeStorage({ blocked = false, items = new Map() } = {}) {
+  const calls = [];
+  const store = {};
+  for (const method of ['getItem', 'setItem', 'removeItem', 'clear', 'key']) {
+    store[method] = (...args) => {
+      calls.push([method, ...args]);
+      if (blocked) throw new Error('SecurityError: storage is disabled');
+      if (method === 'getItem') return items.has(args[0]) ? items.get(args[0]) : null;
+      if (method === 'setItem') items.set(args[0], String(args[1]));
+      if (method === 'removeItem') items.delete(args[0]);
+      return undefined;
+    };
+  }
+  return { store, calls, items };
+}
+
+// Loads the note script into a page with the notice, its X and the "ⓘ 안내" button, as the template writes them.
+function loadNote({ storage = makeStorage(), omit = [] } = {}) {
+  const doc = { activeElement: null };
+  const ids = new Map();
+  doc.createElement = tag => new FakeElement(doc, tag);
+  doc.getElementById = id => ids.get(id) ?? null;
+  doc.documentElement = doc.createElement('html');
+  doc.body = doc.createElement('body');
+  doc.documentElement.append(doc.body);
+  doc.activeElement = doc.body;
+  const make = (tag, id, parent, hidden = false) => {
+    const node = doc.createElement(tag);
+    node.hidden = hidden;
+    if (!omit.includes(id)) ids.set(id, node);
+    parent.append(node);
+    return node;
+  };
+  const meta = doc.createElement('div');
+  doc.body.append(meta);
+  make('p', 'chatStatus', meta);
+  const show = make('button', 'chatNoteShow', meta, true);
+  show.setAttribute('aria-expanded', 'true');
+  const note = make('div', 'chatNote', doc.body);
+  const close = make('button', 'chatNoteClose', note, true);
+  const context = { document: doc, console };
+  Object.defineProperty(context, 'localStorage', {
+    get() {
+      if (storage.blocked) throw new Error('SecurityError: storage is disabled');
+      return storage.store;
+    },
+  });
+  vm.runInContext(noteScript, vm.createContext(context));
+  return { doc, note, close, show, storage };
+}
+
+test('the notice sits in its own box with an X at the top right, and "ⓘ 안내" sits next to the status line', () => {
+  assert.ok(noteScript, 'the template needs the setupChatNote script');
+  assert.match(panelMarkup, /<div class="chat-meta">\s*<p id="chatStatus" class="chat-status" role="status"><\/p>\s*<button type="button" id="chatNoteShow" class="chat-note-show" aria-controls="chatNote" aria-expanded="true" aria-label="안내문 보기" hidden><span aria-hidden="true">ⓘ<\/span> 안내<\/button>\s*<\/div>/);
+  assert.match(panelMarkup, /<div id="chatNote" class="chat-note-box">\s*<p class="chat-note">[\s\S]*?<\/p>\s*<button type="button" id="chatNoteClose" class="chat-note-close" aria-controls="chatNote" aria-label="안내문 닫기" title="안내문 닫기" hidden>×<\/button>\s*<\/div>/);
+  // Without JavaScript both buttons stay hidden and the notice stays as it is.
+  const order = ['id="chatStatus"', 'id="chatNoteShow"', 'id="chatNote"', '<p class="chat-note">', 'id="chatNoteClose"', 'id="chatForm"']
+    .map(marker => panelMarkup.indexOf(marker));
+  assert.ok(order.every((at, i) => at !== -1 && (i === 0 || at > order[i - 1])), `the notice's parts are out of order: ${order}`);
+  assert.match(stylesheet, /#stockChat \.chat-note-box \{[^}]*position: relative;/);
+  assert.match(stylesheet, /#stockChat \.chat-note-close \{[^}]*position: absolute;[^}]*top: [^;]+;[^}]*right: [^;]+;/);
+  assert.match(stylesheet, /#stockChat \.chat-note-box \.chat-note \{[^}]*padding-right: [^;]+;/);
+  // Their hover colour wins over the panel's general button hover rule (accent background).
+  assert.match(stylesheet, /#stockChat \.chat-note-close:hover,\s*#stockChat \.chat-note-show:hover \{[^}]*background: var\(--chat-hover-tint\);/);
+  // The hidden attribute wins over the buttons' display rules.
+  assert.match(stylesheet, /\[hidden\] \{\s*display: none !important;/);
+});
+
+test('the X closes the notice, remembers it in this browser, and "ⓘ 안내" opens it again', () => {
+  const storage = makeStorage();
+  const first = loadNote({ storage });
+  assert.equal(first.note.hidden, false, 'a first visit shows the notice');
+  assert.equal(first.close.hidden, false, 'the script shows the X');
+  assert.equal(first.show.hidden, true);
+  assert.equal(first.show.getAttribute('aria-expanded'), 'true');
+
+  first.close.click();
+  assert.equal(first.note.hidden, true);
+  assert.equal(first.show.hidden, false);
+  assert.equal(first.show.getAttribute('aria-expanded'), 'false');
+  assert.equal(first.doc.activeElement, first.show, 'focus moves to "ⓘ 안내", so it is not lost with the hidden X');
+  assert.equal(storage.items.get(NOTE_KEY), '1');
+
+  // A later visit in the same browser starts with the notice closed.
+  const later = loadNote({ storage });
+  assert.equal(later.note.hidden, true);
+  assert.equal(later.show.hidden, false);
+  assert.equal(later.show.getAttribute('aria-expanded'), 'false');
+
+  later.show.click();
+  assert.equal(later.note.hidden, false);
+  assert.equal(later.show.hidden, true);
+  assert.equal(later.show.getAttribute('aria-expanded'), 'true');
+  assert.equal(later.doc.activeElement, later.close);
+  assert.equal(storage.items.has(NOTE_KEY), false, 'opening the notice again forgets the choice');
+  assert.equal(loadNote({ storage }).note.hidden, false);
+
+  // Only this one key is ever used, and it is not one of the old chat panel's keys.
+  assert.deepEqual([...new Set(storage.calls.map(([, key]) => key))], [NOTE_KEY]);
+  assert.deepEqual([...new Set(storage.calls.map(([method]) => method))].sort(), ['getItem', 'removeItem', 'setItem']);
+  assert.equal(NOTE_KEY.startsWith('stocks.chat.'), false);
+});
+
+test('with storage blocked the notice still shows, and the X closes it for this visit without errors', () => {
+  const storage = makeStorage({ blocked: true });
+  const page = loadNote({ storage });
+  assert.equal(page.note.hidden, false);
+  page.close.click();
+  assert.equal(page.note.hidden, true);
+  assert.equal(page.show.hidden, false);
+  page.show.click();
+  assert.equal(page.note.hidden, false);
+
+  // A storage getter that throws (site data disabled) is handled too.
+  const getterThrows = { ...makeStorage(), blocked: true };
+  const other = loadNote({ storage: getterThrows });
+  assert.equal(other.note.hidden, false);
+  other.close.click();
+  assert.equal(other.note.hidden, true);
+});
+
+test('the notice script does nothing when its markup is missing, and only it uses storage for the notice', () => {
+  for (const missing of ['chatNote', 'chatNoteClose', 'chatNoteShow']) {
+    const storage = makeStorage();
+    const page = loadNote({ storage, omit: [missing] });
+    assert.deepEqual(storage.calls, [], `with ${missing} missing, storage must not be used`);
+    assert.equal(page.close.hidden, true, `with ${missing} missing, the X stays hidden`);
+  }
+  // The chat script itself still names no storage, and the main script names the key nowhere.
+  assert.doesNotMatch(chatScript, /localStorage|sessionStorage|indexedDB|document\.cookie|stocksChatNoteHidden/);
+  assert.equal(mainScript.includes(NOTE_KEY), false);
+  assert.equal(template.split(NOTE_KEY).length - 1, 2, 'the key is named once in the comment and once in the code');
+});
+
+test('the privacy policy lists the notice choice among what the site keeps in the browser', () => {
+  const s6 = privacyPolicy.match(/<section id="s6">([\s\S]*?)<\/section>/)?.[1] ?? '';
+  assert.ok(s6.includes('AI 도우미 안내문을 닫았다는 표시'), 'section 6 must list the closed-notice choice');
+  assert.match(privacyPolicy, /If you close the notice under the chat with its X, only that choice is kept in your browser's local storage/);
+});
