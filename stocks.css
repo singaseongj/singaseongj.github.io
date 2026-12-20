@@ -566,6 +566,7 @@ button[aria-disabled="true"] {
   --chat-accent: #1d4ed8;
   --chat-accent-hover: #1e40af;
   --chat-link: #1d4ed8;
+  --chat-hover-tint: rgba(0, 0, 0, 0.08);
   --chat-error-bg: #fef2f2;
   --chat-error-fg: #991b1b;
   --chat-error-border: #fecaca;
@@ -598,6 +599,7 @@ button[aria-disabled="true"] {
     --chat-note-fg: #fde68a;
     --chat-note-border: #92400e;
     --chat-link: #93c5fd;
+    --chat-hover-tint: rgba(255, 255, 255, 0.14);
     --chat-error-bg: #450a0a;
     --chat-error-fg: #fecaca;
     --chat-error-border: #7f1d1d;
@@ -627,6 +629,77 @@ button[aria-disabled="true"] {
 #stockChat .chat-note a {
   color: var(--chat-link);
   text-decoration: underline;
+}
+
+/* The notice can be closed with the X at its top right; "ⓘ 안내" next to the status line opens it again. */
+#stockChat .chat-note-box {
+  position: relative;
+  margin: 0.5rem 0;
+}
+
+#stockChat .chat-note-box .chat-note {
+  margin: 0;
+  padding-right: 3rem;
+}
+
+#stockChat .chat-note-close {
+  position: absolute;
+  top: 0.2rem;
+  right: 0.2rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--chat-note-fg);
+  font-size: 1.4rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+/* These win over the panel's general button hover rule, which would paint them in the accent colour. */
+#stockChat .chat-note-close:hover,
+#stockChat .chat-note-show:hover {
+  background: var(--chat-hover-tint);
+}
+
+#stockChat .chat-note-close:focus-visible,
+#stockChat .chat-note-show:focus-visible {
+  outline: 2px solid var(--chat-link);
+  outline-offset: 1px;
+}
+
+#stockChat .chat-meta {
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
+#stockChat .chat-meta .chat-status {
+  flex: 1 1 auto;
+}
+
+#stockChat .chat-note-show {
+  flex: none;
+  min-width: 0;
+  min-height: 2rem;
+  margin: 0.25rem 0;
+  padding: 0.2rem 0.35rem;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--chat-link);
+  font: inherit;
+  font-size: 0.85rem;
+  text-decoration: underline;
+  cursor: pointer;
 }
 
 #stockChat .chat-log {
