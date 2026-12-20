@@ -565,6 +565,13 @@ button[aria-disabled="true"] {
   --chat-note-border: #ffeaa7;
   --chat-accent: #1d4ed8;
   --chat-accent-hover: #1e40af;
+  --chat-link: #1d4ed8;
+  --chat-error-bg: #fef2f2;
+  --chat-error-fg: #991b1b;
+  --chat-error-border: #fecaca;
+  --chat-care-bg: #fff7ed;
+  --chat-care-fg: #7c2d12;
+  --chat-care-border: #fdba74;
   color-scheme: light;
   box-sizing: border-box;
   min-width: 0;
@@ -590,6 +597,13 @@ button[aria-disabled="true"] {
     --chat-note-bg: #422006;
     --chat-note-fg: #fde68a;
     --chat-note-border: #92400e;
+    --chat-link: #93c5fd;
+    --chat-error-bg: #450a0a;
+    --chat-error-fg: #fecaca;
+    --chat-error-border: #7f1d1d;
+    --chat-care-bg: #431407;
+    --chat-care-fg: #fed7aa;
+    --chat-care-border: #9a3412;
     color-scheme: dark;
   }
 }
@@ -607,14 +621,6 @@ button[aria-disabled="true"] {
   background: var(--chat-note-bg);
   color: var(--chat-note-fg);
   font-size: 0.9rem;
-}
-
-#stockChat .chat-model {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem;
-  margin: 0 0 0.75rem;
 }
 
 #stockChat .chat-log {
@@ -680,24 +686,7 @@ button[aria-disabled="true"] {
   margin: 0;
 }
 
-#stockChat .chat-key {
-  display: grid;
-  gap: 0.5rem;
-  margin: 0.75rem 0 0;
-  padding: 0.75rem;
-  border: 1px solid var(--chat-border);
-  border-radius: 6px;
-}
-
-#stockChat .chat-key p {
-  margin: 0;
-  color: var(--chat-muted);
-  font-size: 0.9rem;
-}
-
-#stockChat input[type="text"],
-#stockChat input[type="password"],
-#stockChat select {
+#stockChat input[type="text"] {
   box-sizing: border-box;
   min-width: 0;
   min-height: 2.75rem;
@@ -712,15 +701,6 @@ button[aria-disabled="true"] {
 
 #stockChat .chat-form input {
   flex: 1 1 auto;
-}
-
-#stockChat .chat-model select {
-  flex: 1 1 12rem;
-  max-width: 100%;
-}
-
-#stockChat .chat-key input {
-  width: 100%;
 }
 
 #stockChat button {
@@ -744,12 +724,148 @@ button[aria-disabled="true"] {
   cursor: wait;
 }
 
-#stockChat .chat-key button {
-  justify-self: start;
+/* Example questions under the greeting, and 다시 보내기 on a question that was not sent: outlined and smaller than 보내기. */
+#stockChat .chat-examples {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0.5rem 0 0;
+}
+
+#stockChat .chat-example,
+#stockChat .chat-retry {
+  min-height: 2.25rem;
+  min-width: 0;
+  padding: 0.3rem 0.75rem;
+  border: 1px solid var(--chat-border);
+  border-radius: 999px;
+  background-color: var(--chat-field-bg);
+  color: var(--chat-link);
+  font-size: 0.9rem;
+  white-space: normal;
+  text-align: left;
+}
+
+#stockChat .chat-example:hover,
+#stockChat .chat-retry:hover {
+  background-color: var(--chat-user-bg);
+}
+
+#stockChat .chat-example[aria-disabled="true"],
+#stockChat .chat-retry[aria-disabled="true"] {
+  background-color: var(--chat-field-bg);
+  opacity: 0.6;
+  cursor: wait;
+}
+
+#stockChat .chat-typing .chat-text {
+  color: var(--chat-muted);
+}
+
+#stockChat .chat-msg-failed {
+  border: 1px solid var(--chat-error-border);
+}
+
+#stockChat .chat-msg-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.35rem;
+}
+
+#stockChat .chat-msg-state {
+  color: var(--chat-error-fg);
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+/* Notes in the log: blocked, limit and wrong-site notes in the note colours, errors in red. */
+#stockChat .chat-notice {
+  margin: 0;
+  padding: 0.5rem 0.65rem;
+  border: 1px solid var(--chat-note-border);
+  border-radius: 6px;
+  background: var(--chat-note-bg);
+  color: var(--chat-note-fg);
+  font-size: 0.9rem;
+  white-space: pre-wrap;
+}
+
+#stockChat .chat-notice-error {
+  border-color: var(--chat-error-border);
+  background: var(--chat-error-bg);
+  color: var(--chat-error-fg);
+}
+
+/* The help card shown instead of an AI reply when the Worker answers "crisis". */
+#stockChat .chat-care {
+  padding: 0.75rem;
+  border: 2px solid var(--chat-care-border);
+  border-radius: 8px;
+  background: var(--chat-care-bg);
+  color: var(--chat-care-fg);
+}
+
+/* The card takes focus only so that screen readers start there and a phone keyboard closes. It is not a control. */
+#stockChat .chat-care:focus {
+  outline: none;
+}
+
+#stockChat .chat-care p {
+  margin: 0 0 0.5rem;
+}
+
+#stockChat .chat-care p:last-child {
+  margin-bottom: 0;
+}
+
+#stockChat .chat-care-title {
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+
+#stockChat .chat-care-lines {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0 0 0.5rem;
+  padding: 0;
+  list-style: none;
+}
+
+#stockChat .chat-care-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.15rem 0.75rem;
+  padding: 0.45rem 0.65rem;
+  border-radius: 6px;
+  background: var(--chat-bg);
+  color: var(--chat-fg);
+  text-decoration: none;
+}
+
+#stockChat .chat-care-line:hover .chat-care-desc {
+  text-decoration: underline;
+}
+
+#stockChat .chat-care-num {
+  min-width: 5.5rem;
+  color: var(--chat-error-fg);
+  font-size: 1.15rem;
+  font-weight: 700;
 }
 
 @media (max-width: 768px) {
   #stockChat {
     padding: 15px;
+  }
+}
+
+/* Phones: each help line shows its number above its name, so the three lines look alike. */
+@media (max-width: 480px) {
+  #stockChat .chat-care-line {
+    flex-direction: column;
+    align-items: flex-start;
   }
 }
