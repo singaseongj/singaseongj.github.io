@@ -184,7 +184,7 @@
     <h2>AI 도우미</h2>
     <div id="chatLog" class="chat-log" role="log" aria-live="polite" aria-label="대화 내용"></div>
     <p id="chatStatus" class="chat-status" role="status"></p>
-    <p class="chat-note">답변은 이 사이트의 데이터로 AI가 만든 추천이라 틀릴 수 있으며, 투자 결정과 책임은 본인에게 있습니다. 질문은 답변을 만들기 위해 사이트의 Cloudflare 서버를 거쳐 OpenAI(미국)로 보내집니다. 이 사이트는 질문을 저장하지 않지만, OpenAI는 안전 점검을 위해 최대 30일 보관할 수 있습니다. 같은 인터넷 연결에서 하루 100개까지 물어볼 수 있습니다. 자세한 내용은 <a href="privacy_policy.html#stocks-chat">개인정보 처리방침</a>을 보세요.</p>
+    <p class="chat-note">답변은 이 사이트의 데이터로 AI가 만든 추천이라 틀릴 수 있으며, 투자 결정과 책임은 본인에게 있습니다. 질문은 답변을 만들기 위해 사이트의 Cloudflare 서버를 거쳐 OpenAI(미국)로 보내집니다. 이 사이트는 질문을 저장하지 않지만, OpenAI는 남용 감시를 위해 질문과 답변을 최대 30일 보관할 수 있습니다. 만 14세 이상이 이용할 수 있고(만 19세 미만은 보호자 동의 필요), 이름, 연락처, 주민등록번호 등 개인정보는 질문에 쓰지 마세요. 같은 인터넷 연결에서 하루 100개까지 물어볼 수 있습니다. 자세한 내용은 <a href="privacy_policy.html#stocks-chat" target="_blank" rel="noopener">개인정보 처리방침</a>을 보세요.</p>
     <form id="chatForm" class="chat-form">
       <label for="chatInput" class="visually-hidden">질문 입력</label>
       <input id="chatInput" type="text" maxlength="500" autocomplete="off" aria-label="질문 입력" placeholder="예: 안전주와 공격주는 어떻게 다른가요?" />
@@ -1178,7 +1178,8 @@
   <script>
     // ---------- AI 도우미: chat panel (GPT replies through the site's chat Worker) ----------
     // Questions go to POST /stocks/api/chat on singaseong.uk. That Worker holds the OpenAI key, the
-    // instructions and the site data, checks each message and allows 100 questions a day per visitor.
+    // instructions and the site data, checks each message and allows 100 questions a day per internet
+    // connection (IPv4 address or IPv6 /64).
     // The page holds no key and stores nothing: the conversation lives only in this tab's memory.
     (function setupStockChat() {
       'use strict';
@@ -1302,7 +1303,7 @@
             line('1577-0199', '정신건강 위기상담전화'),
             line('112', '긴급 신고')),
           h('p', null, 'AI 도우미는 직접 도움을 드릴 수 없어요. 가족이나 믿을 수 있는 사람에게도 지금 이야기해 주세요.'),
-          h('p', { class: 'chat-care-why' }, '질문에 위기 상황을 뜻할 수 있는 말이 있어 답변 대신 도움받을 곳을 먼저 알려 드려요. 그런 뜻이 아니었다면 표현을 바꿔 다시 물어봐 주세요.'));
+          h('p', { class: 'chat-care-why' }, '질문이나 답변에 위기 상황을 뜻할 수 있는 내용이 있어 답변 대신 도움받을 곳을 먼저 알려 드려요. 그런 뜻이 아니었다면 표현을 바꿔 다시 물어봐 주세요.'));
         card.tabIndex = -1;
         el.log.append(card);
         reveal(card);

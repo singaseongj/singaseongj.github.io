@@ -512,19 +512,26 @@ test('the panel keeps its heading, log, status line, note and form, and limits a
   assert.match(stylesheet, /#stockChat \.chat-text \{[^}]*white-space: pre-wrap;/);
 });
 
-test('the note under the log says where questions go and who may keep them, and links to the privacy policy', () => {
+// What OpenAI may keep, in the same words in the note under the log and in the policy's summary.
+const OPENAI_KEEPS = '이 사이트는 질문을 저장하지 않지만, OpenAI는 남용 감시를 위해 질문과 답변을 최대 30일 보관할 수 있습니다';
+
+test('the note under the log says where questions go, who may keep them, who may use it and what not to type, and links to the privacy policy', () => {
   const noteHtml = panelMarkup.match(/<p class="chat-note">([\s\S]*?)<\/p>/)?.[1] ?? '';
   const note = noteHtml.replace(/<[^>]*>/g, '');
   for (const part of ['답변은 이 사이트의 데이터로 AI가 만든 추천이라 틀릴 수 있으며', '투자 결정과 책임은 본인에게 있습니다',
-    '질문은 답변을 만들기 위해 사이트의 Cloudflare 서버를 거쳐 OpenAI(미국)로 보내집니다',
-    '이 사이트는 질문을 저장하지 않지만, OpenAI는 안전 점검을 위해 최대 30일 보관할 수 있습니다',
+    '질문은 답변을 만들기 위해 사이트의 Cloudflare 서버를 거쳐 OpenAI(미국)로 보내집니다', OPENAI_KEEPS,
+    '만 14세 이상이 이용할 수 있고(만 19세 미만은 보호자 동의 필요), 이름, 연락처, 주민등록번호 등 개인정보는 질문에 쓰지 마세요.',
     '같은 인터넷 연결에서 하루 100개까지 물어볼 수 있습니다', '자세한 내용은 개인정보 처리방침을 보세요']) {
     assert.ok(note.includes(part), `the note under the log does not say "${part}"`);
   }
-  // The earlier note said questions were not stored at all, which is not true for OpenAI.
+  // The earlier note said questions were not stored at all, which is not true for OpenAI. It also said OpenAI
+  // keeps them "for safety checks", while the moderation checks are the part OpenAI does not keep.
   assert.equal(note.includes('저장되지 않습니다'), false);
-  // The only link goes to the AI 도우미 row of the site's privacy policy.
-  assert.deepEqual([...noteHtml.matchAll(/<a\b[^>]*>/g)].map(match => match[0]), ['<a href="privacy_policy.html#stocks-chat">']);
+  assert.equal(note.includes('안전 점검'), false);
+  // The only link goes to the AI 도우미 row of the site's privacy policy, in a new tab: the conversation lives
+  // only in this tab, so leaving it would lose the conversation.
+  assert.deepEqual([...noteHtml.matchAll(/<a\b[^>]*>/g)].map(match => match[0]),
+    ['<a href="privacy_policy.html#stocks-chat" target="_blank" rel="noopener">']);
   assert.match(stylesheet, /#stockChat \.chat-note a \{[^}]*color: var\(--chat-link\);/);
 });
 
@@ -532,13 +539,50 @@ test('the privacy policy has the AI 도우미 row the note links to, and lists O
   assert.equal(privacyPolicy.match(/id="stocks-chat"/g)?.length, 1, 'privacy_policy.html needs exactly one id="stocks-chat"');
   const row = privacyPolicy.match(/<tr id="stocks-chat">([\s\S]*?)<\/tr>/)?.[1] ?? '';
   for (const part of ['주식 리포트 AI 도우미', '최근 메시지 8개까지', 'singaseong.uk/stocks/api/chat', 'OpenAI(미국)',
-    '운영자는 질문과 답변을 저장하지 않음', '최대 30일', 'Cloudflare KV', '48시간', '쿠키를 쓰지 않으며']) {
+    '운영자는 질문과 답변을 저장하지 않음', '유해한 내용 확인에 쓴 내용은 보관하지 않고', '남용 감시를 위해 질문과 답변을 최대 30일',
+    'Cloudflare KV', '그날 마지막 질문 뒤 48시간이 지나면 자동 삭제(길어야 약 3일)', '쿠키를 쓰지 않으며',
+    '만 14세 이상이 이용할 수 있고, 만 19세 미만은 보호자의 동의를 받고 이용해야 함(8번)',
+    '이름, 연락처, 주민등록번호 등 개인정보를 쓰지 마세요']) {
     assert.ok(row.includes(part), `the AI 도우미 row of privacy_policy.html does not say "${part}"`);
   }
   assert.match(privacyPolicy, /<tr><td>OpenAI OpCo, LLC \(privacy@openai\.com\)<\/td><td>미국<\/td>/);
   assert.match(privacyPolicy, /<strong>Stock report AI 도우미 \(AI assistant\):<\/strong>/);
   // The stock report's own row no longer says that nothing of the page is sent.
   assert.match(privacyPolicy, /<tr><td>주식 리포트\(AI 도우미 제외\), CNN 수업 시뮬레이터/);
+});
+
+test('the privacy policy gives the AI 도우미 the same age rule, retention and notice rule in Korean and English', () => {
+  const english = privacyPolicy.slice(privacyPolicy.indexOf('<section id="english"'));
+  const korean = privacyPolicy.slice(0, privacyPolicy.indexOf('<section id="english"'));
+  assert.ok(english.length > 0 && korean.length > 0);
+  // Age: 14 and over, and a guardian's consent under 19 (OpenAI's terms), as in the student chat's policy.
+  const children = korean.match(/<section id="s8">([\s\S]*?)<\/section>/)?.[1] ?? '';
+  assert.match(children, /<h2>8\. 만 14세 미만 아동과 미성년자<\/h2>/);
+  assert.match(children, /AI 도우미<\/a>도 만 14세 이상을 위한 서비스입니다\. 만 14세 미만은 이용하지 마세요\. 만 19세 미만 이용자는 보호자의 동의를 받은 뒤 이용해 주세요\. AI 서비스를 제공하는 OpenAI의 이용 조건입니다\./);
+  assert.match(korean, /<li><a href="#s8">만 14세 미만 아동과 미성년자<\/a><\/li>/);
+  assert.match(english, /AI 도우미 \(AI assistant\):<\/strong> for ages 14 and over; users under 19 should get a parent's or guardian's permission first, as OpenAI's terms require\./);
+  assert.match(english, /AI 도우미 \(AI assistant\):<\/strong>[^<]*Please don't type personal details such as your name, contact details or ID number\./);
+  assert.match(english, /<strong>Children and minors:<\/strong>[^<]*AI 도우미 are for ages 14 and over, and users under 19 should get a parent's or guardian's permission/);
+  // What OpenAI keeps: moderation checks are not kept; questions and answers up to 30 days for abuse monitoring.
+  assert.ok(korean.includes(OPENAI_KEEPS), 'the Korean summary says what OpenAI keeps as the note does');
+  assert.match(korean, /유해한 내용 확인: 보관 안 함\. 답변 생성: 남용 감시를 위해 최대 30일/);
+  assert.match(english, /OpenAI doesn't keep moderation checks, may keep chat inputs and outputs \(the questions and answers\) for up to 30 days for abuse monitoring/);
+  assert.doesNotMatch(privacyPolicy, /안전 점검|safety check/);
+  // The count is written again with a fresh 48-hour expiry on every counted question.
+  assert.match(korean, /AI 도우미의 해시한 IP와 질문 수는 그날 마지막 질문 뒤 48시간까지\(길어야 약 3일\)/);
+  assert.match(english, /kept in Cloudflare KV until 48 hours after that day's last question \(about 3 days at most\)/);
+  assert.doesNotMatch(privacyPolicy, /48시간 보관한 뒤|질문 수는 48시간|for 48 hours/);
+  // Notice: 7 days ahead for a change to existing processing; a new optional feature applies from its first day.
+  const changes = korean.match(/<section id="s14">([\s\S]*?)<\/section>/)?.[1] ?? '';
+  assert.match(changes, /이미 하고 있는 개인정보 처리를 바꿀 때는 시행 7일 전부터 이 페이지에 알립니다\./);
+  assert.match(changes, /새 처리를 더하는 선택 기능[^<]*그 기능을 제공하는 날부터 이 방침을 적용하며, 바뀐 내용은 이 항목의 변경 이력에 적습니다\./);
+  assert.match(english, /A change to how data is already handled is announced on this page at least 7 days before it takes effect\. A new optional feature that adds processing, such as the AI 도우미, [^<]*is covered from the day it is offered, and the change is listed here\./);
+  assert.match(korean, /목적이 바뀌면 이 방침을 고치고 14번에 따라 알립니다\./);
+  // The effective date and the earlier versions' dates stay as they are.
+  assert.match(korean, /시행일: 2026년 12월 20일 · Effective: 20 December 2026/);
+  assert.match(changes, /이 처리방침은 2026년 12월 20일부터 시행합니다\./);
+  assert.match(changes, /이전 처리방침은 2026년 12월 12일부터 12월 19일까지 적용되었고/);
+  assert.match(english, /this version takes effect on 20 December 2026\./);
 });
 
 test('the panel stays inert when its markup is incomplete', () => {
@@ -753,10 +797,14 @@ test('a crisis answer shows the help card with 109, 1577-0199 and 112 instead of
   const card = entries.at(-1);
   assert.equal(card.kind, 'care');
   assert.equal(card.node.getAttribute('role'), 'alert');
-  for (const part of ['109', '자살예방상담전화 (24시간)', '1577-0199', '정신건강 위기상담전화', '112', '긴급',
-    '답변 대신 도움받을 곳을 먼저 알려 드려요', '표현을 바꿔 다시 물어봐 주세요']) {
+  for (const part of ['109', '자살예방상담전화 (24시간)', '1577-0199', '정신건강 위기상담전화', '112', '긴급']) {
     assert.ok(card.text.includes(part), `the help card does not show "${part}"`);
   }
+  // The card says why it came, without blaming the question: the Worker also sends it when its check flags
+  // the AI's own answer.
+  const why = byClass(card.node, 'chat-care-why');
+  assert.equal(why.length, 1);
+  assert.equal(why[0].textContent, '질문이나 답변에 위기 상황을 뜻할 수 있는 내용이 있어 답변 대신 도움받을 곳을 먼저 알려 드려요. 그런 뜻이 아니었다면 표현을 바꿔 다시 물어봐 주세요.');
   const links = byClass(card.node, 'chat-care-line').map(link => link.getAttribute('href'));
   assert.deepEqual(links, ['tel:109', 'tel:15770199', 'tel:112']);
   assert.equal(chat.document.activeElement, card.node, 'focus moves to the card');
