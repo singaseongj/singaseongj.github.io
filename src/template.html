@@ -959,6 +959,10 @@
       }
     }
 
+    // The earlier AI 도우미 panel saved the API key a visitor typed, and the model they chose, in this browser.
+    // The current panel needs neither, so both are removed on every visit.
+    try { localStorage.removeItem('stocks.chat.apiKey'); localStorage.removeItem('stocks.chat.model'); } catch (e) {}
+
     async function fetchRecs() {
       const loading = document.getElementById('loading');
       const container = document.getElementById('recommendations');

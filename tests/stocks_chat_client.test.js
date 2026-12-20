@@ -15,7 +15,13 @@ const privacyPolicy = readFileSync(new URL('../privacy_policy.html', import.meta
 const chatScript = [...template.matchAll(/<script>([\s\S]*?)<\/script>/g)]
   .map(match => match[1])
   .find(source => source.includes('(function setupStockChat()'));
+// The page's main inline script (translations, data loading, the recommendations cache).
+const mainScript = template.match(/<script>\s*(const translations[\s\S]*?)<\/script>/)?.[1] ?? '';
 const panelMarkup = template.match(/<section id="stockChat"[\s\S]*?<\/section>/)?.[0] ?? '';
+
+// The earlier panel saved a visitor's pi-ollama key and model choice in localStorage. This line in the main
+// script removes them, and it is the only place where the page may name them.
+const OLD_KEY_CLEANUP = "try { localStorage.removeItem('stocks.chat.apiKey'); localStorage.removeItem('stocks.chat.model'); } catch (e) {}";
 
 const ENDPOINT = '/stocks/api/chat';
 const SITE = 'https://singaseong.uk';
@@ -441,13 +447,48 @@ test('the chat script is found in the template', () => {
   assert.ok(panelMarkup, 'no <section id="stockChat"> in src/template.html');
 });
 
-test('the built page has no trace of the Raspberry Pi option', () => {
+test('the built page has no trace of the Raspberry Pi option, apart from the line that removes its saved key', () => {
   const page = renderTemplate(template, { date: '2026년 12월 20일' });
+  assert.equal(page.split(OLD_KEY_CLEANUP).length - 1, 1, 'the built page removes the old key and model exactly once');
+  const rest = page.replace(OLD_KEY_CLEANUP, '');
   for (const gone of ['pi-ollama', 'chatKeyForm', 'chatKeyInput', 'chatKeySave', 'chatModel', 'chat-model', 'chat-key',
-    'stocks.chat.apiKey', 'stocks.chat.model', '/api/tags', 'Ollama', 'workers.dev']) {
-    assert.equal(page.includes(gone), false, `the built page still contains "${gone}"`);
+    'stocks.chat.apiKey', 'stocks.chat.model', 'stocks.chat.', '/api/tags', 'Ollama', 'workers.dev']) {
+    assert.equal(rest.includes(gone), false, `the built page still contains "${gone}"`);
   }
   assert.doesNotMatch(stylesheet, /\.chat-key|\.chat-model|#stockChat select|type="password"/);
+});
+
+test('the page removes the old panel\'s saved key and model on every visit, outside the chat script', () => {
+  // One cleanup line, in the main script, and no other mention of the old names anywhere in the template.
+  assert.equal(template.split(OLD_KEY_CLEANUP).length - 1, 1, 'the template removes the old key and model exactly once');
+  assert.ok(mainScript.includes(OLD_KEY_CLEANUP), 'the cleanup is not in the page\'s main script');
+  assert.equal(chatScript.includes('stocks.chat.'), false, 'the chat script must not name the old storage keys');
+  assert.equal(template.replace(OLD_KEY_CLEANUP, '').includes('stocks.chat.'), false,
+    'the old storage keys are named somewhere other than the cleanup line');
+
+  // Loading the main script removes both entries and makes no other storage call: nothing is read or written.
+  const page = { addEventListener() {}, getElementById: () => null };
+  const calls = [];
+  const localStorage = {};
+  for (const method of ['getItem', 'setItem', 'removeItem', 'clear', 'key']) {
+    localStorage[method] = (...args) => {
+      calls.push([method, ...args]);
+      return null;
+    };
+  }
+  vm.runInContext(mainScript, vm.createContext({ URL, console, document: page, localStorage }));
+  assert.deepEqual(calls, [['removeItem', 'stocks.chat.apiKey'], ['removeItem', 'stocks.chat.model']]);
+
+  // Blocked storage (the getter throws, as with disabled site data) does not stop the rest of the script.
+  const blocked = { URL, console, document: page };
+  Object.defineProperty(blocked, 'localStorage', {
+    get() {
+      throw new Error('SecurityError: storage is disabled');
+    },
+  });
+  const context = vm.createContext(blocked);
+  assert.doesNotThrow(() => vm.runInContext(mainScript, context));
+  assert.equal(vm.runInContext('typeof fetchRecs', context), 'function');
 });
 
 test('the chat sends no key and keeps nothing in the browser', () => {
