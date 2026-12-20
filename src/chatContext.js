@@ -75,9 +75,22 @@ const RETURNS_TEXT = '추천 종목마다 같은 갱신에서 받은 일봉으�
 // most LIST_LIMIT picks of a list, highest 매력점수 first (src/template.html, TOP_LIMIT).
 const PICK_FORMAT = '형식: 이름 (티커) | 섹터 | 매력점수 | 최근가격 (기준일 또는 가격 받은 시각) | 1년 전 가격 (1년 변동률) | 5일·20일 수익률. 1년 변동률은 이 자료를 만들 때 최근가격과 1년 전 가격으로 계산한 값이며, 페이지에는 나오지 않습니다.';
 const PICK_ORDER = '종목은 매력점수와는 다른 사이트의 선정 순위(검색 인기도·뉴스 반응·거래량·20일 수익률, 미국 목록은 시가총액도 반영)로 고르고, 목록 안에서는 페이지처럼 매력점수가 높은 순서로 적었습니다.';
-// A price time this close to the file's lastUpdated is the time the run fetched the price, not a market
-// time: fetchStockInfo.js stamps a quote that has no time of its own (the US quotes) with the run's time.
+
+// A pick's priceAsOf, as fetchStockInfo.js (attachPrices) writes it, is one of two kinds:
+// - The stamp of a daily bar, which names its trading session. Yahoo dates its Korean bars, and utils/kis.js
+//   (parseYmd) dates every KIS row, at midnight UTC of the session day (UTC_BAR_STAMP; 09:00 KST, so the UTC
+//   date is the Korean session date). Yahoo dates its US bars at the 09:30 New York open (14:30 UTC, or 13:30
+//   UTC in summer), which is how a US pick without a quote gets its price. A bar stamp is a market date
+//   however close it is to lastUpdated: a run that ends between 09:00 and 10:00 KST gets the bar of the
+//   Korean session in progress.
+// - Any other time is when a run fetched the price: a quote without a time of its own (the US quotes, or a
+//   KIS answer without a date) is stamped with the time it was fetched. The run that writes the file fetches
+//   it within FETCH_TIME_WINDOW_MS of lastUpdated. A fetch time more than that before lastUpdated belongs to a price
+//   kept from an earlier update: lastGoodPriceFields carries the previous price with its own priceAsOf when
+//   a run finds no price for a pick.
 const FETCH_TIME_WINDOW_MS = 60 * 60 * 1000;
+const UTC_BAR_STAMP = /T00:00:00(?:\.0+)?Z$/;
+const US_OPEN_STAMP = /T1[34]:30:00(?:\.0+)?Z$/;
 
 // The AI 선정 list, checked against airecommendations.js and stock-recs.yml: every publish asks an AI model
 // through plain chat/completions, with no web search, prices, news or scores, for "currently trendy"
@@ -300,7 +313,6 @@ const kstStamp = (value) => {
   const time = kstTime(value);
   return time ? `${time} KST` : null;
 };
-const kstDay = (value) => kstTime(value)?.slice(0, 10) ?? null;
 const stampText = (value) => kstStamp(value) ?? '시각 정보 없음';
 
 // Host of an http(s) link without "www.", or ''.
@@ -333,19 +345,51 @@ function moneyText(value, currency) {
   return `${amount} ${currency}`;
 }
 
-// The date note of a pick's price. A price time within FETCH_TIME_WINDOW_MS of the file's lastUpdated is
-// the time the price was fetched, which on a closed market can carry the last session's price, so it is
-// named as such: "(가격 받은 시각 2026-12-20 12:42 KST, 직전 거래일 가격일 수 있음)". Any other valid time
-// is the price's own date: "(2026-12-18 기준)". Without a valid time there is no note.
+// True when a time is Yahoo's stamp of a US daily bar: 09:30:00 in New York, the open of the session.
+function isUsBarStamp(value, at) {
+  if (!US_OPEN_STAMP.test(value)) return false;
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+    }).formatToParts(at);
+    const part = (type) => parts.find(entry => entry.type === type)?.value;
+    return part('hour') === '09' && part('minute') === '30';
+  } catch {
+    return false;
+  }
+}
+
+// The session date of a daily bar's stamp: its UTC date, "2026-12-18". It equals the Korean session date of
+// a midnight-UTC stamp and the New York session date of a 09:30 New York stamp.
+function barDay(at) {
+  const iso = new Date(at).toISOString();
+  return /^\d{4}-\d{2}-\d{2}/.exec(iso)?.[0] ?? null;
+}
+
+// The date note of a pick's price (see FETCH_TIME_WINDOW_MS for the two kinds of priceAsOf):
+// - a daily bar: its session date, "(2026-12-18 기준)";
+// - a fetch time within FETCH_TIME_WINDOW_MS of lastUpdated (either way): "(가격 받은 시각 2026-12-20 12:42 KST,
+//   직전 거래일 가격일 수 있음)", because a quote fetched while the market is closed is the last session's price;
+// - a fetch time more than that before lastUpdated: "(가격 받은 시각 2026-12-20 06:42 KST, 이전 갱신 때 받은 가격)";
+// - a fetch time without a valid lastUpdated, or more than FETCH_TIME_WINDOW_MS after it (which a run never
+//   writes): "(가격 받은 시각 2026-12-20 12:42 KST)" alone, as nothing more is known.
+// Without a valid time there is no note.
 function priceDateNote(priceAsOf, updatedAt) {
   const at = timeOf(priceAsOf);
-  const updated = timeOf(updatedAt);
+  if (at === null) return '';
+  const value = priceAsOf.trim();
+  if (UTC_BAR_STAMP.test(value) || isUsBarStamp(value, at)) {
+    const day = barDay(at);
+    return day ? ` (${day} 기준)` : '';
+  }
   const stamp = kstStamp(priceAsOf);
-  if (stamp && updated !== null && Math.abs(at - updated) <= FETCH_TIME_WINDOW_MS) {
+  if (!stamp) return '';
+  const updated = timeOf(updatedAt);
+  if (updated !== null && Math.abs(at - updated) <= FETCH_TIME_WINDOW_MS) {
     return ` (가격 받은 시각 ${stamp}, 직전 거래일 가격일 수 있음)`;
   }
-  const day = kstDay(priceAsOf);
-  return day ? ` (${day} 기준)` : '';
+  if (updated !== null && at < updated) return ` (가격 받은 시각 ${stamp}, 이전 갱신 때 받은 가격)`;
+  return ` (가격 받은 시각 ${stamp})`;
 }
 
 // One pick: 이름 (티커) | 섹터 | 매력점수 | 최근가격 (기준일 또는 가격 받은 시각) | 1년 전 가격 (1년 변동률) |

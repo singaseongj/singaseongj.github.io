@@ -414,35 +414,99 @@ test('picks: the 1-year change comes from both prices, with one decimal and its 
   assert.match(intro, /추정하거나 만든 값은 없습니다\./);
 });
 
-test('picks: a price time within an hour of lastUpdated is named as the fetch time; other times stay dates', async () => {
+// The price of the pick called `name` in the 포트폴리오 추천 part: "최근가격 ..." with its note.
+const priceOf = (recs, name) => recs.split('\n').find(line => line.startsWith(`- ${name} (`)).split(' | ')[3];
+
+test('picks: a daily bar is a market date, and a fetch time says whether this update or an earlier one received it', async () => {
   const lastUpdated = '2026-12-20T12:42:15+09:00'; // 03:42:15 UTC
   const pick = (name, priceAsOf) => ({ name, ticker: name, score: 90, currentPrice: 100, priceAsOf, priceCurrency: 'USD' });
   const items = [
+    // Daily bars: midnight UTC (Yahoo's Korean bars, KIS rows) and the 09:30 New York open (Yahoo's US bars).
+    pick('krBar', '2026-12-18T00:00:00.000Z'),
+    pick('krBarNoMillis', '2026-12-18T00:00:00Z'),
+    pick('usBarWinter', '2026-12-18T14:30:00.000Z'), // 09:30 in New York (EST)
+    pick('usBarSummer', '2026-07-17T13:30:00.000Z'), // 09:30 in New York (EDT)
+    // Fetch times.
     pick('fetched', '2026-12-20T03:42:05.705Z'), // 9.3 seconds before
     pick('hourBefore', '2026-12-20T02:42:15.000Z'), // exactly one hour before
-    pick('pastHour', '2026-12-20T02:42:14.000Z'), // one hour and one second before
+    pick('pastHour', '2026-12-20T02:42:14.000Z'), // one hour and one second before: an earlier update's price
     pick('halfHourAfter', '2026-12-20T04:12:15.000Z'), // 30 minutes after
-    pick('dailyBar', '2026-12-18T00:00:00.000Z'), // a daily close, two days before
+    pick('hourAfter', '2026-12-20T04:42:15.000Z'), // exactly one hour after
+    pick('pastHourAfter', '2026-12-20T04:42:16.000Z'), // one hour and one second after: nothing more is known
+    pick('notUsOpenWinter', '2026-12-18T13:30:00.000Z'), // 08:30 in New York: not a bar
+    pick('notUsOpenSummer', '2026-07-17T14:30:00.000Z'), // 10:30 in New York: not a bar
+    pick('notMidnight', '2026-12-18T00:00:00.001Z'),
+    // No valid time: no note.
     pick('badTime', 'not a date'),
     pick('noTime', undefined),
   ];
-  const build = async (stamp) => partOf(await contextFor({ [DATA_FILES.recs]: JSON.stringify({ lastUpdated: stamp, 'S&P 500': { safe: items, aggressive: [] } }) }), '포트폴리오 추천');
+  // Two lists of at most 10, since the page (and the context) shows 10 picks of a list.
+  const lists = { 'S&P 500': { safe: items.slice(0, 8), aggressive: items.slice(8) } };
+  const build = async (stamp) => partOf(await contextFor({ [DATA_FILES.recs]: JSON.stringify({ lastUpdated: stamp, ...lists }) }), '포트폴리오 추천');
   const recs = await build(lastUpdated);
-  const priceOf = (text, name) => text.split('\n').find(line => line.startsWith(`- ${name} (`)).split(' | ')[3];
-  const fetched = (time) => `최근가격 100.00달러 (가격 받은 시각 ${time} KST, 직전 거래일 가격일 수 있음)`;
-  assert.equal(priceOf(recs, 'fetched'), fetched('2026-12-20 12:42'));
-  assert.equal(priceOf(recs, 'hourBefore'), fetched('2026-12-20 11:42'));
-  assert.equal(priceOf(recs, 'pastHour'), '최근가격 100.00달러 (2026-12-20 기준)');
-  assert.equal(priceOf(recs, 'halfHourAfter'), fetched('2026-12-20 13:12'));
-  assert.equal(priceOf(recs, 'dailyBar'), '최근가격 100.00달러 (2026-12-18 기준)');
+  assert.ok(!recs.includes('(전체 '), 'every pick is shown');
+  const day = (date) => `최근가격 100.00달러 (${date} 기준)`;
+  const thisUpdate = (time) => `최근가격 100.00달러 (가격 받은 시각 ${time} KST, 직전 거래일 가격일 수 있음)`;
+  const earlierUpdate = (time) => `최근가격 100.00달러 (가격 받은 시각 ${time} KST, 이전 갱신 때 받은 가격)`;
+  const fetchedOnly = (time) => `최근가격 100.00달러 (가격 받은 시각 ${time} KST)`;
+  assert.equal(priceOf(recs, 'krBar'), day('2026-12-18'));
+  assert.equal(priceOf(recs, 'krBarNoMillis'), day('2026-12-18'));
+  assert.equal(priceOf(recs, 'usBarWinter'), day('2026-12-18'));
+  assert.equal(priceOf(recs, 'usBarSummer'), day('2026-07-17'));
+  assert.equal(priceOf(recs, 'fetched'), thisUpdate('2026-12-20 12:42'));
+  assert.equal(priceOf(recs, 'hourBefore'), thisUpdate('2026-12-20 11:42'));
+  assert.equal(priceOf(recs, 'pastHour'), earlierUpdate('2026-12-20 11:42'));
+  assert.equal(priceOf(recs, 'halfHourAfter'), thisUpdate('2026-12-20 13:12'));
+  assert.equal(priceOf(recs, 'hourAfter'), thisUpdate('2026-12-20 13:42'));
+  assert.equal(priceOf(recs, 'pastHourAfter'), fetchedOnly('2026-12-20 13:42'));
+  assert.equal(priceOf(recs, 'notUsOpenWinter'), earlierUpdate('2026-12-18 22:30'));
+  assert.equal(priceOf(recs, 'notUsOpenSummer'), earlierUpdate('2026-07-17 23:30'));
+  assert.equal(priceOf(recs, 'notMidnight'), earlierUpdate('2026-12-18 09:00'));
   assert.equal(priceOf(recs, 'badTime'), '최근가격 100.00달러');
   assert.equal(priceOf(recs, 'noTime'), '최근가격 100.00달러');
-  // Without a valid lastUpdated nothing can be compared, so every valid time stays a date.
+  // Without a valid lastUpdated, a bar keeps its date and a fetch time is given alone: nothing can be compared.
   for (const stamp of [undefined, 'yesterday', 1766202135000]) {
     const text = await build(stamp);
-    assert.equal(priceOf(text, 'fetched'), '최근가격 100.00달러 (2026-12-20 기준)', String(stamp));
-    assert.ok(!text.includes('가격 받은 시각 2'), String(stamp));
+    assert.equal(priceOf(text, 'krBar'), day('2026-12-18'), String(stamp));
+    assert.equal(priceOf(text, 'usBarWinter'), day('2026-12-18'), String(stamp));
+    assert.equal(priceOf(text, 'fetched'), fetchedOnly('2026-12-20 12:42'), String(stamp));
+    assert.equal(priceOf(text, 'pastHour'), fetchedOnly('2026-12-20 11:42'), String(stamp));
+    assert.ok(!text.includes('직전 거래일') && !text.includes('이전 갱신'), String(stamp));
   }
+});
+
+test('picks: Korean bars from a run during the session keep their date, and a carried US price is never given a date', async () => {
+  // Commit 8a8b38673a: a Tuesday run that ended at 09:35 KST, with the Korean bars of the session in progress.
+  const tuesday = {
+    lastUpdated: '2026-12-15T09:35:00+09:00',
+    KOSPI: {
+      safe: [{ name: 'SK하이닉스', ticker: '000660.KS', score: 92, currentPrice: 1160500, priceAsOf: '2026-12-15T00:00:00.000Z', priceCurrency: 'KRW' }],
+      aggressive: [],
+    },
+    'S&P 500': {
+      safe: [{ name: 'Coca-Cola Company (The)', ticker: 'KO', score: 90, currentPrice: 93.38, priceAsOf: '2026-12-15T00:34:50.206Z', priceCurrency: 'USD' }],
+      aggressive: [],
+    },
+  };
+  const morning = partOf(await contextFor({ [DATA_FILES.recs]: JSON.stringify(tuesday) }), '포트폴리오 추천');
+  assert.equal(priceOf(morning, 'SK하이닉스'), '최근가격 1,160,500원 (2026-12-15 기준)');
+  assert.equal(priceOf(morning, 'Coca-Cola Company (The)'), '최근가격 93.38달러 (가격 받은 시각 2026-12-15 09:34 KST, 직전 거래일 가격일 수 있음)');
+  // Even a run that ends at the very time of the bar's stamp (09:00:00 KST) shows the bar as its date.
+  const atOpen = partOf(await contextFor({ [DATA_FILES.recs]: JSON.stringify({ ...tuesday, lastUpdated: '2026-12-15T09:00:00+09:00' }) }), '포트폴리오 추천');
+  assert.equal(priceOf(atOpen, 'SK하이닉스'), '최근가격 1,160,500원 (2026-12-15 기준)');
+  assert.ok(!priceOf(atOpen, 'SK하이닉스').includes('가격 받은 시각'));
+  // A Sunday run (12:42 KST) that kept a US price from the run before it (06:42 KST): an earlier update's price,
+  // labelled with its fetch time, never as the price of Sunday 2026-12-20.
+  const sunday = {
+    lastUpdated: '2026-12-20T12:42:15+09:00',
+    'S&P 500': {
+      safe: [{ name: 'Carried', ticker: 'CRRD', score: 90, currentPrice: 32.31, priceAsOf: '2026-12-19T21:42:05.705Z', priceCurrency: 'USD' }],
+      aggressive: [],
+    },
+  };
+  const carried = priceOf(partOf(await contextFor({ [DATA_FILES.recs]: JSON.stringify(sunday) }), '포트폴리오 추천'), 'Carried');
+  assert.equal(carried, '최근가격 32.31달러 (가격 받은 시각 2026-12-20 06:42 KST, 이전 갱신 때 받은 가격)');
+  assert.ok(!carried.includes('기준'), carried);
 });
 
 test('market indexes: value, daily change, stale mark and update time; sample values are never used', async () => {
