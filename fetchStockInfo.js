@@ -15,7 +15,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { nowKSTISO } from './utils/time.js';
 import { SCORE_MIN, SCORE_MAX } from './tools/validate-recs.js';
-import { computeCandleMetrics, nearestPricedBarIndex, sanitizeReturn } from './src/data/candleMetrics.js';
+import { measureSeries, nearestPricedBarIndex, sanitizeReturn } from './src/data/candleMetrics.js';
 import { getCandles } from './src/data/candles.js';
 import { fetchByTickers } from './src/data/quotes.js';
 import {
@@ -1391,27 +1391,52 @@ function hasMetricValues(metrics) {
 // The price figures that the score reads from daily bars.
 const CANDLE_FIELDS = ['ret5', 'ret20', 'vol20', 'turnover', 'adv20'];
 
+// Time the fresh bar requests of one run may take in all, so that a slow or throttled provider
+// cannot push the recommendation step past its 420 s limit in the publish job. The picks left
+// when it is used up count as unknown.
+export const FRESH_BARS_BUDGET_MS = Number(process.env.FRESH_BARS_BUDGET_MS || 150_000);
+const freshBarsSpent = { ms: 0 };
+
 /**
  * Price figures of one pick from daily bars fetched now, as { ret5, ret20, vol20, turnover, adv20 }.
- * A field is null when it cannot be computed, and every field is null when no provider answers.
+ * A field is null when it cannot be computed, and every field is null when no provider answers,
+ * when the bars are not current (measureSeries: a suspended or delisted stock), or when the run's
+ * time budget for these requests is used up.
  *
  * The pool metrics file is not used for these: its bars can be days old, and it fills a missing
  * return from the previous run, the sector median or zero. A pick's published score and returns
  * must come from measured prices, or count as unknown.
- * candles is for tests. By default the candle reader fetches the bars.
+ * candles, now, budgetMs and spent are for tests. By default the candle reader fetches the bars,
+ * and the time is counted against the run's budget.
  */
-export async function measuredPriceMetrics(ticker, { candles = getCandles } = {}) {
+export async function measuredPriceMetrics(ticker, { candles = getCandles, now = () => Date.now(), budgetMs = FRESH_BARS_BUDGET_MS, spent = freshBarsSpent } = {}) {
   const unknown = Object.fromEntries(CANDLE_FIELDS.map(field => [field, null]));
   if (!ticker) return unknown;
+  if (spent.ms >= budgetMs) {
+    console.warn(`[RETURNS] ${ticker}: not fetched, the ${Math.round(budgetMs / 1000)} s budget for daily bars is used up`);
+    return unknown;
+  }
+  const started = Date.now();
   try {
     const series = await candles(ticker, { fresh: true });
-    if (!series) return unknown;
-    const computed = computeCandleMetrics(series.c, series.v);
-    return Object.fromEntries(CANDLE_FIELDS.map(field => [field, Number.isFinite(computed[field]) ? computed[field] : null]));
+    if (!series) {
+      console.warn(`[RETURNS] ${ticker}: no provider returned daily bars`);
+      return unknown;
+    }
+    const measured = measureSeries(series, { now: now() });
+    if (measured.unknownReason) console.warn(`[RETURNS] ${ticker}: figures unknown (${measured.unknownReason})`);
+    return Object.fromEntries(CANDLE_FIELDS.map(field => [field, Number.isFinite(measured[field]) ? measured[field] : null]));
   } catch (err) {
     console.warn(`[RETURNS] ${ticker}: no fresh daily bars (${err?.message || err})`);
     return unknown;
+  } finally {
+    spent.ms += Date.now() - started;
   }
+}
+
+/** True when at least one price figure was measured. Without one there is no score. */
+export function hasMeasuredPrices(measured) {
+  return CANDLE_FIELDS.some(field => Number.isFinite(measured?.[field]));
 }
 
 // A return in % rounded to two decimals for the output file, or null.
@@ -1614,40 +1639,63 @@ async function loadPools() {
   };
 }
 
-function rotateFromPools(pools, prevData) {
-  const seed = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' });
-  const out = structuredClone(prevData || {});
-  for (const [market, buckets] of Object.entries(pools)) {
-    if (!hasAnyCandidates(buckets)) continue;
-    out[market] = out[market] || {};
+// A rotation pick, or a carried-over one, as the output item: the figures of this run are
+// unknown in the fallback (no fresh bars were read), so score, ret5 and ret20 are null.
+function fallbackItem({ name, ticker, sector = null, searchUrl = null }) {
+  return { name, ticker, sector, searchUrl, score: null, ret5: null, ret20: null };
+}
+
+/**
+ * The fallback when tryFetchAndEnrich fails: five picks per list rotated from the top of the
+ * pools, or the previous file's picks for a market without pool candidates. Pool entries may be
+ * names or objects with name and ticker (pools-trendy.json). An entry whose ticker cannot be
+ * found from the maps is left out, because every published item needs one. Companies are
+ * compared with companyKeyForEntry, so one company is not picked twice in a market. Nothing
+ * measured in an earlier run is carried over as today's: see fallbackItem.
+ */
+export function rotateFromPools(pools, prevData, { seed = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' }) } = {}) {
+  const out = {};
+  for (const [market, buckets] of Object.entries(prevData || {})) {
+    if (market === 'lastUpdated' || !buckets || typeof buckets !== 'object' || Array.isArray(buckets)) continue;
+    out[market] = {};
     for (const bucket of ['safe', 'aggressive']) {
-      const src = buckets[bucket] || [];
-      if (src.length === 0) continue;
-      let candidates = src.slice();
-      if (bucket === 'aggressive' && out[market]?.safe) {
-        const safeNames = new Set(out[market].safe.map(e => typeof e === 'string' ? e : e.name));
-        candidates = candidates.filter(n => !safeNames.has(n));
-      }
+      const list = Array.isArray(buckets[bucket]) ? buckets[bucket] : [];
+      out[market][bucket] = list
+        .filter(e => e && typeof e.name === 'string' && e.name.trim() && typeof e.ticker === 'string' && e.ticker.trim())
+        .map(e => fallbackItem({ name: e.name, ticker: e.ticker, sector: typeof e.sector === 'string' ? e.sector : null, searchUrl: typeof e.searchUrl === 'string' ? e.searchUrl : null }));
+    }
+  }
+  for (const [market, buckets] of Object.entries(pools || {})) {
+    if (!hasAnyCandidates(buckets)) continue;
+    out[market] = {};
+    const chosenKeys = new Set();
+    for (const bucket of ['safe', 'aggressive']) {
+      const candidates = [];
+      (Array.isArray(buckets[bucket]) ? buckets[bucket] : []).forEach((entry, idx) => {
+        const name = typeof entry === 'string' ? entry.trim() : (typeof entry?.name === 'string' ? entry.name.trim() : '');
+        if (!name) return;
+        const own = entry && typeof entry === 'object' && typeof entry.ticker === 'string' ? entry.ticker.trim() : '';
+        const ticker = own ? canonSymbol(own) : symbolForCompanyName(market, name, null);
+        const key = companyKeyForEntry(market, entry);
+        if (!ticker || !key || chosenKeys.has(key) || candidates.some(c => c.key === key)) return;
+        candidates.push({ name, ticker, key, idx, score: metricScoreForSelection(market, name, bucket) });
+      });
       // Prioritize higher-scoring names, then rotate deterministically within the top window.
       // This avoids selecting too many low-score names when a bucket is large.
-      candidates = candidates
-        .map((name, idx) => ({ name, idx, score: metricScoreForSelection(market, name, bucket) }))
-        .sort((a, b) => {
-          const sa = Number.isFinite(a.score) ? a.score : -Infinity;
-          const sb = Number.isFinite(b.score) ? b.score : -Infinity;
-          if (sb !== sa) return sb - sa;
-          return a.idx - b.idx;
-        })
-        .map(v => v.name);
-
-      const topPoolSize = Math.max(5, Number(process.env.ROTATION_TOP_POOL || 12));
-      const topCandidates = candidates.slice(0, topPoolSize);
-      const picked = pickDeterministic(topCandidates.length ? topCandidates : candidates, 5, `${seed}:${market}:${bucket}`);
-      out[market][bucket] = picked.map(n => {
-        const sym = canonSymbol(n);
-        const displayName = INDEX_NAME[sym] || n;
-        return { name: displayName };
+      candidates.sort((a, b) => {
+        const sa = Number.isFinite(a.score) ? a.score : -Infinity;
+        const sb = Number.isFinite(b.score) ? b.score : -Infinity;
+        if (sb !== sa) return sb - sa;
+        return a.idx - b.idx;
       });
+      const topPoolSize = Math.max(5, Number(process.env.ROTATION_TOP_POOL || 12));
+      const picked = pickDeterministic(candidates.slice(0, topPoolSize), 5, `${seed}:${market}:${bucket}`);
+      for (const c of picked) chosenKeys.add(c.key);
+      out[market][bucket] = picked.map(c => fallbackItem({
+        name: INDEX_NAME[c.ticker] || c.name,
+        ticker: c.ticker,
+        sector: INDEX_SECTOR[c.ticker] || null,
+      }));
     }
   }
   return out;
@@ -1907,6 +1955,24 @@ const STATIC_MAP = (() => {
   return out;
 })();
 
+
+// Company name -> symbol for each market, from that market's index list. Unlike STATIC_MAP it
+// keeps names that look like tickers ("Cisco", "Intel", "KT"): within one market such a name
+// cannot stand for another market's ticker. Each name is also stored without its legal suffix.
+const INDEX_LIST_BY_MARKET = { 'S&P 500': 'sp500', 'NASDAQ 100': 'nasdaq100', KOSPI: 'kospi200', KOSDAQ: 'kosdaq100' };
+const INDEX_SYMBOL_BY_NAME = Object.fromEntries(Object.entries(INDEX_LIST_BY_MARKET).map(([market, key]) => {
+  const byName = new Map();
+  for (const row of Array.isArray(indexes?.[key]) ? indexes[key] : []) {
+    const sym = canonSymbol(row?.symbol);
+    const name = typeof row?.name === 'string' ? row.name.trim() : '';
+    if (!sym || !name || !looksLikeTickerShape(sym)) continue;
+    for (const variant of [name, stripLegalSuffixForDedup(name)]) {
+      const k = normalizeKey(variant);
+      if (k && !byName.has(k)) byName.set(k, sym);
+    }
+  }
+  return [market, byName];
+}));
 
 // Cache related functions
 async function loadCache() {
@@ -2194,7 +2260,7 @@ function validateRecommendations(out) {
 function stripLegalSuffixForDedup(name) {
   return (name || '')
     .replace(/\s*\([^)]*\)\s*$/, '')
-    .replace(/[,.]?\s*(Inc|Corp|Ltd|LLC|LLP|PLC|AG|SA|NV|SE|Co|Company|Group|Holdings?|Incorporated|Limited|Partners?|Trust|Bancorp|Bancshares|Financial|Technologies|Technology|Solutions|Services|Industries|International|Worldwide|Entertainment|Communications|Systems|Networks?|Energy|Resources?|Healthcare|Pharmaceuticals?|Biosciences?|Therapeutics?|Laboratories?|Labs?)\b.*/i, '')
+    .replace(/[,.]?\s+(Inc|Corp|Ltd|LLC|LLP|PLC|AG|SA|NV|SE|Co|Company|Group|Holdings?|Incorporated|Limited|Partners?|Trust|Bancorp|Bancshares|Financial|Technologies|Technology|Solutions|Services|Industries|International|Worldwide|Entertainment|Communications|Systems|Networks?|Energy|Resources?|Healthcare|Pharmaceuticals?|Biosciences?|Therapeutics?|Laboratories?|Labs?)\b.*/i, '')
     .replace(/\.com$/i, '')
     .trim();
 }
@@ -2204,35 +2270,67 @@ function stripLegalSuffixForDedup(name) {
  * A pool can hold a company twice, as "CPRT" and as "Copart". Ranked as two candidates,
  * both could be chosen, and the later ticker de-duplication then left the list short.
  *
- * The key is the ticker when the name resolves to one: through the pool metrics entry,
- * TICKER_MAP, the static map (which holds the index member names), the same maps after
- * the legal suffix is stripped, or because the name is itself an index symbol. Otherwise
- * it is the normalized name.
+ * entry is a pool entry: a name or ticker, or an object with name and ticker (pools-trendy.json,
+ * which the publish job selects from). The symbol is the entry's own ticker when it has one.
+ * Otherwise the name is resolved: through the pool metrics entry, TICKER_MAP, the static map,
+ * the market's index list (which also knows names such as "Cisco"), the same after the legal
+ * suffix is stripped, or because the name is itself a symbol (a known index symbol, or written
+ * in capitals like a ticker). Then:
+ * - a Korean symbol is keyed by its six-digit code, whatever market suffix a map gives it;
+ * - a symbol with an index name is keyed by that name, so share classes of one company
+ *   (GOOG and GOOGL, FOX and FOXA) are one company;
+ * - another symbol is keyed by itself.
+ * A name that resolves to nothing is keyed by its normalized text without its legal suffix.
  *
- * deps is for tests. By default the module's own maps are used.
+ * deps is for tests: metricsFor, tickerMap, staticMap, indexSymbols, indexSymbolByName (market ->
+ * Map of normalizeKey(name) -> symbol) and indexNames (symbol -> name). Without deps the module's
+ * own maps are used; with deps a map that is not given is empty.
  */
-export function companyKeyForName(market, name, deps = null) {
-  const raw = typeof name === 'string' ? name.trim() : '';
-  if (!raw) return '';
-  const metricsFor = deps?.metricsFor ?? getMetricsForEntry;
-  const tickerMap = deps?.tickerMap ?? TICKER_MAP;
-  const staticMap = deps?.staticMap ?? STATIC_MAP;
-  const indexSymbols = deps?.indexSymbols ?? INDEX_SYMBOL_SET;
+export function companyKeyForEntry(market, entry, deps = null) {
+  const name = typeof entry === 'string' ? entry.trim() : (typeof entry?.name === 'string' ? entry.name.trim() : '');
+  const ticker = entry && typeof entry === 'object' && typeof entry.ticker === 'string' ? entry.ticker.trim() : '';
+  const sym = ticker ? canonSymbol(ticker) : symbolForCompanyName(market, name, deps);
+  if (sym) return keyForCompanySymbol(sym, deps);
+  if (!name) return '';
+  return normalizeMetricKey(stripLegalSuffixForDedup(name) || name);
+}
 
-  const resolve = text => tickerMap[text] || tickerMap[normalizeKey(text)] || staticMap[normalizeKey(text)];
+/** companyKeyForEntry for a name or ticker given as text. */
+export function companyKeyForName(market, name, deps = null) {
+  return companyKeyForEntry(market, typeof name === 'string' ? name : '', deps);
+}
+
+function symbolForCompanyName(market, raw, deps) {
+  if (!raw) return '';
+  const metricsFor = deps ? (deps.metricsFor || (() => null)) : getMetricsForEntry;
+  const tickerMap = deps ? (deps.tickerMap || {}) : TICKER_MAP;
+  const staticMap = deps ? (deps.staticMap || {}) : STATIC_MAP;
+  const indexSymbols = deps ? (deps.indexSymbols || new Set()) : INDEX_SYMBOL_SET;
+  const marketNames = (deps ? (deps.indexSymbolByName || {}) : INDEX_SYMBOL_BY_NAME)[market];
+  const resolve = text => {
+    const k = normalizeKey(text);
+    return tickerMap[text] || tickerMap[k] || staticMap[k] || marketNames?.get(k) || '';
+  };
   const metrics = metricsFor(market, raw);
   const mapped = metrics?.sym || metrics?.ticker || resolve(raw);
-  if (mapped) return normalizeMetricKey(canonSymbol(mapped));
-
+  if (mapped) return canonSymbol(mapped);
   const stripped = stripLegalSuffixForDedup(raw);
   if (stripped && stripped !== raw) {
     const mappedStripped = resolve(stripped);
-    if (mappedStripped) return normalizeMetricKey(canonSymbol(mappedStripped));
+    if (mappedStripped) return canonSymbol(mappedStripped);
   }
-
   const canon = canonSymbol(raw);
-  if (indexSymbols.has(canon) || looksLikeTickerShape(canon)) return normalizeMetricKey(canon);
-  return normalizeMetricKey(stripped || raw);
+  // "Cisco" or "Intel" upper-cased look like tickers, but written that way they are names.
+  if (indexSymbols.has(canon) || (raw === raw.toUpperCase() && looksLikeTickerShape(canon))) return canon;
+  return '';
+}
+
+function keyForCompanySymbol(sym, deps) {
+  const kr = /^(\d{6})\.K[QS]$/.exec(sym);
+  if (kr) return kr[1];
+  const indexName = (deps ? (deps.indexNames || {}) : INDEX_NAME)[sym];
+  if (typeof indexName === 'string' && indexName.trim()) return `CO:${normalizeMetricKey(stripLegalSuffixForDedup(indexName) || indexName)}`;
+  return normalizeMetricKey(sym);
 }
 
 function dedupeMarketBuckets(marketData = {}) {
@@ -2320,8 +2418,9 @@ async function tryFetchAndEnrich() {
       : [];
 
 
-    // Candidates are compared by company, not by spelling: see companyKeyForName.
-    const candidateKey = (entry) => companyKeyForName(market, typeof entry === 'string' ? entry : entry?.name);
+    // Candidates are compared by company, not by spelling: see companyKeyForEntry. Every call
+    // passes the whole entry, so an entry's own ticker is used wherever it has one.
+    const candidateKey = (entry) => companyKeyForEntry(market, entry);
     const uniqueCandidates = (items = []) => {
       const seen = new Set();
       const out = [];
@@ -2388,30 +2487,30 @@ async function tryFetchAndEnrich() {
       const lowestSafe = safeWithScore
         .filter(s => Number.isFinite(s.score))
         .sort((a, b) => a.score - b.score || a.idx - b.idx)
-        .find(s => !normalizeMetricKey(s.name).includes(normalizeMetricKey(ag.name)) && candidateKey(s.name) !== candidateKey(ag.name));
+        .find(s => !normalizeMetricKey(s.name).includes(normalizeMetricKey(ag.name)) && candidateKey(s.entry) !== candidateKey(ag.entry));
       if (!lowestSafe) continue;
       if (isLargeCapSafeCandidate(market, lowestSafe.name)) continue;
       if (!(Number.isFinite(ag.score) && Number.isFinite(lowestSafe.score) && ag.score > lowestSafe.score)) continue;
 
-      const safeIdx = safeWithScore.findIndex(x => candidateKey(x.name) === candidateKey(lowestSafe.name));
+      const safeIdx = safeWithScore.findIndex(x => candidateKey(x.entry) === candidateKey(lowestSafe.entry));
       if (safeIdx === -1) continue;
       const demoted = safeWithScore[safeIdx];
       safeWithScore[safeIdx] = { ...ag };
       aggrWithScore = aggrWithScore
-        .filter(x => candidateKey(x.name) !== candidateKey(ag.name))
+        .filter(x => candidateKey(x.entry) !== candidateKey(ag.entry))
         .concat([{ ...demoted }]);
     }
 
     const finalSafe = safeWithScore.slice(0, 5).map(x => x.entry);
-    const finalSafeSet = new Set(finalSafe.map(x => candidateKey(toName(x))));
+    const finalSafeSet = new Set(finalSafe.map(x => candidateKey(x)));
     let finalAggrScored = aggrWithScore
-      .filter(x => !finalSafeSet.has(candidateKey(x.name)))
+      .filter(x => !finalSafeSet.has(candidateKey(x.entry)))
       .sort(byScoreDescLast);
     if (finalAggrScored.length < 5) {
-      const already = new Set(finalAggrScored.map(x => candidateKey(x.name)));
+      const already = new Set(finalAggrScored.map(x => candidateKey(x.entry)));
       const extraAggressive = rankByMetricScore(uniqueCandidates([...poolsAggressive, ...metricNamesForMarket(market)]), 'aggressive')
-        .filter(x => !finalSafeSet.has(candidateKey(x.name)))
-        .filter(x => !already.has(candidateKey(x.name)))
+        .filter(x => !finalSafeSet.has(candidateKey(x.entry)))
+        .filter(x => !already.has(candidateKey(x.entry)))
         .filter(x => !isTooLargeForAggressive(market, x.name));
       finalAggrScored = finalAggrScored.concat(extraAggressive);
     }
@@ -2493,12 +2592,16 @@ async function tryFetchAndEnrich() {
             ...(newsFeatures[ticker] || {}),
             ...(naverTrends[ticker] || {})
           };
-          const baseScore = recalculateAttractivenessScoreByRegion(
-            market,
-            ticker || sym || rawName,
-            metrics ? enrichedMetrics : null,
-            `${market}:${group}:${rawName}`
-          );
+          // Without a single measured price figure the score would be built from fixed
+          // stand-in values for 35 % of its weight, so it is left unknown ("—" on the page).
+          const baseScore = hasMeasuredPrices(measured)
+            ? recalculateAttractivenessScoreByRegion(
+              market,
+              ticker || sym || rawName,
+              metrics ? enrichedMetrics : null,
+              `${market}:${group}:${rawName}`
+            )
+            : null;
 
           const reputationScore = metrics?.reputationScore ?? news.reputationScore ?? null;
           const topKeywords = (metrics?.topKeywords && metrics.topKeywords.length)
@@ -2542,19 +2645,8 @@ async function tryFetchAndEnrich() {
         } catch (err) {
           console.error(`[ERROR] ${rawName}: ${err.message}`);
           const metrics = getMetricsForEntry(market, ticker || rawName) || getMetricsForEntry(market, rawName);
-          // No fresh bars were read for this pick, so its price figures count as unknown.
-          const enrichedMetrics = {
-            ...metrics,
-            ...Object.fromEntries(CANDLE_FIELDS.map(field => [field, null])),
-            ...(newsFeatures[ticker] || {}),
-            ...(naverTrends[ticker] || {})
-          };
-          const baseScore = recalculateAttractivenessScoreByRegion(
-            market,
-            rawName,
-            metrics ? enrichedMetrics : null,
-            `${market}:${group}:${rawName}`
-          );
+          // No fresh bars were read for this pick, so its price figures and its score are unknown.
+          const baseScore = null;
           const sentiment = Number.isFinite(metrics?.sentiment) ? +metrics.sentiment.toFixed(2) : 0;
           const blog = Number.isFinite(metrics?.blogScore)
             ? +metrics.blogScore.toFixed(2)
@@ -2562,7 +2654,13 @@ async function tryFetchAndEnrich() {
           const naver = Number.isFinite(metrics?.naverScore)
             ? +metrics.naverScore.toFixed(2)
             : (Number.isFinite(metrics?.naverPopularity) ? +metrics.naverPopularity.toFixed(2) : 0);
-          updated.push({ name: rawName, sector: null, ticker: null, searchUrl: null, score: baseScore, reasons: { reputationScore: null, topKeywords: [], signals: { sentiment, blog, naver } } });
+          // Every published item needs a ticker (tools/validate-recs.js). Without one the pick is
+          // left out rather than failing the publish.
+          if (ticker) {
+            updated.push({ name: rawName, sector: null, ticker, searchUrl: null, score: baseScore, ret5: null, ret20: null, reasons: { reputationScore: null, topKeywords: [], signals: { sentiment, blog, naver } } });
+          } else {
+            console.warn(`[ERROR] ${rawName}: left out, no ticker`);
+          }
           noteStatus(err);
         }
 
@@ -2628,21 +2726,8 @@ async function main() {
     } catch {}
 
     const pools = await loadPools();
+    // No fresh bars were read in this run, so every score and return is unknown (see rotateFromPools).
     const rotated = sortData(rotateFromPools(pools, prev));
-    for (const [market, bucket] of Object.entries(rotated)) {
-      for (const tier of ['safe', 'aggressive']) {
-        const arr = bucket[tier] || [];
-        for (const entry of arr) {
-          const metrics = getMetricsForEntry(market, entry.name);
-          entry.score = recalculateAttractivenessScoreByRegion(
-            market,
-            entry.ticker || entry.name,
-            metrics,
-            `${market}:${tier}:${entry.name}`
-          );
-        }
-      }
-    }
     let out = { ...rotated, lastUpdated: nowKSTISO() };
     pruneEmptyMarkets(out);
     ensureNonEmpty(out);
