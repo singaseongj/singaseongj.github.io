@@ -13,7 +13,7 @@ The site is served at singaseong.uk. The project is called `stocks`.
 - **오늘의 키워드** (today's keywords): a Korean keyword cloud, from `keyword.json`.
 - **포트폴리오 추천** (portfolio recommendations): for each market, the top 10 by score in **안전주** (safe) and **공격주** (aggressive), from `recommendations.json`.
 - **AI 선정 트렌드 추천** (AI-selected trend picks), from `aiselected.json`.
-- **AI 도우미** (AI assistant): a chat panel that answers questions about this page and its data. It needs an API key that each visitor enters in their own browser.
+- **AI 도우미** (AI assistant): a chat panel that analyses the page's picks and data and answers with direct recommendations. Questions go to `POST /stocks/api/chat` on singaseong.uk, a route of the `singaseong-chat` Cloudflare Worker, which holds the OpenAI key and reads `data/chat-context.md`. Visitors need no key, 100 questions a day are allowed per internet connection (IPv4 address or IPv6 /64), and the page stores nothing. It works only at `https://singaseong.uk` and `https://www.singaseong.uk`.
 - A **환율** (FX) ticker, from `stocks/fx_rates/fx_rates.json`.
 
 ## Page map

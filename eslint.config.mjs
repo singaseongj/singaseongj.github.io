@@ -23,7 +23,14 @@ export default [
   {
     // ES modules run by Node: the producers, the build, the tools and the tests.
     files: ['**/*.js', '**/*.mjs'],
+    ignores: ['workers/**'],
     languageOptions: { ecmaVersion: 'latest', sourceType: 'module', globals: globals.node },
+    rules: noUndef,
+  },
+  {
+    // Cloudflare Worker modules run on Cloudflare, not in Node: no process, Buffer or require.
+    files: ['workers/**/*.js', 'workers/**/*.mjs'],
+    languageOptions: { ecmaVersion: 'latest', sourceType: 'module', globals: globals.serviceworker },
     rules: noUndef,
   },
   {
