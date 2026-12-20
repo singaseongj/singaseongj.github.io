@@ -31,7 +31,9 @@ The module then works like the student chat's handler, with a few changes:
    The assistant's earlier turns are not checked, so a caring reply that named 109 does not end the chat.
 4. Counts the question against a daily limit per visitor (100 a day) in the `RATE_LIMIT` KV namespace. A visitor
    is an IPv4 address, or the first 64 bits (the /64) of an IPv6 address: one home or phone line gets a whole
-   /64, and each of its addresses would otherwise count as a new visitor.
+   /64, and each of its addresses would otherwise count as a new visitor. People on one network (a school, an
+   office, a mobile carrier) can share a count, so the limit message says the questions of "이 인터넷 연결" are
+   used up.
 5. Sends every user turn to OpenAI moderation (`omni-moderation-latest`) in one call (the endpoint takes a list).
    Self-harm in any of them answers with the crisis card; anything else flagged is blocked.
 6. Reads the site data (below) and asks the model (`gpt-6-luna`, reasoning effort `low`, up to 900

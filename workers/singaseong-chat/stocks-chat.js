@@ -68,7 +68,8 @@ const TEXT = {
   badRequest: "요청 형식이 올바르지 않아요.",
   empty: "메시지가 비어 있어요.",
   tooLong: (max) => `메시지는 ${max}자까지 쓸 수 있어요.`,
-  limit: (max) => `오늘 AI 도우미 질문 횟수(${max}회)를 다 썼어요. 한국 시간 자정이 지나면 다시 물어볼 수 있어요.`,
+  // The count is per internet connection, which a school, an office or a mobile carrier can share.
+  limit: (max) => `이 인터넷 연결에서 오늘 쓸 수 있는 AI 도우미 질문(${max}회)을 다 썼어요. 한국 시간 자정이 지나면 다시 물어볼 수 있어요.`,
   busy: "지금은 사용량이 많아서 AI 도우미가 쉬어 가요. 나중에 다시 이용해 주세요.",
   blocked: "그 내용은 여기서 도와드릴 수 없어요. 이 페이지의 종목, 지수, 뉴스, 환율에 관한 질문이라면 언제든 답해 드릴게요.",
   unsafeReply: "답변을 다시 생각해 봐야겠어요. 질문을 조금 바꿔서 다시 물어봐 주세요.",

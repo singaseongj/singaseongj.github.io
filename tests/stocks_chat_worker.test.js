@@ -580,7 +580,8 @@ test('the 101st message of the day is refused with 429 on the default settings',
   assert.equal(refused.status, 429);
   assert.equal(refused.data.type, 'limit');
   assert.ok(hasKorean(refused.data.message));
-  assert.match(refused.data.message, /100회/);
+  // The limit is per internet connection (shared at a school or an office), not per person.
+  assert.equal(refused.data.message, '이 인터넷 연결에서 오늘 쓸 수 있는 AI 도우미 질문(100회)을 다 썼어요. 한국 시간 자정이 지나면 다시 물어볼 수 있어요.');
   assert.equal(fake.completions().length, 100);
 
   // Crisis words still get the help card after the limit, and another visitor is not affected.
