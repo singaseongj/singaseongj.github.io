@@ -11,6 +11,7 @@ import { TICKER_MAP } from '../src/maps.js';
 import { getCandles, providerState } from '../src/data/candles.js';
 import { computeCandleMetrics, sanitizeReturn } from '../src/data/candleMetrics.js';
 import { buildUniverse } from '../src/universe/index.js';
+import { keepIndexMembers } from '../src/data/indexSources.js';
 import { buildNewsFeatures, newsScoreFromFeatures } from '../src/news/fetchByTicker.js';
 import { fetchNaverTrends, buildBasketsFromUniverse } from '../src/trends/naverDatalab.js';
 import { buildKeywordDict } from '../src/trends/keywordBuilder.js';
@@ -1984,6 +1985,12 @@ async function main(){
   universe.KOSDAQ = mergeIndexNames(universe.KOSDAQ, KQ100);
   for (const market of MARKETS) {
     universe[market] = mergeMappedUniverseNames(universe[market], market);
+  }
+  // The S&P 500 and NASDAQ 100 markets hold members of those indexes only.
+  for (const [market, members] of [['S&P 500', SP500], ['NASDAQ 100', N100]]) {
+    const { kept, dropped } = keepIndexMembers(universe[market], members, raw => normIndexKey(mapOne(raw)?.sym || fallbackSymbolFromRaw(raw) || ''));
+    if (dropped.length) console.log(`[universe] ${market}: dropped ${dropped.length} names that are not index members: ${dropped.slice(0, 30).join(', ')}`);
+    universe[market] = kept;
   }
 
   const symbolSet = new Set();

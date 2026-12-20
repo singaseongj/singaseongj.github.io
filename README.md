@@ -53,7 +53,8 @@ The table lists each data file that the build or a page reads, the script that p
 
 Notes:
 
-- `stock-recs.yml` also commits cache and helper files that are not listed here: `cache/`, `ticker-cache.json`, `pools-cache.json`, `data/news-features.json`, `data/naver-trends.json` and `src/maps.indexes.json`.
+- `stock-recs.yml` also commits cache and helper files that are not listed here: `cache/`, `ticker-cache.json`, `pools-cache.json`, `data/news-features.json`, `data/naver-trends.json`, `src/maps.indexes.json`, and the index member lists in `data/indexes` and `data/index-constituents`.
+- The index member lists come from `node tools/updateDataIndexes.mjs`: S&P 500 and NASDAQ 100 from English Wikipedia, KOSPI 200 and the 100 largest KOSDAQ stocks by market value from Naver. A list that cannot be read, has an implausible size, or would change by more than a quarter at once keeps its stored rows, and `data/indexes/status.json` says when each list was last refreshed. The pool builder keeps only index members as S&P 500 and NASDAQ 100 candidates.
 
 ## Common commands
 
