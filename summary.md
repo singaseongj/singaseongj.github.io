@@ -1,86 +1,87 @@
 # Stock News Summary (no-LLM)
 
-- Generated: **2026-12-21T11:37:12+09:00 (KST)**
+- Generated: **2026-12-21T12:59:50+09:00 (KST)**
 - Sources: recommendations.json, pools-metrics.json, data/news-features.json
 
 ## KOSDAQ
 
 ### SAFE (5)
 
-**나노신소재** (121600.KQ)
+**고영** (098460.KQ)
 
 - News (7d): **0**  — momentum: **none**, sentiment: **slightly positive (0.00)**
-- Returns: 5d **-2.3%**, 20d **38.9%**; volatility (20d): **unknown**
+- Returns: 5d **6.2%**, 20d **20.6%**; volatility (20d): **unknown**
 - Earnings window (±10d): **No**
-- Sector: **소재**
-- News search: https://www.google.com/search?q=%EB%82%98%EB%85%B8%EC%8B%A0%EC%86%8C%EC%9E%AC
+- Sector: **정보기술**
+- News search: https://www.google.com/search?q=%EA%B3%A0%EC%98%81
 
 **다우데이타** (032190.KQ)
 
 - News (7d): **0**  — momentum: **none**, sentiment: **slightly positive (0.00)**
-- Returns: 5d **34.3%**, 20d **74.3%**; volatility (20d): **unknown**
+- Returns: 5d **30.4%**, 20d **69.3%**; volatility (20d): **unknown**
 - Earnings window (±10d): **No**
 - News search: https://www.google.com/search?q=%EB%8B%A4%EC%9A%B0%EB%8D%B0%EC%9D%B4%ED%83%80
 
-**쎄트렉아이** (099320.KQ)
+**루닛** (328130.KQ)
 
 - News (7d): **0**  — momentum: **none**, sentiment: **slightly positive (0.00)**
-- Returns: 5d **2.0%**, 20d **48.3%**; volatility (20d): **unknown**
+- Returns: 5d **18.9%**, 20d **25.5%**; volatility (20d): **unknown**
 - Earnings window (±10d): **No**
-- Sector: **산업재**
-- News search: https://www.google.com/search?q=%EC%8E%84%ED%8A%B8%EB%A0%89%EC%95%84%EC%9D%B4
+- Sector: **헬스케어**
+- News search: https://www.google.com/search?q=%EB%A3%A8%EB%8B%9B
 
 **알테오젠** (196170.KQ)
 
 - News (7d): **0**  — momentum: **none**, sentiment: **slightly positive (0.00)**
-- Returns: 5d **-0.8%**, 20d **7.7%**; volatility (20d): **unknown**
+- Returns: 5d **-0.3%**, 20d **8.2%**; volatility (20d): **unknown**
 - Earnings window (±10d): **No**
 - Sector: **헬스케어**
 - News search: https://www.google.com/search?q=%EC%95%8C%ED%85%8C%EC%98%A4%EC%A0%A0
 
-**프로티나** (468530.KQ)
+**주성엔지니어링** (036930.KQ)
 
 - News (7d): **0**  — momentum: **none**, sentiment: **slightly positive (0.00)**
-- Returns: 5d **30.2%**, 20d **57.6%**; volatility (20d): **unknown**
+- Returns: 5d **8.1%**, 20d **8.3%**; volatility (20d): **unknown**
 - Earnings window (±10d): **No**
-- News search: https://www.google.com/search?q=%ED%94%84%EB%A1%9C%ED%8B%B0%EB%82%98
+- Sector: **정보기술**
+- News search: https://www.google.com/search?q=%EC%A3%BC%EC%84%B1%EC%97%94%EC%A7%80%EB%8B%88%EC%96%B4%EB%A7%81
 
 ### AGGRESSIVE (5)
 
 **HK이노엔** (195940.KQ)
 
 - News (7d): **0**  — momentum: **none**, sentiment: **slightly positive (0.00)**
-- Returns: 5d **-4.4%**, 20d **8.6%**; volatility (20d): **unknown**
+- Returns: 5d **-5.2%**, 20d **7.7%**; volatility (20d): **unknown**
 - Earnings window (±10d): **No**
 - News search: https://www.google.com/search?q=HK%EC%9D%B4%EB%85%B8%EC%97%94
 
 **씨젠** (096530.KQ)
 
 - News (7d): **0**  — momentum: **none**, sentiment: **slightly positive (0.00)**
-- Returns: 5d **1.7%**, 20d **11.5%**; volatility (20d): **unknown**
+- Returns: 5d **1.9%**, 20d **11.7%**; volatility (20d): **unknown**
 - Earnings window (±10d): **No**
 - News search: https://www.google.com/search?q=%EC%94%A8%EC%A0%A0
-
-**아이티엠반도체** (084850.KQ)
-
-- News (7d): **0**  — momentum: **none**, sentiment: **unknown**
-- Returns: 5d **-5.7%**, 20d **47.5%**; volatility (20d): **unknown**
-- Earnings window (±10d): **No**
-- News search: https://www.google.com/search?q=%EC%95%84%EC%9D%B4%ED%8B%B0%EC%97%A0%EB%B0%98%EB%8F%84%EC%B2%B4
 
 **와이씨** (232140.KQ)
 
 - News (7d): **0**  — momentum: **none**, sentiment: **slightly positive (0.00)**
-- Returns: 5d **10.2%**, 20d **9.5%**; volatility (20d): **unknown**
+- Returns: 5d **10.4%**, 20d **9.7%**; volatility (20d): **unknown**
 - Earnings window (±10d): **No**
 - News search: https://www.google.com/search?q=%EC%99%80%EC%9D%B4%EC%94%A8
 
 **제이앤티씨** (204270.KQ)
 
 - News (7d): **0**  — momentum: **none**, sentiment: **slightly positive (0.00)**
-- Returns: 5d **18.0%**, 20d **53.9%**; volatility (20d): **unknown**
+- Returns: 5d **19.2%**, 20d **55.5%**; volatility (20d): **unknown**
 - Earnings window (±10d): **No**
 - News search: https://www.google.com/search?q=%EC%A0%9C%EC%9D%B4%EC%95%A4%ED%8B%B0%EC%94%A8
+
+**프로티나** (468530.KQ)
+
+- News (7d): **0**  — momentum: **none**, sentiment: **slightly positive (0.00)**
+- Returns: 5d **32.3%**, 20d **60.0%**; volatility (20d): **unknown**
+- Earnings window (±10d): **No**
+- News search: https://www.google.com/search?q=%ED%94%84%EB%A1%9C%ED%8B%B0%EB%82%98
 
 ## KOSPI
 
@@ -89,7 +90,7 @@
 **LG에너지솔루션** (373220.KS)
 
 - News (7d): **20** (blogs: 10) — momentum: **very high**, sentiment: **slightly positive (0.15)**
-- Returns: 5d **2.2%**, 20d **21.3%**; volatility (20d): **unknown**
+- Returns: 5d **2.0%**, 20d **21.1%**; volatility (20d): **unknown**
 - Earnings window (±10d): **No**
 - Sector: **산업재**
 - News search: https://www.google.com/search?q=LG%EC%97%90%EB%84%88%EC%A7%80%EC%86%94%EB%A3%A8%EC%85%98
@@ -97,7 +98,7 @@
 **LG화학** (051910.KS)
 
 - News (7d): **20** (blogs: 10) — momentum: **very high**, sentiment: **slightly positive (0.05)**
-- Returns: 5d **3.1%**, 20d **39.9%**; volatility (20d): **unknown**
+- Returns: 5d **2.7%**, 20d **39.4%**; volatility (20d): **unknown**
 - Earnings window (±10d): **No**
 - Sector: **에너지/화학**
 - News search: https://www.google.com/search?q=LG%ED%99%94%ED%95%99
@@ -105,7 +106,7 @@
 **SK하이닉스** (000660.KS)
 
 - News (7d): **20** (blogs: 10) — momentum: **very high**, sentiment: **negative (-0.25)**
-- Returns: 5d **2.9%**, 20d **13.0%**; volatility (20d): **unknown**
+- Returns: 5d **4.5%**, 20d **14.7%**; volatility (20d): **unknown**
 - Earnings window (±10d): **No**
 - Sector: **정보기술**
 - News search: https://www.google.com/search?q=SK%ED%95%98%EC%9D%B4%EB%8B%89%EC%8A%A4
@@ -113,7 +114,7 @@
 **삼성전자** (005930.KS)
 
 - News (7d): **20** (blogs: 10) — momentum: **very high**, sentiment: **slightly positive (0.10)**
-- Returns: 5d **2.5%**, 20d **1.3%**; volatility (20d): **unknown**
+- Returns: 5d **3.7%**, 20d **2.5%**; volatility (20d): **unknown**
 - Earnings window (±10d): **No**
 - Sector: **정보기술**
 - News search: https://www.google.com/search?q=%EC%82%BC%EC%84%B1%EC%A0%84%EC%9E%90
@@ -121,7 +122,7 @@
 **현대해상** (001450.KS)
 
 - News (7d): **20** (blogs: 10) — momentum: **very high**, sentiment: **slightly positive (0.19)**
-- Returns: 5d **24.4%**, 20d **43.4%**; volatility (20d): **unknown**
+- Returns: 5d **24.0%**, 20d **43.0%**; volatility (20d): **unknown**
 - Earnings window (±10d): **No**
 - Sector: **금융**
 - News search: https://www.google.com/search?q=%ED%98%84%EB%8C%80%ED%95%B4%EC%83%81
@@ -131,7 +132,7 @@
 **LS ELECTRIC** (010120.KS)
 
 - News (7d): **0**  — momentum: **none**, sentiment: **slightly positive (0.00)**
-- Returns: 5d **7.1%**, 20d **39.8%**; volatility (20d): **unknown**
+- Returns: 5d **7.8%**, 20d **40.7%**; volatility (20d): **unknown**
 - Earnings window (±10d): **No**
 - Sector: **산업재**
 - News search: https://www.google.com/search?q=LS%20ELECTRIC
@@ -139,21 +140,21 @@
 **대덕전자** (353200.KS)
 
 - News (7d): **0**  — momentum: **none**, sentiment: **slightly positive (0.00)**
-- Returns: 5d **3.0%**, 20d **12.1%**; volatility (20d): **unknown**
+- Returns: 5d **4.3%**, 20d **13.6%**; volatility (20d): **unknown**
 - Earnings window (±10d): **No**
 - News search: https://www.google.com/search?q=%EB%8C%80%EB%8D%95%EC%A0%84%EC%9E%90
 
 **두산퓨얼셀** (336260.KS)
 
 - News (7d): **0**  — momentum: **none**, sentiment: **slightly positive (0.00)**
-- Returns: 5d **1.9%**, 20d **27.6%**; volatility (20d): **unknown**
+- Returns: 5d **3.0%**, 20d **28.9%**; volatility (20d): **unknown**
 - Earnings window (±10d): **No**
 - News search: https://www.google.com/search?q=%EB%91%90%EC%82%B0%ED%93%A8%EC%96%BC%EC%85%80
 
 **삼성에스디에스** (018260.KS)
 
 - News (7d): **0**  — momentum: **none**, sentiment: **slightly positive (0.00)**
-- Returns: 5d **9.9%**, 20d **72.4%**; volatility (20d): **unknown**
+- Returns: 5d **7.5%**, 20d **68.7%**; volatility (20d): **unknown**
 - Earnings window (±10d): **No**
 - Sector: **정보기술**
 - News search: https://www.google.com/search?q=%EC%82%BC%EC%84%B1%EC%97%90%EC%8A%A4%EB%94%94%EC%97%90%EC%8A%A4
@@ -161,7 +162,7 @@
 **이마트** (139480.KS)
 
 - News (7d): **0**  — momentum: **none**, sentiment: **slightly positive (0.00)**
-- Returns: 5d **-7.4%**, 20d **11.7%**; volatility (20d): **unknown**
+- Returns: 5d **-7.1%**, 20d **12.0%**; volatility (20d): **unknown**
 - Earnings window (±10d): **No**
 - Sector: **생활소비재**
 - News search: https://www.google.com/search?q=%EC%9D%B4%EB%A7%88%ED%8A%B8
@@ -212,21 +213,13 @@
 
 ### AGGRESSIVE (5)
 
-**Amgen** (AMGN)
+**Coca-Cola Europacific Partners** (CCEP)
 
 - News (7d): **0**  — momentum: **none**, sentiment: **slightly positive (0.00)**
-- Returns: 5d **0.7%**, 20d **8.4%**; volatility (20d): **unknown**
+- Returns: 5d **-1.0%**, 20d **-0.1%**; volatility (20d): **unknown**
 - Earnings window (±10d): **No**
-- Sector: **Health Care**
-- News search: https://www.google.com/search?q=Amgen
-
-**Ferrovial** (FER)
-
-- News (7d): **0**  — momentum: **none**, sentiment: **slightly positive (0.00)**
-- Returns: 5d **-0.3%**, 20d **2.6%**; volatility (20d): **unknown**
-- Earnings window (±10d): **No**
-- Sector: **Industrials**
-- News search: https://www.google.com/search?q=Ferrovial
+- Sector: **Consumer Staples**
+- News search: https://www.google.com/search?q=Coca-Cola%20Europacific%20Partners
 
 **Hilton Worldwide** (HLT)
 
@@ -241,7 +234,7 @@
 - News (7d): **0**  — momentum: **none**, sentiment: **slightly positive (0.00)**
 - Returns: 5d **0.0%**, 20d **3.1%**; volatility (20d): **unknown**
 - Earnings window (±10d): **No**
-- Sector: **Health Care**
+- Sector: **Healthcare**
 - News search: https://www.google.com/search?q=Idexx%20Laboratories
 
 **Medline Inc.** (MDLN)
@@ -251,6 +244,14 @@
 - Earnings window (±10d): **No**
 - Sector: **Health Care**
 - News search: https://www.google.com/search?q=Medline%20Inc.
+
+**Paccar** (PCAR)
+
+- News (7d): **0**  — momentum: **none**, sentiment: **slightly positive (0.00)**
+- Returns: 5d **-3.2%**, 20d **-0.5%**; volatility (20d): **unknown**
+- Earnings window (±10d): **No**
+- Sector: **Industrials**
+- News search: https://www.google.com/search?q=Paccar
 
 ## S&P 500
 
@@ -280,14 +281,6 @@
 - Sector: **Industrials**
 - News search: https://www.google.com/search?q=Copart
 
-**Elevance Health** (ELV)
-
-- News (7d): **0**  — momentum: **none**, sentiment: **slightly positive (0.00)**
-- Returns: 5d **0.3%**, 20d **-5.0%**; volatility (20d): **unknown**
-- Earnings window (±10d): **No**
-- Sector: **Health Care**
-- News search: https://www.google.com/search?q=Elevance%20Health
-
 **Moody's Corporation** (MCO)
 
 - News (7d): **0**  — momentum: **none**, sentiment: **slightly positive (0.00)**
@@ -295,6 +288,14 @@
 - Earnings window (±10d): **No**
 - Sector: **Financials**
 - News search: https://www.google.com/search?q=Moody's%20Corporation
+
+**Qnity Electronics** (Q)
+
+- News (7d): **0**  — momentum: **none**, sentiment: **slightly positive (0.00)**
+- Returns: 5d **8.9%**, 20d **1.8%**; volatility (20d): **unknown**
+- Earnings window (±10d): **No**
+- Sector: **Technology**
+- News search: https://www.google.com/search?q=Qnity%20Electronics
 
 ### AGGRESSIVE (5)
 
@@ -306,6 +307,14 @@
 - Sector: **Healthcare**
 - News search: https://www.google.com/search?q=Baxter%20International
 
+**Fifth Third Bancorp** (FITB)
+
+- News (7d): **0**  — momentum: **none**, sentiment: **slightly positive (0.00)**
+- Returns: 5d **0.5%**, 20d **-8.5%**; volatility (20d): **unknown**
+- Earnings window (±10d): **No**
+- Sector: **Financial Services**
+- News search: https://www.google.com/search?q=Fifth%20Third%20Bancorp
+
 **Healthpeak Properties** (DOC)
 
 - News (7d): **0**  — momentum: **none**, sentiment: **slightly positive (0.00)**
@@ -313,14 +322,6 @@
 - Earnings window (±10d): **No**
 - Sector: **Real Estate**
 - News search: https://www.google.com/search?q=Healthpeak%20Properties
-
-**Qnity Electronics** (Q)
-
-- News (7d): **0**  — momentum: **none**, sentiment: **slightly positive (0.00)**
-- Returns: 5d **8.9%**, 20d **1.8%**; volatility (20d): **unknown**
-- Earnings window (±10d): **No**
-- Sector: **Information Technology**
-- News search: https://www.google.com/search?q=Qnity%20Electronics
 
 **Solventum** (SOLV)
 
