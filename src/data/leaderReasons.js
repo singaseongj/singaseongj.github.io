@@ -1,15 +1,14 @@
 // src/data/leaderReasons.js
-// The facts about a leading company in data/market-trends.json and the news headlines, and
-// the check that a one-line Korean reason uses nothing else. airecommendations.js gives the
-// facts to an AI model, which chooses companies and writes a reason for each. A reason that
-// fails the check is replaced by plainReason. Pure helpers: no network, no file access and
-// no clock.
+// The facts about a leading company in data/market-trends.json, and the check that a one-line
+// Korean reason uses nothing else. airecommendations.js gives the facts to an AI model, which
+// chooses companies and writes a reason for each. A reason that fails the check is replaced by
+// plainReason. Pure helpers: no network, no file access and no clock.
 //
-// A reason is read word by word. Its figures must be figures of the company, with their
-// period and sign. Every other word must be in WORDS, which holds words that describe a
-// price move, each with the condition under which it is true. A word that is not there fails
-// the reason. So a cause ("HBM 수요"), an opinion, advice or a forecast cannot pass, whether
-// the model invented it or a headline asked for it.
+// A reason is read word by word. Its figures must be figures of the company or of its sector,
+// with their period and sign. Every other word must be in WORDS, which holds words that describe
+// a price move, each with the condition under which it is true. A word that is not there fails
+// the reason. So a cause ("HBM 수요"), an opinion, advice or a forecast cannot pass, and neither
+// can a news headline, which may hold all of them.
 
 const MAX_REASON_LENGTH = 80;
 
@@ -56,7 +55,8 @@ function shortName(name) {
 }
 
 // One leader with what can be said about it, or null when it has no name, ticker or 20-day return.
-function companyFrom(leader, market, sectors) {
+// market is the name of its market, and median the 20-day return in the middle of that market.
+function companyFrom(leader, market, sectors, median) {
   const name = text(leader?.name);
   const ticker = plainTicker(leader?.ticker);
   const ret20 = numberOrNull(leader?.ret20);
@@ -72,9 +72,13 @@ function companyFrom(leader, market, sectors) {
     fromHigh: numberOrNull(leader.fromHigh),
     per: per !== null && per > 0 ? per : null,
     // The move of the company's sector in the same market. Null when the file has none for it.
-    sector: sector ? { name: sectorName(sector.name), returns: { 20: sector.ret20, 60: numberOrNull(sector.ret60) } } : null,
+    // A sector is strong when it rose at least as much as the middle of its market.
+    sector: sector ? {
+      name: sectorName(sector.name),
+      returns: { 20: sector.ret20, 60: numberOrNull(sector.ret60) },
+      strong: median !== null && sector.ret20 > 0 && sector.ret20 >= median,
+    } : null,
     flags: Array.isArray(leader.flags) ? leader.flags : [],
-    headlines: [],
   };
 }
 
@@ -86,8 +90,8 @@ function companyFrom(leader, market, sectors) {
  */
 export function leadersOf(markets, marketNames) {
   const lists = marketNames.map(market => {
-    const { leaders, sectors } = markets[market];
-    return leaders.map(leader => companyFrom(leader, market, Array.isArray(sectors) ? sectors : [])).filter(Boolean);
+    const { leaders, sectors, medianRet20 } = markets[market];
+    return leaders.map(leader => companyFrom(leader, market, Array.isArray(sectors) ? sectors : [], numberOrNull(medianRet20))).filter(Boolean);
   });
   const companies = [];
   for (let place = 0; place < Math.max(...lists.map(list => list.length)); place += 1) {
@@ -101,27 +105,6 @@ export function leadersOf(markets, marketNames) {
 }
 
 // ---------------------------------------------------------------------------
-// Headlines
-// ---------------------------------------------------------------------------
-
-// Company names that are also ordinary words. A headline with the word is not taken as news about the company.
-const ORDINARY_WORDS = new Set([
-  'Block', 'Booking', 'Carnival', 'Coherent', 'Dover', 'Everest', 'Hartford', 'Nasdaq', 'Progressive', 'Southern', 'Tapestry', 'Target', 'Waters',
-]);
-const PARTICLE_AFTER_NAME = '(?:이|가|은|는|을|를|의|와|과|도|에|로|으로|에서|만)?';
-
-/**
- * True when a headline names a company: its name stands alone in the title, or is followed
- * by a Korean particle. "두산에너빌리티" does not name "두산". Names of fewer than 3 Korean
- * or 5 Latin letters, and names that are ordinary words, are too easily something else.
- */
-export function headlineNames(title, name) {
-  const short = shortName(name);
-  if (ORDINARY_WORDS.has(short) || short.length < (/[가-힣]/.test(short) ? 3 : 5)) return false;
-  return new RegExp(`(?<![\\p{L}\\p{N}&])${escapeRegExp(short)}${PARTICLE_AFTER_NAME}(?![\\p{L}\\p{N}&])`, 'u').test(title);
-}
-
-// ---------------------------------------------------------------------------
 // Facts
 // ---------------------------------------------------------------------------
 
@@ -131,8 +114,10 @@ function percent(value) {
   return `${rounded > 0 ? '+' : ''}${rounded.toFixed(1)}%`;
 }
 
-/** "조선 업종 20일 +8.8%" for a sector with its returns. */
-export const sectorFact = ({ name, returns }) => `${name} 업종 20일 ${percent(returns[20])}`;
+/** "조선 업종 20일 +8.8%", or "조선 업종 강세(20일 +8.8%)" for a strong sector. */
+export const sectorFact = ({ name, returns, strong }) => (
+  strong ? `${name} 업종 강세(20일 ${percent(returns[20])})` : `${name} 업종 20일 ${percent(returns[20])}`
+);
 
 /** A sector of data/market-trends.json as a fact, or null without a name or a 20-day return. */
 export function sectorEntryFact(entry) {
@@ -140,34 +125,28 @@ export function sectorEntryFact(entry) {
   return name && numberOrNull(entry.ret20) !== null ? sectorFact({ name: sectorName(name), returns: { 20: entry.ret20 } }) : null;
 }
 
+// The page's label of a stock that rose very fast (flag "hot").
+const SURGE = '단기 급등';
 // The label of a stock with less than a year of trading data, as on the page. Such a stock was listed
 // recently or moved to another exchange, so no text says that it is newly listed.
 const SHORT_HISTORY = '거래 자료 1년 미만';
 
-// The last close is the highest of the last 52 weeks.
-const isNewHigh = ({ fromHigh }) => fromHigh !== null && fromHigh > -0.05;
-
 /** Everything a reason may say about a company, as short Korean phrases. Unknown figures are left out. */
-export function factsOf(company) {
-  const { returns, fromHigh, per, sector, flags } = company;
+export function factsOf({ returns, fromHigh, per, sector, flags }) {
   const facts = [5, 20, 60].filter(days => returns[days] !== null).map(days => `${days}일 ${percent(returns[days])}`);
-  if (isNewHigh(company)) facts.push('52주 신고가');
-  else if (fromHigh !== null) facts.push(`52주 최고가 대비 ${percent(fromHigh)}`);
+  if (fromHigh !== null) facts.push(`52주 최고가 대비 ${percent(fromHigh)}`);
   if (per !== null) facts.push(`PER ${per.toFixed(1)}배`);
   if (sector) facts.push(sectorFact(sector));
-  if (flags.includes('hot')) facts.push('단기 급등');
+  if (flags.includes('hot')) facts.push(SURGE);
   if (flags.includes('new')) facts.push(SHORT_HISTORY);
   return facts;
 }
 
 /** A reason made of the facts alone: "20일 +12.3%, 60일 +30.1%, 조선 업종 강세(20일 +8.8%)". */
-export function plainReason({ returns, sector }) {
+export function plainReason({ returns, sector, flags }) {
   const parts = [20, 60].filter(days => returns[days] !== null).map(days => `${days}일 ${percent(returns[days])}`);
-  if (sector) {
-    const move = percent(sector.returns[20]);
-    const direction = { '+': '강세', '-': '약세' }[move[0]] ?? '보합';
-    parts.push(`${sector.name} 업종 ${direction}(20일 ${move})`);
-  }
+  if (sector) parts.push(sectorFact(sector));
+  if (flags.includes('hot')) parts.push(SURGE);
   return parts.join(', ');
 }
 
@@ -188,38 +167,50 @@ const ENDING = '(?:으?로|이?며|으며|이?고|이?다|입니다|습니다|�
   + '|했(?:고|다|으며|습니다|지만)|하(?:며|고|면서|는)|한|해|함|중(?:이며|이다|입니다|임)?)?';
 const word = (stems, holds = () => true) => ({ pattern: new RegExp(`^(?:${stems})${ENDING}$`), holds });
 
-const known = returns => Object.values(returns).filter(value => value !== null);
+const knownReturns = returns => Object.values(returns).filter(value => value !== null);
+const isSurge = ({ flags }) => flags.includes('hot');
+// How far below its 52-week high a price may be and still be close to it, in percent.
+const NEAR = -5;
 
-// The words a reason may use, with the condition under which each is true. `value` is the return the
-// word stands next to, or the 20-day return, and `subject` is the company or its sector.
+// The words a reason may use, with the condition under which each is true. `value` is the figure the word
+// stands next to and `period` what it is: 5, 20 or 60 for a return, "high" for the distance from the
+// 52-week high, "per" for the PER (without a value, because no word says anything about it). A word
+// without a figure before it is about the 20-day return. `subject` is the company or its sector.
 const WORDS = [
-  word('강세|상승세?|오름세|올랐|오르|오른|올라', ({ value }) => value > 0),
-  word('약세|하락세?|내림세|내렸|내리|내린|내려', ({ value }) => value < 0),
-  word('보합세?', ({ value }) => Math.abs(value) < 0.05),
-  word('급등세?', ({ value }) => value >= 10),
-  word('급락세?', ({ value }) => value <= -10),
+  word('강세', ({ value, period, subject, company }) => value > 0 && (subject === company || (period === 20 && subject.strong))),
+  word('상승세?|오름세|올랐|오르|오른|올라', ({ value }) => value > 0),
+  word('약세', ({ value, period }) => value < 0 && period !== 'high'),
+  word('하락세?|내림세|내렸|내리|내린|내려', ({ value }) => value < 0),
+  word('보합세?', ({ value }) => value !== null && Math.abs(value) < 0.05),
+  word('급등세?', ({ value, period, subject, company }) => subject === company && (period === 5 ? value >= 10 : period === 20 && isSurge(company))),
+  word('급락세?', ({ value, period }) => (period === 5 && value <= -10) || (period === 20 && value <= -20)),
   word('반등|회복', ({ subject: { returns } }) => (
     (returns[5] > 0 && (returns[20] < 0 || returns[60] < 0)) || (returns[20] > 0 && returns[60] < 0)
   )),
   word('모두|지속|유지|이어(?:가|간|감|지|진|져|졌)', ({ subject: { returns } }) => (
-    known(returns).every(value => value > 0) || known(returns).every(value => value < 0)
+    knownReturns(returns).every(value => value > 0) || knownReturns(returns).every(value => value < 0)
   )),
   word('함께|동반|나란히', ({ company: { returns, sector } }) => sector !== null && returns[20] * sector.returns[20] > 0),
-  // These two are known for the company only, not for its sector.
-  word('신고가', ({ subject, company }) => subject === company && isNewHigh(company)),
-  word('최고가|고점|근접|부근', ({ subject, company }) => subject === company && company.fromHigh !== null && company.fromHigh >= -5),
-  word('보도|뉴스|기사|소식|제목', ({ quoted }) => quoted),
+  word('근접|부근', ({ value, period }) => period === 'high' && value >= NEAR),
   word('업종|섹터|최근|단기|주가|종가|수익률|등락률|거래일|기준|흐름|모습|수준|기록|가운데|속|중|후|뒤|이후'),
   word('또한|그리고|및|반면|다만|하지만|있|보이|보인|보임|보여|보였'),
   // A particle that follows a figure: "+12.3%로".
   { pattern: /^(?:으?로|이?며|이?고|이?다|입니다|의|을|를|이|가|은|는|도|에|에도|에서|과|와|까지)$/, holds: () => true },
 ];
 
+// Phrases of more than one word, which are known for a company but not for its sector. "52주 최고가" alone
+// is not among them, because it would say that the price stands there.
+const phrase = (words, holds) => ({ pattern: new RegExp(`^${words.replaceAll(' ', '\\s*')}${ENDING}(?![가-힣])`), holds });
+const PHRASES = [
+  phrase(SHORT_HISTORY, ({ flags }) => flags.includes('new')),
+  phrase(`${SURGE}세?`, isSurge),
+  phrase('(?:52주 )?(?:최고가|고점)에? (?:근접|부근)', ({ fromHigh }) => fromHigh !== null && fromHigh >= NEAR),
+];
+
 const NUMBER = '([+-]?)\\s*(\\d+(?:\\.\\d+)?)\\s*';
 const RETURN = new RegExp(`^(5|20|60)\\s*(?:거래)?일\\s*(?:간|동안|수익률|등락률|기준)?(?:은|는|이)?[\\s(]*${NUMBER}%`);
 const FROM_HIGH = new RegExp(`^(?:52주\\s*)?(?:최고가|고점)\\s*대비\\s*${NUMBER}%`);
 const PER = new RegExp(`^PER(?:은|는|이)?\\s*${NUMBER}배`, 'i');
-const HISTORY = new RegExp(`^${SHORT_HISTORY.replaceAll(' ', '\\s*')}`);
 const FALLING = /^\s*(?:하락|내렸|내린|내려|약세|급락)/;
 
 // True when a figure in the text is `actual`: equal at the decimals it is written with, and
@@ -233,19 +224,12 @@ function isFigure(sign, digits, actual, after = '') {
   return sign === '-' || (sign === '' && FALLING.test(after)) ? actual < 0 : actual > 0;
 }
 
-// Words that turn a quoted headline into advice or a forecast. In the reason itself no such word can
-// pass, because it is not in WORDS.
-const ADVICE = new RegExp('매수|매도|추천|사라|사야|사세요|사면|팔아|목표가|전망|예상|예측|기대|유망|오를|오른다|상승할|급등할|임박|기회|보장|확실|무조건|대박'
-  + '|\\b(?:buy|sell|hold|target|upgrade|downgrade|forecast|outlook|expect|recommend|should|must|will|could|may|might|guarantee)(?:s|d|ed|ing)?\\b', 'i');
-const MIN_QUOTE_LENGTH = 8;
-const QUOTED = /‘([^’]*)’|“([^”]*)”|'([^']*)'|"([^"]*)"/g;
-const quotedText = groups => (groups.slice(0, 4).find(group => group !== undefined) ?? '').trim();
-
 // Reads one clause. Returns { problem } for the first word or figure that is not supported, or the number of facts in it.
-function readClause(clause, company, quoted) {
+function readClause(clause, company) {
   const aboutSector = /업종|섹터/.test(clause);
   const subject = aboutSector ? company.sector : company;
   if (!subject) return { problem: 'the move of its sector is unknown' };
+  let period = 20;
   let value = subject.returns[20];
   let facts = 0;
   let rest = clause;
@@ -258,37 +242,48 @@ function readClause(clause, company, quoted) {
     if (take(/^[\s().]+/)) continue;
     let match = take(RETURN);
     if (match) {
-      value = subject.returns[match[1]] ?? null;
+      period = Number(match[1]);
+      value = subject.returns[period] ?? null;
       if (!isFigure(match[2], match[3], value, rest)) return { problem: `"${match[0]}" is not a figure of its ${aboutSector ? 'sector' : 'own'}` };
       facts += 1;
       continue;
     }
-    match = take(FROM_HIGH) ?? take(PER);
+    match = take(FROM_HIGH);
     if (match) {
-      const actual = match[0].toUpperCase().startsWith('PER') ? company.per : company.fromHigh;
-      if (aboutSector || !isFigure(match[1], match[2], actual, rest)) return { problem: `"${match[0]}" is not a figure of its own` };
+      period = 'high';
+      value = company.fromHigh;
+      if (aboutSector || !isFigure(match[1], match[2], value, rest)) return { problem: `"${match[0]}" is not a figure of its own` };
       facts += 1;
       continue;
     }
-    match = take(HISTORY);
+    match = take(PER);
     if (match) {
-      if (aboutSector || !company.flags.includes('new')) return { problem: `"${match[0]}" does not fit its figures` };
+      period = 'per';
+      value = null;
+      if (aboutSector || !isFigure(match[1], match[2], company.per)) return { problem: `"${match[0]}" is not a figure of its own` };
+      facts += 1;
       continue;
     }
-    take(/^52주\s*(?=신고가|최고가|고점)/);
+    const said = PHRASES.find(({ pattern }) => pattern.test(rest));
+    if (said) {
+      match = take(said.pattern);
+      if (aboutSector || !said.holds(company)) return { problem: `"${match[0]}" does not fit its figures` };
+      continue;
+    }
     match = take(/^[가-힣A-Za-z]+/);
     if (!match) return { problem: `"${rest.slice(0, 20)}" is not one of its figures` };
     const rule = WORDS.find(({ pattern }) => pattern.test(match[0]));
     if (!rule) return { problem: `"${match[0]}" does not describe a price move` };
-    if (!rule.holds({ value, subject, company, quoted })) return { problem: `"${match[0]}" does not fit its figures` };
+    if (!rule.holds({ value, period, subject, company })) return { problem: `"${match[0]}" does not fit its figures` };
+    // "업종 강세로 ..." would name the move of the sector as the cause.
+    if (aboutSector && /[가-힣]{2}(?:으?로|에)$/.test(match[0])) return { problem: `"${match[0]}" reads as a cause` };
   }
   return { facts };
 }
 
 /**
  * Why a reason must not be published for a company, as a short text for the log, or null when
- * everything in it is supported by the company's facts. A part of a headline that names the
- * company may stand in quotation marks, word for word.
+ * everything in it is supported by the company's facts.
  */
 export function reasonProblem(value, company) {
   const reason = cleanReason(value);
@@ -296,22 +291,11 @@ export function reasonProblem(value, company) {
   if (reason.length > MAX_REASON_LENGTH) return `it has ${reason.length} characters`;
   if (!/[가-힣]/.test(reason)) return 'it is not Korean';
 
-  let quotes = 0;
-  let badQuote = null;
-  let rest = reason.replace(QUOTED, (all, ...groups) => {
-    const quote = quotedText(groups);
-    const verbatim = quote.length >= MIN_QUOTE_LENGTH && company.headlines.some(title => cleanReason(title).includes(quote));
-    if (!verbatim || ADVICE.test(quote)) badQuote ??= quote;
-    quotes += 1;
-    return ' ';
-  });
-  if (badQuote !== null) return `"${badQuote}" is not a quotable part of a headline about it`;
-
-  rest = rest.split(cleanReason(company.name)).join(' ');
-  if (company.sector) rest = rest.replace(new RegExp(`${escapeRegExp(company.sector.name)}\\s*(?:업종|섹터)?`, 'g'), ' 업종');
-  let facts = quotes;
+  let rest = reason.split(cleanReason(company.name)).join(' ');
+  if (company.sector) rest = rest.replace(new RegExp(`${escapeRegExp(cleanReason(company.sector.name))}\\s*(?:업종|섹터)?`, 'g'), ' 업종 ');
+  let facts = 0;
   for (const clause of rest.split(/[,·;、]|\.(?!\d)/)) {
-    const read = readClause(clause, company, quotes > 0);
+    const read = readClause(clause, company);
     if (read.problem) return read.problem;
     facts += read.facts;
   }
@@ -319,11 +303,10 @@ export function reasonProblem(value, company) {
 }
 
 /**
- * The reason to publish for a company as { reason, problem }: the model's text, with a quotation in
- * ‘ ’, when reasonProblem finds nothing. Otherwise plainReason, and what was wrong with the text.
+ * The reason to publish for a company as { reason, problem }: the model's text when reasonProblem
+ * finds nothing. Otherwise plainReason, and what was wrong with the text.
  */
 export function checkedReason(value, company) {
   const problem = reasonProblem(value, company);
-  if (problem) return { reason: plainReason(company), problem };
-  return { reason: cleanReason(value).replace(QUOTED, (all, ...groups) => `‘${quotedText(groups)}’`), problem };
+  return { reason: problem ? plainReason(company) : cleanReason(value), problem };
 }

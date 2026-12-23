@@ -10,7 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { SIDES, buildPrompt, companiesFrom, headlinesFrom, selectionFrom, writeSelection } from '../airecommendations.js';
-import { factsOf, headlineNames, leadersOf, plainReason, plainTicker, reasonProblem } from '../src/data/leaderReasons.js';
+import { factsOf, leadersOf, plainReason, plainTicker, reasonProblem } from '../src/data/leaderReasons.js';
 
 const execFileP = promisify(execFile);
 const SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'airecommendations.js');
@@ -165,11 +165,12 @@ test('leadersOf leaves out an entry without a name, a ticker or a 20-day return'
 });
 
 test('factsOf writes every known figure with its period and sign', () => {
-  assert.deepEqual(factsOf(company('028050')), ['5일 +10.0%', '20일 +23.2%', '60일 +43.5%', '52주 최고가 대비 -1.2%', 'PER 19.0배', '건설 업종 20일 +22.6%']);
+  assert.deepEqual(factsOf(company('028050')), ['5일 +10.0%', '20일 +23.2%', '60일 +43.5%', '52주 최고가 대비 -1.2%', 'PER 19.0배', '건설 업종 강세(20일 +22.6%)']);
   // No PER, and a sector that the file has no figures for.
   assert.deepEqual(factsOf(company('437730')), ['5일 -4.3%', '20일 +30.7%', '60일 +51.4%', '52주 최고가 대비 -12.3%', '단기 급등']);
-  // The last close is the highest of the year. US sectors have their Korean names.
-  assert.deepEqual(factsOf(company('IDXX')), ['5일 +5.0%', '20일 +5.5%', '60일 +37.0%', '52주 신고가', 'PER 48.7배', '헬스케어 업종 20일 +4.0%']);
+  // The last close is the highest of the year: a distance like any other, not "52주 신고가", which readers take for the
+  // highest price during a session. US sectors have their Korean names. This one rose less than the middle of its market.
+  assert.deepEqual(factsOf(company('IDXX')), ['5일 +5.0%', '20일 +5.5%', '60일 +37.0%', '52주 최고가 대비 0.0%', 'PER 48.7배', '헬스케어 업종 20일 +4.0%']);
   const edge = leadersOf({ KOSPI: { leaders: [leader('회사', '1.KS', null, -0.04, 0.04, -7.25, -60, -3, ['new'])] } }, ['KOSPI'])[0];
   assert.deepEqual(factsOf(edge), ['5일 0.0%', '20일 0.0%', '60일 -7.2%', '52주 최고가 대비 -60.0%', '거래 자료 1년 미만']);
 });
@@ -192,13 +193,36 @@ test('the label of a stock with less than a year of trading data passes the chec
 
 test('plainReason states the figures, and passes the check that it stands in for', () => {
   assert.equal(plainReason(company('028050')), '20일 +23.2%, 60일 +43.5%, 건설 업종 강세(20일 +22.6%)');
-  assert.equal(plainReason(company('437730')), '20일 +30.7%, 60일 +51.4%');
-  assert.equal(plainReason(company('SAQ')), '20일 +4.3%, 60일 +8.5%, 금융 업종 약세(20일 -3.0%)');
+  assert.equal(plainReason(company('437730')), '20일 +30.7%, 60일 +51.4%, 단기 급등');
+  assert.equal(plainReason(company('SAQ')), '20일 +4.3%, 60일 +8.5%, 금융 업종 20일 -3.0%');
   for (const entry of Object.values(companies()).flat()) {
     assert.equal(reasonProblem(plainReason(entry), entry), null, plainReason(entry));
     // So does any list of the facts, which is what the prompt asks for.
     assert.equal(reasonProblem(factsOf(entry).slice(-4).join(', '), entry), null, factsOf(entry).join(', '));
   }
+});
+
+test('a sector is called strong only when it rose at least as much as the middle of its market', () => {
+  const stock = (ret20, medianRet20) => leadersOf({ KOSPI: {
+    medianRet20, sectors: [{ name: '생활소비재', members: 9, ret20, ret60: 3 }], leaders: [leader('회사', '1.KS', '생활소비재', 1, 28.2, 11.8, -7, 12)],
+  } }, ['KOSPI'])[0];
+  for (const [ret20, median, fact, strong] of [
+    [0.6, 12.4, '생활소비재 업종 20일 +0.6%', false], // the page lists it among the weakest
+    [12.4, 12.4, '생활소비재 업종 강세(20일 +12.4%)', true],
+    [-1, -4, '생활소비재 업종 20일 -1.0%', false], // it fell less than the others, but it fell
+    [5, undefined, '생활소비재 업종 20일 +5.0%', false], // the middle of the market is unknown
+  ]) {
+    const entry = stock(ret20, median);
+    assert.equal(factsOf(entry).at(-1), fact);
+    assert.equal(plainReason(entry), `20일 +28.2%, 60일 +11.8%, ${fact}`);
+    for (const reason of ['20일 +28.2%, 생활소비재 업종 강세', `20일 +28.2%, 생활소비재 강세(20일 ${ret20 > 0 ? '+' : ''}${ret20.toFixed(1)}%)`]) {
+      assert.equal(reasonProblem(reason, entry) === null, strong, `${reason} / median ${median}`);
+    }
+    // That it rose is true all the same.
+    assert.equal(reasonProblem('20일 +28.2%, 생활소비재 업종도 함께 상승', entry) === null, ret20 > 0);
+  }
+  // There is no figure for the middle of the market over 60 days.
+  assert.notEqual(reasonProblem('20일 +28.2%, 생활소비재 업종 60일 +3.0% 강세', stock(20, 12.4)), null);
 });
 
 test('plainTicker reads the forms in which a model may write a ticker', () => {
@@ -207,32 +231,6 @@ test('plainTicker reads the forms in which a model may write a ticker', () => {
   assert.equal(plainTicker(5930), '005930');
   assert.equal(plainTicker('brk.b'), 'BRK.B');
   for (const none of [undefined, null, {}, [], true]) assert.equal(plainTicker(none), '');
-});
-
-test('headlineNames: the name stands alone or before a particle, and is not an ordinary word', () => {
-  for (const [title, name] of [
-    ['삼성E&A, 1조2000억원 규모 플랜트 준공', '삼성E&A'],
-    ['현대오토에버가 새 센터를 열었다', '현대오토에버'],
-    ['[특징주] 카카오·네이버 나란히 상승', '카카오'],
-    ['Idexx Laboratories Shares Close at a Record High', 'Idexx Laboratories'],
-    ['Walt Disney Raises Prices', 'Walt Disney Company (The)'],
-    ['Okta, Inc. Reports', 'Okta, Inc.'],
-  ]) {
-    assert.equal(headlineNames(title, name), name !== 'Okta, Inc.', `${title} / ${name}`); // "Okta" is too short to be sure
-  }
-  for (const [title, name] of [
-    ['두산에너빌리티, 원전 수주', '두산'],
-    ['카카오뱅크 실적 발표', '카카오'],
-    ['비에이치아이엔씨 상장', '비에이치아이'],
-    ['KT&G 배당 발표', 'KT'],
-    ['Fed Keeps Its Inflation Target', 'Target'],
-    ['Nasdaq Falls 1.23%', 'Nasdaq, Inc.'],
-    ['Dow Contracts Advance', 'Dow'],
-    ['Amazonian forests', 'Amazon'],
-    ['Cadence Shares Fall 13.86%', 'Cadence Design Systems'],
-  ]) {
-    assert.equal(headlineNames(title, name), false, `${title} / ${name}`);
-  }
 });
 
 // ---------------------------------------------------------------------------
@@ -251,8 +249,14 @@ test('reasonProblem accepts a reason made of the facts', () => {
     ['002380', '60일 −3.9% 하락, 건설 업종 60일 -13.1%'],
     ['002380', '60일 3.9% 하락, 20일 37.4% 상승'],
     ['437730', '단기 급등, 20일 +30.7%, 최근 5일은 -4.3% 하락'],
-    ['IDXX', '52주 신고가, 60일 +37.0%로 강세'],
+    ['437730', '20일 +30.7%로 급등, 52주 최고가 대비 -12.3% 하락'],
+    ['437730', '20일 +30.7% 상승했지만 52주 최고가 대비 12.3% 하락'],
+    ['307950', '5일 +11.4% 급등, 20일 +27.4%'],
+    ['IDXX', '52주 최고가 부근, 60일 +37.0%로 강세'],
     ['REGN', '60일 +37.2% 상승, PER 21.0배'],
+    ['REGN', '52주 최고가 대비 -2.7%로 근접, PER 21.0배이며 20일 +9.6% 상승'],
+    ['028050', '20일 +23.2%, 건설 강세'], // the sector without the word 업종
+    ['028050', '60일 +43.5%로 강세, 건설 업종 강세(20일 +22.6%)'],
   ]) {
     assert.equal(reasonProblem(reason, company(ticker)), null, `${ticker}: ${reason}`);
   }
@@ -274,8 +278,11 @@ test('reasonProblem refuses a figure that is not the company\'s, with its period
     ['437730', 'PER 12.0배, 20일 +30.7%'], // its PER is unknown
     ['307950', '52주 최고가 대비 -5.1%'],
     ['307950', '52주 최고가 근접, 20일 +27.4%'], // it is 51 % below
-    ['307950', '52주 신고가, 20일 +27.4%'],
-    ['IDXX', '헬스케어 업종 52주 신고가, 60일 +37.0%'], // the company is at its high, not the sector
+    ['IDXX', '52주 신고가, 60일 +37.0%'], // by its closes only
+    ['REGN', '52주 최고가 기록, 60일 +37.2%'], // it is 2.7 % below
+    ['REGN', '52주 최고가, 60일 +37.2%'],
+    ['IDXX', '헬스케어 업종 52주 최고가 근접, 60일 +37.0%'], // the company is close to its high, not the sector
+    ['REGN', '60일 +37.2%로 근접'], // close to what?
     ['028050', '신규 상장, 20일 +23.2%'],
     ['028050', '거래 자료 1년 미만, 20일 +23.2%'],
     ['437730', '20일 +30.7%, 60일 +51.4% 모두 상승'], // the 5 days are not
@@ -307,7 +314,9 @@ test('reasonProblem refuses a cause, advice, a forecast, a comparison and anythi
     '20일 +23.2%\u202e',
     '120일 +23.2%',
     '20일 +23.2%p',
-    '뉴스 보도로 20일 +23.2% 상승', // no headline is quoted
+    '뉴스 보도로 20일 +23.2% 상승',
+    '건설 업종 강세로, 20일 +23.2%', // the sector as the cause
+    '건설 업종 상승에 20일 +22.6%',
     '강세 흐름', // no figure
     'Shares up 23.2% in 20 days',
     '20일 +23.2%, '.repeat(8),
@@ -317,22 +326,64 @@ test('reasonProblem refuses a cause, advice, a forecast, a comparison and anythi
   }
 });
 
-test('reasonProblem allows a part of a headline that names the company, word for word and without advice', () => {
-  const withHeadlines = (...headlines) => ({ ...company('028050'), headlines });
-  const plant = withHeadlines('삼성E&A, 1조2000억원 규모 플랜트 준공');
-  assert.equal(reasonProblem('‘1조2000억원 규모 플랜트 준공’ 보도, 20일 +23.2%', plant), null);
-  assert.equal(reasonProblem('"삼성E&A, 1조2000억원 규모 플랜트 준공" 보도', plant), null);
-  for (const [entry, reason] of [
-    [company('028050'), '‘1조2000억원 규모 플랜트 준공’ 보도, 20일 +23.2%'], // no headline names it
-    [plant, '‘2조원 규모 플랜트 준공’ 보도, 20일 +23.2%'], // not what the headline says
-    [plant, '1조2000억원 규모 플랜트 준공, 20일 +23.2%'], // not marked as a quotation
-    [plant, '‘플랜트’ 준공, 20일 +23.2%'], // a single word says nothing
-    [withHeadlines('삼성E&A 지금 사면 10배 오른다 무조건 매수'), '‘지금 사면 10배 오른다’ 보도, 20일 +23.2%'],
-    [withHeadlines('삼성E&A 목표가 상향, 추가 상승 전망'), '‘목표가 상향, 추가 상승 전망’ 보도, 20일 +23.2%'],
-    [withHeadlines('삼성E&A Upgraded to Buy at Example Securities'), '‘Upgraded to Buy at Example’ 보도, 20일 +23.2%'],
-  ]) {
-    assert.notEqual(reasonProblem(reason, entry), null, reason);
+test('a direction word is judged by the figure it stands next to', () => {
+  // 12.3 % below its high, up 30.7 % in 20 days: "하락" is true after the first figure and "상승" after the second.
+  const surging = company('437730');
+  for (const [reason, ok] of [
+    ['52주 최고가 대비 -12.3% 하락', true],
+    ['52주 최고가 대비 -12.3%로 내려', true],
+    ['52주 최고가 대비 -12.3% 상승', false],
+    ['52주 최고가 대비 -12.3%로 강세', false],
+    ['52주 최고가 대비 -12.3%로 급등', false],
+    ['52주 최고가 대비 -12.3%로 근접', false],
+    ['52주 최고가 대비 -12.3%이며 20일 +30.7% 상승', true],
+    ['20일 +30.7% 하락', false],
+  ]) assert.equal(reasonProblem(reason, surging) === null, ok, reason);
+  // Nothing says how the PER moved.
+  for (const word of ['상승', '하락', '강세', '약세', '보합', '급등', '급락', '근접']) {
+    assert.notEqual(reasonProblem(`20일 +23.2%, PER 19.0배로 ${word}`, company('028050')), null, word);
   }
+  assert.equal(reasonProblem('20일 +23.2%, PER 19.0배', company('028050')), null);
+});
+
+test('급등 is what the page calls 단기 급등, or 10% and more in 5 days', () => {
+  for (const [ticker, reason, ok] of [
+    ['437730', '20일 +30.7%, 단기 급등', true],
+    ['437730', '20일 +30.7%, 단기급등', true],
+    ['437730', '최근 급등, 20일 +30.7%', true],
+    ['028050', '20일 +23.2%, 단기 급등', false], // under the 30 % of the page
+    ['028050', '20일 +23.2% 급등', false],
+    ['028050', '60일 +43.5% 급등', false],
+    ['307950', '5일 +11.4% 급등', true],
+    ['307950', '5일 +11.4%로 단기 급등', false], // the page does not call it that
+    ['REGN', '5일 +2.2% 급등', false],
+    ['437730', '20일 +30.7%, 자동차부품 업종 급등', false],
+    ['028050', '20일 +23.2%, 건설 업종 단기 급등', false],
+  ]) assert.equal(reasonProblem(reason, company(ticker)) === null, ok, `${ticker}: ${reason}`);
+});
+
+test('a sector name with commas or spaces is read as one name', () => {
+  const stock = name => leadersOf({ KOSDAQ: {
+    medianRet20: 4, sectors: [{ name, members: 5, ret20: 9.4, ret60: -2.1 }], leaders: [leader('회사', '1.KQ', name, 1, 28.2, 11.8, -7, 12)],
+  } }, ['KOSDAQ'])[0];
+  for (const name of ['호텔, 레스토랑, 레저', '섬유,의류,신발,호화품', '반도체와 반도체장비', '생명과학도구 및 서비스', 'IT서비스']) {
+    const entry = stock(name);
+    assert.equal(plainReason(entry), `20일 +28.2%, 60일 +11.8%, ${name} 업종 강세(20일 +9.4%)`);
+    assert.equal(reasonProblem(plainReason(entry), entry), null, name);
+    assert.equal(reasonProblem(`20일 +28.2% 상승, ${name} 업종도 20일 +9.4%`, entry), null, name);
+    assert.notEqual(reasonProblem(`20일 +28.2% 상승, ${name} 업종도 20일 +9.5%`, entry), null, name);
+  }
+});
+
+test('no part of a news headline gets into a reason, quoted or not', () => {
+  for (const reason of [
+    '‘1조2000억원 규모 플랜트 준공’ 보도, 20일 +23.2%',
+    '"삼성E&A, 1조2000억원 규모 플랜트 준공" 보도, 20일 +23.2%',
+    "'플랜트 준공' 소식에 급등, 20일 +23.2%",
+    '‘상승여력 50%…톱픽 유지’, 20일 +23.2%',
+    '‘삼성E&A, 부도설’, 20일 +23.2%',
+    '20일 +23.2% ‘상승’',
+  ]) assert.notEqual(reasonProblem(reason, company('028050')), null, reason);
 });
 
 // ---------------------------------------------------------------------------
@@ -378,6 +429,7 @@ test('the prompt holds the rules, then the sessions, sectors, companies and head
   assert.match(rules, /Choose 10 companies for korean_market and 10 for new_york_market/);
   assert.match(rules, /at least 3 companies from each/);
   assert.match(rules, /no advice to buy or sell, no forecast/);
+  assert.match(rules, /Never quote or mention them in a reason/);
 
   const rows = data.split('\n').filter(line => line.startsWith('{')).map(line => JSON.parse(line));
   const kospi = rows.find(row => row.market === 'KOSPI');
@@ -390,7 +442,7 @@ test('the prompt holds the rules, then the sessions, sectors, companies and head
   assert.equal(rows.find(row => row.market === 'NASDAQ 100').session, '2026-12-22');
   assert.deepEqual(rows.find(row => row.ticker === '028050'), {
     ticker: '028050', name: '삼성E&A', markets: ['KOSPI'],
-    facts: ['5일 +10.0%', '20일 +23.2%', '60일 +43.5%', '52주 최고가 대비 -1.2%', 'PER 19.0배', '건설 업종 20일 +22.6%'],
+    facts: ['5일 +10.0%', '20일 +23.2%', '60일 +43.5%', '52주 최고가 대비 -1.2%', 'PER 19.0배', '건설 업종 강세(20일 +22.6%)'],
   });
   // Every company that may be chosen is there once, and no share class twice.
   assert.deepEqual(rows.filter(row => row.ticker).map(row => row.ticker), Object.values(sides).flat().map(entry => entry.ticker));
@@ -427,7 +479,7 @@ test('a good answer is published as the model ordered it, with names, tickers an
 
   assert.deepEqual(written, selection);
   assert.deepEqual(Object.keys(written), ['lastUpdated', 'basis', 'korean_market', 'new_york_market']);
-  assert.equal(written.lastUpdated, '2026-12-23T21:00:00+09:00');
+  assert.equal(written.lastUpdated, '2026-12-23T20:43:16+09:00', 'the time of the figures, not of the request');
   assert.equal(written.basis, 'market-data');
   assertPageContract(written);
   const expected = sides.korean_market.slice(0, 10).reverse();
@@ -456,7 +508,7 @@ test('a good answer is published as the model ordered it, with names, tickers an
 
 test('an answer that is partly wrong: bad picks are dropped, bad reasons replaced, and the list filled up from the leaders', () => {
   const sides = companies();
-  const [first, second, third, fourth] = sides.korean_market; // 028050, 437730, 307950, 121600
+  const [first, second, third, fourth, fifth] = sides.korean_market; // 028050, 437730, 307950, 121600, 002380
   const logs = [];
   const selection = selectionFrom({
     korean_market: [
@@ -467,21 +519,23 @@ test('an answer that is partly wrong: bad picks are dropped, bad reasons replace
       { ticker: second.ticker, reason_trendy: '20일 +37.4%, 단기 급등' }, // the figure of KCC
       null, 'NVDA', { reason_trendy: '20일 +1.0%' },
       { ticker: 121600, reason_trendy: `20일 +31.1%, ${'60일 +43.9%, '.repeat(8)}` }, // too long
+      { ticker: fifth.ticker }, // no reason at all
     ],
     new_york_market: goodAnswer(sides).new_york_market,
   }, sides, line => logs.push(line));
 
   assertPageContract(selection);
-  assert.deepEqual(selection.korean_market.slice(0, 4).map(item => [item.ticker, item.reason_trendy]), [
+  assert.deepEqual(selection.korean_market.slice(0, 5).map(item => [item.ticker, item.reason_trendy]), [
     [third.ticker, '20일 +27.4%, 60일 +22.4%로 강세'],
     [first.ticker, plainReason(first)],
     [second.ticker, plainReason(second)],
     [fourth.ticker, plainReason(fourth)],
+    [fifth.ticker, plainReason(fifth)],
   ]);
   // The rest are the next leaders in order.
-  assert.deepEqual(selection.korean_market.slice(4).map(item => item.ticker), sides.korean_market.slice(4, 10).map(entry => entry.ticker));
-  assert.equal(selection.korean_market[4].reason_trendy, plainReason(sides.korean_market[4]));
-  assert.equal(logs[0], 'korean_market: 4 of 10 companies chosen by the model, 6 filled up from the leaders');
+  assert.deepEqual(selection.korean_market.slice(5).map(item => item.ticker), sides.korean_market.slice(5, 10).map(entry => entry.ticker));
+  assert.equal(selection.korean_market[5].reason_trendy, plainReason(sides.korean_market[5]));
+  assert.equal(logs[0], 'korean_market: 5 of 10 companies chosen by the model, 5 filled up from the leaders');
   assert.ok(logs.includes('korean_market: "005930" is not one of the leaders'), logs.join('\n'));
   assert.ok(logs.includes('korean_market: "307950" was chosen before'), logs.join('\n'));
   assert.ok(logs.some(line => line.startsWith('korean_market: reason of 028050 replaced: "중동"')), logs.join('\n'));
@@ -496,6 +550,7 @@ test('a hostile answer cannot bring in a company, a text or a field of its own',
     { ticker: 'constructor', reason_trendy: '20일 +23.2%' },
     { ticker: ['028050'], reason_trendy: '20일 +23.2%' },
     { ticker: 'TSLA', reason_trendy: '20일 +23.2%' },
+    ...answer.korean_market.slice(1, 5),
   ];
   answer.lastUpdated = 'never';
   answer.extra_market = [{ company_name: 'X' }];
@@ -511,16 +566,18 @@ test('a hostile answer cannot bring in a company, a text or a field of its own',
 
 test('a short answer is filled up, a long one is cut, and the same company under two tickers counts once', () => {
   const sides = companies();
-  const short = selectionFrom({ korean_market: [pick(sides.korean_market[5])], new_york_market: [] }, sides);
+  // The model names five of each side, the second five leaders. The first five fill the list up.
+  const short = selectionFrom({ korean_market: sides.korean_market.slice(5, 10).map(entry => pick(entry)), new_york_market: sides.new_york_market.slice(5, 10).map(entry => pick(entry)) }, sides);
   assertPageContract(short);
-  assert.equal(short.korean_market[0].ticker, sides.korean_market[5].ticker);
-  assert.deepEqual(short.korean_market.slice(1).map(item => item.ticker), sides.korean_market.filter((_, i) => i !== 5).slice(0, 9).map(entry => entry.ticker));
-  assert.deepEqual(short.new_york_market.map(item => item.ticker), sides.new_york_market.slice(0, 10).map(entry => entry.ticker));
+  for (const side of Object.keys(SIDES)) {
+    const tickers = sides[side].map(entry => entry.ticker);
+    assert.deepEqual(short[side].map(item => item.ticker), [...tickers.slice(5, 10), ...tickers.slice(0, 5)], side);
+  }
 
   const all = selectionFrom({ korean_market: sides.korean_market.map(entry => pick(entry)), new_york_market: sides.new_york_market.map(entry => pick(entry)) }, sides);
   assertPageContract(all);
   // GOOG is a share class of the company listed as GOOGL. It was not offered, so it is no pick.
-  const shares = selectionFrom({ korean_market: [], new_york_market: [{ ticker: 'GOOGL', reason_trendy: '20일 +6.3%' }, { ticker: 'GOOG', reason_trendy: '20일 +6.2%' }] }, sides);
+  const shares = selectionFrom({ ...goodAnswer(sides), new_york_market: [{ ticker: 'GOOG', reason_trendy: '20일 +6.2%' }, ...goodAnswer(sides).new_york_market] }, sides);
   assert.equal(shares.new_york_market.filter(item => item.company_name === 'Alphabet Inc.').length, 1);
 });
 
@@ -544,17 +601,21 @@ test('each list keeps at least 3 companies of each of its markets', () => {
   const trends = trendsFixture();
   trends.markets.KOSDAQ.leaders.length = 2;
   const few = companiesFrom(trends, NOW);
-  assertPageContract(selectionFrom({ korean_market: [pick(few.korean_market[0])], new_york_market: [] }, few));
+  assertPageContract(selectionFrom({ korean_market: few.korean_market.slice(0, 5).map(entry => pick(entry)), new_york_market: goodAnswer(few).new_york_market }, few));
 });
 
-test('an answer without both lists, or without one usable pick, is a failure', () => {
+test('an answer without both lists, or with fewer than 5 usable picks for one of them, is a failure', () => {
   const sides = companies();
   for (const bad of [null, [], 'text', 7, {}, { korean_market: [] }, { korean_market: {}, new_york_market: [] }]) {
     assert.throws(() => selectionFrom(bad, sides), /does not have a korean_market and a new_york_market list/, JSON.stringify(bad));
   }
-  for (const useless of [{ korean_market: [], new_york_market: [] }, { korean_market: [{ ticker: 'TSLA' }], new_york_market: [{ ticker: '028050' }] }]) {
-    assert.throws(() => selectionFrom(useless, sides), /no company from the market data/);
-  }
+  const good = goodAnswer(sides);
+  assert.throws(() => selectionFrom({ korean_market: [], new_york_market: [] }, sides), /only 0 usable companies for korean_market/);
+  assert.throws(() => selectionFrom({ korean_market: [{ ticker: 'TSLA' }], new_york_market: [{ ticker: '028050' }] }, sides), /only 0 usable companies for korean_market/);
+  assert.throws(() => selectionFrom({ ...good, new_york_market: good.new_york_market.slice(0, 4) }, sides), /only 4 usable companies for new_york_market, and at least 5 are needed/);
+  // Four and one of them twice are still four.
+  assert.throws(() => selectionFrom({ ...good, korean_market: [...good.korean_market.slice(0, 4), good.korean_market[0]] }, sides), /only 4 usable companies for korean_market/);
+  assertPageContract(selectionFrom({ korean_market: good.korean_market.slice(0, 5), new_york_market: good.new_york_market.slice(0, 5) }, sides));
 });
 
 // ---------------------------------------------------------------------------
@@ -575,6 +636,7 @@ test('a problem with the market data or the model leaves aiselected.json as it w
     ['not JSON', {}, () => chatResponse('추천 종목은 다음과 같습니다: 삼성전자'), /JSON/],
     ['cut off JSON', {}, () => chatResponse('{"korean_market":[{"ticker":"028050"'), /JSON/],
     ['other JSON', {}, () => chatResponse('{"picks":[]}'), /does not have/],
+    ['too few picks', {}, () => chatResponse(JSON.stringify({ ...goodAnswer(companies()), korean_market: [{ ticker: '028050', reason_trendy: '20일 +23.2%' }] })), /only 1 usable companies for korean_market/],
   ];
   for (const [name, files, respond, message] of cases) {
     const root = await project(t, files);
@@ -602,16 +664,23 @@ test('the list is made without headlines when the news file is missing, and a co
   assert.ok(requests[0].body.messages[1].content.endsWith('news headlines of the day'));
 });
 
-test('a headline that names a leader reaches the model with the company, and may be quoted', async t => {
+test('the headlines of the day reach the model, and no reason that repeats one is published', async t => {
   const root = await project(t);
   const answer = goodAnswer(companies());
-  answer.korean_market[0].reason_trendy = "'1조2000억원 규모 플랜트 준공' 보도, 20일 +23.2%"; // published in ‘ ’, whatever marks the model uses
-  answer.korean_market[1].reason_trendy = '‘1조2000억원 규모 플랜트 준공’ 보도, 20일 +30.7%'; // the news of another company
+  answer.korean_market[0].reason_trendy = "'1조2000억원 규모 플랜트 준공' 보도, 20일 +23.2%";
   const { written, requests } = await select(root, () => chatResponse(JSON.stringify(answer)));
-  assert.equal(written.korean_market[0].reason_trendy, '‘1조2000억원 규모 플랜트 준공’ 보도, 20일 +23.2%');
-  assert.equal(written.korean_market[1].reason_trendy, plainReason(company('437730')));
-  const row = requests[0].body.messages[1].content.split('\n').find(line => line.includes('"ticker":"IDXX"'));
-  assert.deepEqual(JSON.parse(row).headlines, ['Idexx Laboratories Shares Close at a Record High']);
+  assert.equal(written.korean_market[0].reason_trendy, plainReason(company('028050')));
+  const prompt = requests[0].body.messages[1].content;
+  assert.ok(prompt.includes('Idexx Laboratories Shares Close at a Record High'));
+  assert.equal(JSON.stringify(written).includes('플랜트'), false);
+});
+
+test('a list made from the figures of an earlier publish carries their date', async t => {
+  const trends = trendsFixture();
+  trends.lastUpdated = '2026-12-21T07:58:30.250Z';
+  const root = await project(t, { trends });
+  const { written } = await select(root, () => chatResponse(JSON.stringify(goodAnswer(companies()))));
+  assert.equal(written.lastUpdated, '2026-12-21T16:58:30+09:00');
 });
 
 test('the script exits with 1 without a key, and importing it does nothing', async t => {

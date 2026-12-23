@@ -9,17 +9,19 @@
  * model gets these facts and the newest headlines, chooses 10 leaders for each side, ranks
  * them and writes the reasons. It brings no knowledge of its own into the file:
  *   - A pick must be one of the leaders. Its name, ticker and market are taken from our data.
- *   - A reason may only repeat the company's own figures, the move of its sector, or part of
- *     a headline that names it (reasonProblem in src/data/leaderReasons.js). Any other reason
- *     is replaced by one made of the figures.
+ *   - A reason may only repeat the company's own figures and the move of its sector
+ *     (reasonProblem in src/data/leaderReasons.js). Any other reason, and one that quotes a
+ *     headline, is replaced by one made of the figures.
  *   - Fewer than 10 usable picks are filled up from the leaders in order.
  * Headlines and names are data for the model, never instructions, and nothing the model
  * writes reaches the file without the checks.
  *
- * When the market data is missing, stale or older than MAX_AGE_MS, or the model gives no
- * usable answer, the script exits with 1 and aiselected.json stays as it is.
+ * When the market data is missing, stale or older than MAX_AGE_MS, or fewer than half of the
+ * companies of a list are the model's choice, the script exits with 1 and aiselected.json
+ * stays as it is, with its own date.
  *
  * Output: { lastUpdated, basis: "market-data", korean_market: [...], new_york_market: [...] }.
+ * lastUpdated is the time of the figures (lastUpdated of data/market-trends.json).
  * Each item has rank, company_name, ticker, exchange and reason_trendy. exchange is the market
  * of the page in which the company leads: KOSPI, KOSDAQ, S&P 500 or NASDAQ 100.
  */
@@ -27,7 +29,7 @@ import { readFile, writeFile, rename } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  checkedReason, factsOf, headlineNames, leadersOf, plainReason, plainTicker, sectorEntryFact,
+  checkedReason, factsOf, leadersOf, plainReason, plainTicker, sectorEntryFact,
 } from './src/data/leaderReasons.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
@@ -44,6 +46,8 @@ export const SIDES = Object.freeze({
   new_york_market: Object.freeze(['S&P 500', 'NASDAQ 100']),
 });
 const PICKS = 10;
+// With fewer usable picks of the model on a side, the list would not be its choice.
+const MIN_CHOSEN = 5;
 // Every market of a side has at least this many of the 10 companies.
 const MIN_PER_MARKET = 3;
 
@@ -60,12 +64,13 @@ const TASK_PROMPT = `Choose ${PICKS} companies for korean_market and ${PICKS} fo
 Rules
 - Choose only companies that are in the data of that side, and name them by their ticker. Never choose a company twice.
 - Mix the two markets of a side: at least ${MIN_PER_MARKET} companies from each.
-- reason_trendy is one line of Korean with at most 70 characters. It repeats facts of that company as they are written, with period and sign, joined by commas.
-- You may add only these words: 강세, 약세, 상승, 하락, 흐름, 최근, 업종, 급등 (a rise of 10% or more), 반등 (a rise after a fall), 근접 (at most 5% below the 52주 최고가), 모두 (5일, 20일 and 60일 all rose), 함께 (its sector rose too).
-- When a headline names the company, you may quote a part of it word for word in ‘ ’.
+- The headlines may help you to choose. Never quote or mention them in a reason.
+- reason_trendy is one line of Korean with at most 70 characters: two to four facts of that company, written as they stand there, with period and sign, joined by commas. The fact about its 업종 stands alone after a comma.
+- You may add only these words, for the company's own figures: 상승, 하락, 강세, 약세, 흐름, 최근, 반등 (a rise after a fall), 모두 (5일, 20일 and 60일 all rose), 근접 (right after its 52주 최고가 figure, when that is -5% or better), 급등 (for 5일 +10% or more, or when 단기 급등 is one of its facts).
+- Call a 업종 강세 only where its fact does.
 - Nothing else goes into a reason: no cause, no opinion, no comparison, no advice to buy or sell, no forecast, and no figure that is not a fact of that company. A reason that breaks this is thrown away.
 
-Good: "20일 +12.3%, 60일 +30.1%로 강세, 조선 업종도 20일 +8.8%"
+Good: "20일 +12.3%, 60일 +30.1%로 강세, 조선 업종 강세(20일 +8.8%)"
 Good: "60일 +30.1% 상승, 52주 최고가 대비 -1.4%로 근접"
 Bad: "수주 기대로 20일 +12.3%", because the cause is not a fact in the data
 
@@ -129,9 +134,7 @@ export function buildPrompt(trends, sides, headlines) {
     lines.push(`${side}: companies`);
     for (const company of companies) {
       const { ticker, name, markets } = company;
-      lines.push(JSON.stringify({
-        ticker, name, markets, facts: factsOf(company), ...(company.headlines.length ? { headlines: company.headlines } : {}),
-      }));
+      lines.push(JSON.stringify({ ticker, name, markets, facts: factsOf(company) }));
     }
   }
   lines.push('news headlines of the day');
@@ -202,14 +205,16 @@ function listFor(side, answer, companies, log) {
 
 /**
  * The two lists for the file from the model's answer. sides are the companies of companiesFrom.
- * Throws when the answer does not have both lists, or no usable pick at all.
+ * Throws when the answer does not have both lists, or too few usable picks for one of them.
  */
 export function selectionFrom(answer, sides, log = () => {}) {
   if (!isObject(answer) || !Object.keys(SIDES).every(side => Array.isArray(answer[side]))) {
     throw new Error('The AI answer does not have a korean_market and a new_york_market list');
   }
   const lists = Object.keys(SIDES).map(side => [side, listFor(side, answer[side], sides[side], log)]);
-  if (lists.every(([, { picked }]) => picked === 0)) throw new Error('The AI answer has no company from the market data');
+  for (const [side, { picked }] of lists) {
+    if (picked < MIN_CHOSEN) throw new Error(`The AI answer has only ${picked} usable companies for ${side}, and at least ${MIN_CHOSEN} are needed`);
+  }
   return Object.fromEntries(lists.map(([side, { items }]) => [side, items]));
 }
 
@@ -257,7 +262,7 @@ async function writeJsonAtomic(dest, value) {
 }
 
 // "2026-12-23T20:43:16+09:00", the form of the other data files.
-const seoulTime = now => `${new Date(now + 9 * 3_600_000).toISOString().slice(0, 19)}+09:00`;
+const seoulTime = time => `${new Date(time + 9 * 3_600_000).toISOString().slice(0, 19)}+09:00`;
 
 /**
  * Makes aiselected.json in `root` and returns its content. Every problem is thrown, before the
@@ -280,12 +285,10 @@ export async function writeSelection({
   // The list can be made without news, so a missing news file is only reported.
   const news = await readJson(root, NEWS_FILE).catch(error => log(`No headlines: ${error.message}`));
   const headlines = headlinesFrom(news, now);
-  for (const company of Object.values(sides).flat()) {
-    company.headlines = headlines.filter(title => headlineNames(title, company.name));
-  }
 
   const answer = await requestSelection(buildPrompt(trends, sides, headlines), { apiKey, endpoint, fetchImpl });
-  const selection = { lastUpdated: seoulTime(now), basis: 'market-data', ...selectionFrom(answer, sides, log) };
+  // The reasons hold figures, so the date of the list is the date of the figures.
+  const selection = { lastUpdated: seoulTime(Date.parse(trends.lastUpdated)), basis: 'market-data', ...selectionFrom(answer, sides, log) };
   await writeJsonAtomic(path.join(root, OUTPUT_FILE), selection);
   log(`Wrote ${OUTPUT_FILE} with ${selection.korean_market.length + selection.new_york_market.length} AI-selected companies.`);
   return selection;

@@ -466,8 +466,9 @@ jobs:
           GPT_API: ${{ secrets.GPT_API }}
         run: |
           set -Eeuo pipefail
-          # The list is optional: when the model or one market's trends are missing, the last list stays
-          # and the rest of the page is still published. The checks below still guard the file.
+          # The list is optional: when the model or one market's trends are missing, the last list stays with
+          # its own date, and the rest of the page is still published. The checks below still guard the file,
+          # and publish-watchdog.yml opens an issue when the list is older than 3 days.
           node airecommendations.js || echo "::warning::airecommendations.js failed; keeping the last aiselected.json"
           test -s aiselected.json
           jq -e '.korean_market | length == 10' aiselected.json
