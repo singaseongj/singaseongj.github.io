@@ -2,7 +2,7 @@
 // Run with: node --test tests/chat_context.test.js
 // The tests read the repository's own files but never write into the repository.
 // Writes go to temporary directories, and the build runs only in a sandbox copy.
-// The repository's data files change with every publish, so tests on them check structure only.
+// The repository's data files change with every publish, so only the size limit is tested on them.
 // Exact values are checked on fixtures in temporary directories. Nothing here uses the network.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -212,6 +212,16 @@ async function contextFor(files) {
   }
 }
 
+// The context from the repository's own reference files (README.md, the workflow, the page and the scripts)
+// with the given data files, never the live ones. The publish job runs these tests before every publish, so
+// a long name or headline of the day must not be able to fail one of them.
+const REFERENCE_FILES = ['README.md', '.github/workflows/stock-recs.yml', 'src/template.html', 'airecommendations.js', 'fetchStockInfo.js', 'fetchFxRates.js'];
+async function referenceContext(data = dataFixtures()) {
+  const files = { ...data };
+  for (const rel of REFERENCE_FILES) files[rel] = await readFile(path.join(REPO_ROOT, rel), 'utf8');
+  return contextFor(files);
+}
+
 async function sha256OrNull(file) {
   try {
     return createHash('sha256').update(await readFile(file)).digest('hex');
@@ -257,28 +267,28 @@ test('buildChatContext on this repository stays under 19000 characters, which is
   assert.ok(text.length > 0 && text.length <= MAX_CHARS, `got ${text.length} characters`);
 });
 
-test('the context has the five Korean section headings, in order: the current data, then the terms, then the site', () => {
-  const headings = buildChatContext(REPO_ROOT).split('\n').filter(line => line.startsWith('## '));
+test('the context has the five Korean section headings, in order: the current data, then the terms, then the site', async () => {
+  const headings = (await referenceContext()).split('\n').filter(line => line.startsWith('## '));
   assert.deepEqual(headings, SECTION_TITLES.map(title => `## ${title}`));
 });
 
-test('the current data section has its seven parts, in order', () => {
-  const data = sectionOf(buildChatContext(REPO_ROOT), '현재 데이터');
+test('the current data section has its seven parts, in order', async () => {
+  const data = sectionOf(await referenceContext(), '현재 데이터');
   assert.ok(data, 'the current data section exists');
   const parts = data.split('\n').filter(line => line.startsWith('### '));
   assert.deepEqual(parts, DATA_PART_TITLES.map(title => `### ${title}`));
 });
 
-test('the context names stocks.html and the four market index keys', () => {
-  const text = buildChatContext(REPO_ROOT);
+test('the context names stocks.html and the four market index keys', async () => {
+  const text = await referenceContext();
   assert.ok(text.includes('`stocks.html`'), 'stocks.html is named');
   for (const key of ['KOSPI', 'KOSDAQ', 'S&P 500', 'NASDAQ 100']) {
     assert.ok(text.includes(key), `index key ${key} is named`);
   }
 });
 
-test('the page map comes from README.md and lists every sub-page', () => {
-  const text = buildChatContext(REPO_ROOT);
+test('the page map comes from README.md and lists every sub-page', async () => {
+  const text = await referenceContext();
   const pages = [
     'stocks.html',
     'stocks/rationale.html',
@@ -291,8 +301,8 @@ test('the page map comes from README.md and lists every sub-page', () => {
   }
 });
 
-test('the context leaves out the repository files, the commands and the schedule lines that visitors never see', () => {
-  const text = buildChatContext(REPO_ROOT);
+test('the context leaves out the repository files, the commands and the schedule lines that visitors never see', async () => {
+  const text = await referenceContext();
   for (const part of ['stock-recs.yml', '*/6', 'Do not edit', 'node src/build.js', 'src/template.html']) {
     assert.ok(!withoutCurrentData(text).includes(part), `"${part}" is not shown`);
   }
@@ -306,8 +316,8 @@ test('the context leaves out the repository files, the commands and the schedule
   }
 });
 
-test('the site description keeps the AI 도우미 and never mentions the Raspberry Pi, Ollama or an API key', () => {
-  const text = buildChatContext(REPO_ROOT);
+test('the site description keeps the AI 도우미 and never mentions the Raspberry Pi, Ollama or an API key', async () => {
+  const text = await referenceContext();
   assert.match(text, /AI 도우미/);
   // The current data is left out: a real headline may name any company or product.
   const reference = withoutCurrentData(text);
@@ -320,8 +330,8 @@ function termOf(text, term) {
   return line ? line.slice(`- ${term}: `.length) : null;
 }
 
-test('용어 gives the exact formula of 매력점수: the four parts with their weights and ingredients, and the scale', () => {
-  const text = buildChatContext(REPO_ROOT);
+test('용어 gives the exact formula of 매력점수: the four parts with their weights and ingredients, and the scale', async () => {
+  const text = await referenceContext();
   const score = termOf(text, '매력점수');
   assert.ok(score.includes('종합점수(0~1) = 추세 45% + 가치 15% + 안정성 20% + 관심도 20%'), score);
   assert.ok(score.includes('매력점수 = 80 + 20 × (종합점수 - 0.2) ÷ 0.6을 반올림한 값'), score);
@@ -344,8 +354,8 @@ test('용어 gives the exact formula of 매력점수: the four parts with their 
   }
 });
 
-test('용어 gives the rules of the two lists, the keep rule, the labels, and says that 안전주 can lose money', () => {
-  const text = buildChatContext(REPO_ROOT);
+test('용어 gives the rules of the two lists, the keep rule, the labels, and says that 안전주 can lose money', async () => {
+  const text = await referenceContext();
   const rules = {
     안전주: ['KOSPI 40위, KOSDAQ 45위 이내, 미국 1,000억 달러 이상', '20일 수익률이 급등 기준 이하', '최근 13개월 동안 240거래일 이상', '변동성이 그 시장 상위 25%에 들지 않고', '52주 최고가보다 60% 넘게 떨어지지 않은', '종합점수 + 0.25 × 안정성(둘 다 0~1로 계산)이 높은 순서로 5개'],
     공격주: ['안전주 후보가 아닌 종목', '변동성이 그 시장의 중간값 이상', '추세가 50 이상', '종합점수 + 0.25 × 추세(둘 다 0~1로 계산)가 높은 순서로 5개', '급등했거나 새로 상장한 큰 회사도'],
@@ -369,7 +379,7 @@ test('용어 gives the rules of the two lists, the keep rule, the labels, and sa
 const SCORING_FILE = path.join(REPO_ROOT, 'src', 'scoring', 'attractiveness.js');
 test('the numbers in 용어 are those of src/scoring/attractiveness.js', { skip: existsSync(SCORING_FILE) ? false : 'src/scoring/attractiveness.js is not in this checkout' }, async () => {
   const scoring = await import(pathToFileURL(SCORING_FILE).href);
-  const text = buildChatContext(REPO_ROOT);
+  const text = await referenceContext();
   const { KOSPI, KOSDAQ, 'S&P 500': sp500, 'NASDAQ 100': nasdaq } = scoring.MARKET_RULES;
   assert.equal(KOSPI.hot, KOSDAQ.hot);
   assert.equal(sp500.hot, nasdaq.hot);
@@ -918,10 +928,6 @@ function fullRecommendations(krLength, usLength, fields = {}) {
 }
 
 test('40 picks with long names, every figure and labels fit with all the rest: nothing is cut under 19000 characters', async () => {
-  const files = {};
-  for (const rel of ['README.md', '.github/workflows/stock-recs.yml', 'src/template.html', 'airecommendations.js', 'fetchStockInfo.js', 'fetchFxRates.js']) {
-    files[rel] = await readFile(path.join(REPO_ROOT, rel), 'utf8');
-  }
   // The longest names of the index lists today are 14 characters (Korea) and 38 characters (US).
   const recs = fullRecommendations(20, 40);
   const sector = (name, i) => ({ name, members: 12, ret20: 40.1 - i * 10, ret60: 1 });
@@ -937,8 +943,7 @@ test('40 picks with long names, every figure and labels fit with all the rest: n
   const aiItem = (i) => ({ rank: (i % 10) + 1, company_name: 'Salesforce, Inc.', ticker: 'CRM', exchange: 'NYSE', reason_trendy: '클라우드 컴퓨팅 및 AI 솔루션의 성장' });
   const fx = { lastUpdated: '2026-12-20T12:42:38+09:00', items: Array.from({ length: 10 }, () => ({ label: 'Bitcoin (1 BTC)', from: 'BTC', to: 'KRW', krw: 63055266.14 })) };
   const keywords = { generatedAt: '2026-12-20T03:43:56.953Z', language: 'ko', keywords: Array.from({ length: 30 }, (_, i) => ({ term: `k${i}`, term_ko: `코스피 외국인 매도 압력 ${i}`, weight: 30 - i })) };
-  const text = await contextFor({
-    ...files,
+  const text = await referenceContext({
     ...dataFixtures(),
     [DATA_FILES.recs]: JSON.stringify(recs),
     [DATA_FILES.trends]: JSON.stringify(trends),

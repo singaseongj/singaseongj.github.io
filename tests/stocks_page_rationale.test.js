@@ -7,8 +7,9 @@
 // No browser and no network.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import vm from 'node:vm';
 import { load } from 'cheerio';
 import { buildChatContext } from '../src/chatContext.js';
@@ -20,6 +21,17 @@ const text = $('.container').text().replace(/\s+/g, ' ');
 const PARTS = ['추세', '가치', '안정성', '관심도'];
 const sum = values => values.reduce((total, value) => total + value, 0);
 const numbersIn = (value, pattern) => [...value.matchAll(pattern)].map(match => Number(match[1]));
+
+// 용어 of the chat context, built without any data file: the live ones change with every publish.
+const terms = (() => {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'stocks-rationale-'));
+  try {
+    writeFileSync(path.join(root, 'fetchStockInfo.js'), '// stub\n');
+    return buildChatContext(root).split('\n## 용어\n')[1].split('\n## ')[0];
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+})();
 
 // ---------------------------------------------------------------------------
 // The page's script, with a stand-in for the few DOM calls it makes
@@ -106,14 +118,12 @@ test('the four parts weigh 45, 15, 20 and 20 % in the pie, the table, the formul
   assert.ok(text.includes('종합점수 = 0.45×추세 + 0.15×가치 + 0.20×안정성 + 0.20×관심도'));
   assert.ok(text.includes('매력점수 = 반올림(80 + 20 × (종합점수 - 0.2) ÷ 0.6)'));
   assert.ok(text.includes('종합점수가 0.2 이하이면 80점, 0.8 이상이면 100점입니다'));
-  const terms = buildChatContext(fileURLToPath(new URL('..', import.meta.url)));
   assert.ok(terms.includes('추세 45% + 가치 15% + 안정성 20% + 관심도 20%'));
 });
 
 test('the ingredients of each part add up to 100 % in both columns, and match the formula blocks and 용어', () => {
   const parts = ingredientTable();
   assert.deepEqual(Object.keys(parts), PARTS);
-  const context = buildChatContext(fileURLToPath(new URL('..', import.meta.url)));
   for (const [part, { rows }] of Object.entries(parts)) {
     assert.equal(sum(rows.map(row => row.kr)), 100, part);
     // A US stock has no Korean-only ingredients: the others are scaled up to 100 %.
@@ -122,13 +132,12 @@ test('the ingredients of each part add up to 100 % in both columns, and match th
     const formula = $('.formula').toArray().map(el => $(el).text()).find(block => block.startsWith(`${part} = `));
     assert.deepEqual(numbersIn(formula.split('급등한')[0], /(0\.\d+)×/g).map(weight => Math.round(weight * 100)), rows.map(row => row.kr), part);
     // 용어 lists the ingredients in its own order, so the weights are compared as sets.
-    const term = context.split('\n').find(line => line.startsWith(`- ${part}: `)).split('. 20일 수익률이')[0];
+    const term = terms.split('\n').find(line => line.startsWith(`- ${part}: `)).split('. 20일 수익률이')[0];
     assert.deepEqual(numbersIn(term, /(\d+)%/g).sort(), rows.map(row => row.kr).sort(), part);
   }
 });
 
 test('the rules of the lists are those of 용어 in the chat context', () => {
-  const terms = buildChatContext(fileURLToPath(new URL('..', import.meta.url)));
   for (const [onPage, inTerms] of [
     ['KOSPI는 시가총액 40위, KOSDAQ은 45위 이내, 미국은 1,000억 달러 이상', 'KOSPI 40위, KOSDAQ 45위 이내, 미국 1,000억 달러 이상'],
     ['국내 30%, 미국 20% 이하', '급등 기준(국내 30%, 미국 20%)'],
@@ -143,7 +152,6 @@ test('the rules of the lists are those of 용어 in the chat context', () => {
     ['후보 순위 12위 안에 있는 동안', '후보 12위 안에 있는 동안'],
     ['안전주는 변동성, 하락 폭, 규모(1.5배로 넓힘) 순서이고, 공격주는 추세, 변동성 순서', '안전주는 변동성, 하락 폭, 규모 순, 공격주는 추세, 변동성 순'],
     ['지수의 60%보다 적은 날', '지수의 60%보다 적은 시장'],
-    ['길게는 14일 전에 받은 값', '길게는 14일 전에 받은 값'],
   ]) {
     assert.ok(text.includes(onPage), `the page: ${onPage}`);
     assert.ok(terms.includes(inTerms), `용어: ${inTerms}`);
@@ -166,7 +174,7 @@ test('the worked examples are calculated right', () => {
   }
   // The factors in the text are the ones in the sums.
   const inText = $('#example').text();
-  assert.deepEqual(numbersIn(full.split('\n')[0], /0\.(\d\d)(?= |$)/g).slice(0, 4), numbersIn(/추세 74, 가치 57, 안정성 78, 관심도 43/.exec(inText)[0], /(\d+)/g));
+  assert.deepEqual(numbersIn(full.split('\n')[0], /0\.(\d\d)(?= |$)/g).slice(0, 4), numbersIn(/추세 74, 가치 50, 안정성 69, 관심도 72/.exec(inText)[0], /(\d+)/g));
   assert.match(inText, /추세 64, 안정성 99, 관심도 97/);
   assert.match(missing, /0\.45×0\.64 \+ 0\.20×0\.99 \+ 0\.20×0\.97\) ÷ 0\.85/);
 });

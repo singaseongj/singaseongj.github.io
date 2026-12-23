@@ -351,8 +351,8 @@
       ['attention', 'factorAttention']
     ];
     const FLAG_TEXTS = [['hot', 'flagHot'], ['new', 'flagNew']];
-    // Korean names of the US sectors (GICS, and the ICB names that some NASDAQ 100 members carry), so that a
-    // 업종 흐름 line stays short. A name that is not listed is shown as the file has it.
+    // Korean names of the US sectors (GICS), so that a 업종 흐름 line stays short. A name that is not listed is
+    // shown as the file has it. src/chatContext.js reads this list too.
     const SECTOR_NAMES = new Map([
       ['Information Technology', '정보기술'],
       ['Health Care', '헬스케어'],
@@ -364,10 +364,7 @@
       ['Energy', '에너지'],
       ['Materials', '소재'],
       ['Real Estate', '부동산'],
-      ['Utilities', '유틸리티'],
-      ['Technology', '기술'],
-      ['Telecommunications', '통신'],
-      ['Basic Materials', '기초소재']
+      ['Utilities', '유틸리티']
     ]);
     const RECS_CACHE_KEY = 'recommendations';
     const AI_CATEGORY_LABELS = new Map([
