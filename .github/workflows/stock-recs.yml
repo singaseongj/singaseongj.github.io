@@ -466,7 +466,9 @@ jobs:
           GPT_API: ${{ secrets.GPT_API }}
         run: |
           set -Eeuo pipefail
-          node airecommendations.js
+          # The list is optional: when the model or one market's trends are missing, the last list stays
+          # and the rest of the page is still published. The checks below still guard the file.
+          node airecommendations.js || echo "::warning::airecommendations.js failed; keeping the last aiselected.json"
           test -s aiselected.json
           jq -e '.korean_market | length == 10' aiselected.json
           jq -e '.new_york_market | length == 10' aiselected.json
