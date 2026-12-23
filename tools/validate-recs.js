@@ -44,7 +44,9 @@ function scoreDetailProblems({ factors, figures, flags }) {
   }
   if (figures != null && !isPlainObject(figures)) problems.push('figures must be null or an object');
   for (const [name, value] of Object.entries(isPlainObject(figures) ? figures : {})) {
-    if (value !== null && !Number.isFinite(value)) problems.push(`figures.${name} must be a finite number or null, got ${JSON.stringify(value)}`);
+    // loss is true for a company whose earnings per share are negative. Every other figure is a number.
+    const [isKind, kind] = name === 'loss' ? [typeof value === 'boolean', 'true, false'] : [Number.isFinite(value), 'a finite number'];
+    if (value !== null && !isKind) problems.push(`figures.${name} must be ${kind} or null, got ${JSON.stringify(value)}`);
   }
   if (flags != null && !Array.isArray(flags)) problems.push('flags must be null or an array');
   for (const flag of Array.isArray(flags) ? flags : []) {
@@ -68,8 +70,9 @@ function scoreDetailProblems({ factors, figures, flags }) {
  *   present, must be a string or null. score, when present, must be a finite
  *   number from SCORE_MIN to SCORE_MAX (null means the score is unknown).
  * - factors, when present, holds the parts of the score (FACTORS), each a whole
- *   number from 0 to 100 or null; figures holds finite numbers or null; flags
- *   lists marks from FLAGS. Each of the three may also be null.
+ *   number from 0 to 100 or null; figures holds finite numbers or null, and loss
+ *   is true, false or null; flags lists marks from FLAGS. Each of the three may
+ *   also be null.
  * - Names must not repeat within one bucket.
  * - Warnings, which never fail the check: a bucket with fewer than BUCKET_SIZE
  *   items, and a ticker that is listed more than once in one market.
