@@ -116,7 +116,8 @@ function tracker(bars, index) {
       results.push(...tickers.map(ticker => outcome(bars.get(ticker), index, day)).filter(Boolean));
     },
     line() {
-      const percent = (value, digits = 0) => `${(value * 100).toFixed(digits)} %`;
+      if (!results.length) return 'no picks with 20 sessions after them';
+      const percent = (value, digits = 0) => (Number.isFinite(value) ? `${(value * 100).toFixed(digits)} %` : '-');
       const signed = value => `${value >= 0 ? '+' : ''}${percent(value, 2)}`;
       return `excess ${signed(mean(results.map(r => r.excess))).padStart(8)}   beat the index ${percent(mean(results.map(r => Number(r.excess > 0)))).padStart(4)}`
         + `   volatility ${percent(mean(results.map(r => r.vol))).padStart(5)}   worst fall ${percent(mean(results.map(r => r.worst)), 1).padStart(7)}`
@@ -140,7 +141,7 @@ async function main() {
   const cacheFile = path.join(ROOT, FUNDAMENTALS_CACHE_FILE);
   const cache = await readFundamentals(cacheFile);
   const startMs = windowStart(Date.parse(`${from}T00:00:00Z`));
-  const bars = new Map(await Promise.all(symbols.map(async symbol => [symbol, dated(await stockBars(client, symbol, await stockCode(client, symbol, cache), { startMs }))])));
+  const bars = new Map(await Promise.all(symbols.map(async symbol => [symbol, dated(await stockBars(client, symbol, await stockCode(client, symbol, cache), cache, { startMs }))])));
   const stamp = (country, ms) => `${exchangeClock(country, ms).day}0000`;
   const indexes = new Map(await Promise.all(Object.entries(INDEX_CHARTS).map(async ([market, chart]) => {
     const { country } = MARKETS[market];
@@ -170,6 +171,10 @@ Volatility, falls and replacement are the figures to compare; none of this says 
     const replay = Object.fromEntries(LISTS.map(([list]) => [list, tracker(bars, index)]));
     const site = Object.fromEntries(LISTS.map(([list]) => [list, tracker(bars, index)]));
     const sessions = index.days.filter((day, i) => day >= from && i + 1 + HOLD < index.days.length);
+    if (!sessions.length) {
+      console.log(`${market}: no session since ${from} has ${HOLD} sessions after it; pass an earlier --from`);
+      continue;
+    }
     let previous = null;
     let left = 0;
     for (const day of sessions) {

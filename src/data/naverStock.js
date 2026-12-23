@@ -31,8 +31,8 @@ export const NAVER_CONCURRENCY = 10;
 export const NAVER_TIMEOUT_MS = 8000;
 export const NAVER_RETRIES = 2;
 const DEFAULT_BUDGET_MS = 150_000;
-// After this many failures in a row Naver is taken to be down, and the run asks no more. Without
-// it an outage would use up the whole budget with requests that time out.
+// After this many failures in a row a host is taken to be down and is not asked again in the run.
+// Without it an outage would use up the whole budget with requests that time out.
 const MAX_FAILURES_IN_A_ROW = 30;
 
 const HEADERS = {
@@ -204,7 +204,7 @@ export function naverBudgetMs(env = process.env) {
 
 /**
  * A client whose getJson(url) gives the parsed answer, or null when there is none: the request
- * failed after its retries, the stock does not exist (404, 409), the budget is used up, or Naver
+ * failed after its retries, the stock does not exist (404, 409), the budget is used up, or the host
  * failed too often in a row. The budget runs from the creation of the client.
  * fetch, now, sleep, log and the limits can be replaced for tests.
  */
@@ -223,17 +223,15 @@ export function createNaverClient({
   const started = now();
   const stats = { requests: 0, answered: 0, failed: 0, skipped: 0 };
   const waiting = [];
+  const failuresInARow = new Map(); // by host
+  const reported = new Set();
   let active = 0;
-  let failuresInARow = 0;
-  let stopReason = null;
 
   const timeLeft = () => budgetMs - (now() - started);
-  const mayAsk = () => {
-    if (stopReason !== null) return false;
-    if (timeLeft() <= 0) stopReason = `the budget of ${Math.round(budgetMs / 1000)} s is used up`;
-    else if (failuresInARow >= maxFailuresInARow) stopReason = `${failuresInARow} requests failed in a row`;
-    if (stopReason !== null) log(`[NAVER] ${stopReason}; what is left counts as unknown`);
-    return stopReason === null;
+  // Why nothing more is asked of a host, or null while it may be asked.
+  const stopReason = host => {
+    if (timeLeft() <= 0) return `the budget of ${Math.round(budgetMs / 1000)} s is used up`;
+    return (failuresInARow.get(host) ?? 0) >= maxFailuresInARow ? `${maxFailuresInARow} requests to ${host} failed in a row` : null;
   };
 
   async function acquire() {
@@ -248,9 +246,13 @@ export function createNaverClient({
   }
 
   async function ask(url) {
+    const host = new URL(url).hostname;
     for (let attempt = 0; attempt <= retries; attempt += 1) {
       if (attempt > 0) await sleep(retryPauseMs * attempt);
-      if (!mayAsk()) {
+      const reason = stopReason(host);
+      if (reason !== null) {
+        if (!reported.has(reason)) log(`[NAVER] ${reason}; what is left counts as unknown`);
+        reported.add(reason);
         stats.skipped += 1;
         return null;
       }
@@ -260,7 +262,7 @@ export function createNaverClient({
         const res = await doFetch(url, { headers: HEADERS, signal: AbortSignal.timeout(Math.max(1, Math.min(timeoutMs, timeLeft()))) });
         if (res.ok) {
           const data = await res.json();
-          failuresInARow = 0;
+          failuresInARow.delete(host);
           stats.answered += 1;
           return data;
         }
@@ -269,12 +271,12 @@ export function createNaverClient({
       } catch {}
       // "No such stock" is an answer. Another refusal (403) is final too, but it is a failure.
       if (status === 404 || status === 409) {
-        failuresInARow = 0;
+        failuresInARow.delete(host);
         return null;
       }
       if (status !== 0 && status !== 429 && status < 500) break;
     }
-    failuresInARow += 1;
+    failuresInARow.set(host, (failuresInARow.get(host) ?? 0) + 1);
     stats.failed += 1;
     return null;
   }
@@ -335,7 +337,7 @@ export const countryOf = symbol => (krCode(symbol) ? 'KR' : 'US');
 
 /**
  * Naver's code of a stock: the six digits of a Korean symbol, or the code of a US symbol, which
- * is looked up once and then kept for good. null when it is not known.
+ * is looked up once and then kept until it stops working (stockBars). null when it is not known.
  */
 export async function stockCode(client, symbol, cache) {
   const code = krCode(symbol);
@@ -383,8 +385,10 @@ export async function industryNames(client, cache) {
 /**
  * Daily bars of a stock from startMs up to now, in the shape of parseBars, or null. The running
  * session is included, with its price so far. Bars are always asked for and never stored.
+ * For a code it does not know Naver sends an empty list. A stock that moves to another exchange
+ * gets a new code (WMT became WMT.O), so the stored one is forgotten and looked up in the next run.
  */
-export async function stockBars(client, symbol, code, { startMs }) {
+export async function stockBars(client, symbol, code, cache, { startMs }) {
   if (!code) return null;
   const country = countryOf(symbol);
   const nowMs = client.now();
@@ -392,5 +396,7 @@ export async function stockBars(client, symbol, code, { startMs }) {
   const stamp = ms => `${exchangeClock(country, ms).day}0000`;
   const kind = country === 'KR' ? 'domestic' : 'foreign';
   const url = `https://api.stock.naver.com/chart/${kind}/item/${encodeURIComponent(code)}/day?startDateTime=${stamp(startMs)}&endDateTime=${stamp(nowMs + DAY_MS)}`;
-  return parseBars(await client.getJson(url), country, nowMs);
+  const json = await client.getJson(url);
+  if (Array.isArray(json) && !json.length) delete cache.codes[symbol];
+  return parseBars(json, country, nowMs);
 }

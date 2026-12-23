@@ -246,41 +246,38 @@ function isAggressive(row, limits, step = AGGRESSIVE_STEPS[0]) {
 }
 
 /**
- * Up to LIST_SIZE picks from candidates in rank order: first those of the previous file (`keep`, a
- * Set of tickers) that are still in the top KEEP_RANK, then the best others. A list holds one entry
- * per company (companyKey(row)), none of a company in `taken`, and at most MAX_PER_SECTOR of a sector.
+ * Fills a list up to LIST_SIZE picks from candidates in rank order: first those of the previous file
+ * (`keep`, a Set of tickers) that rank in the top KEEP_RANK, then the best others. A list holds one
+ * entry per company (companyKey(row)), none of a company in `taken`, and at most MAX_PER_SECTOR of a
+ * sector. `picks` are chosen already, and `better` candidates rank before the given ones.
  */
-export function pickList(candidates, { keep = new Set(), taken = new Set(), companyKey = row => row.ticker } = {}) {
-  const picks = [];
-  const companies = new Set(taken);
-  const sectors = new Map();
-  const kept = candidates.slice(0, KEEP_RANK).filter(row => keep.has(row.ticker));
+export function pickList(candidates, { keep = new Set(), taken = new Set(), companyKey = row => row.ticker, picks = [], better = 0 } = {}) {
+  const list = [...picks];
+  const kept = candidates.slice(0, Math.max(0, KEEP_RANK - better)).filter(row => keep.has(row.ticker));
   for (const row of [...kept, ...candidates]) {
-    if (picks.length === LIST_SIZE) break;
+    if (list.length === LIST_SIZE) break;
     const company = companyKey(row);
-    const ofSector = row.sector ? sectors.get(row.sector) ?? 0 : 0;
-    if (companies.has(company) || ofSector >= MAX_PER_SECTOR) continue;
-    companies.add(company);
-    if (row.sector) sectors.set(row.sector, ofSector + 1);
-    picks.push(row);
+    if (taken.has(company) || list.some(pick => companyKey(pick) === company)) continue;
+    if (row.sector && list.filter(pick => pick.sector === row.sector).length >= MAX_PER_SECTOR) continue;
+    list.push(row);
   }
-  return picks;
+  return list;
 }
 
-// Ranks the rows that pass the rules and picks from them. While the list is not full, the rows that
-// pass with one rule less are added behind the others, so they only fill the places left.
+// Ranks the rows that pass the rules and picks from them. While the list is not full, it is filled
+// up with the rows that pass with one rule less, which never take the place of a row that needs none.
 function fillList(rows, { steps, passes, rankValue, label, log, ...pickOptions }) {
-  const candidates = [];
+  const ranked = new Set();
   let picks = [];
   for (const step of steps) {
     if (step.note) log(`${label}: ${picks.length} of ${LIST_SIZE} picks; ${step.note}`);
-    const added = rows.filter(row => !candidates.includes(row) && passes(row, step));
+    const added = rows.filter(row => !ranked.has(row) && passes(row, step));
     added.sort((a, b) => rankValue(b) - rankValue(a) || a.ticker.localeCompare(b.ticker));
-    candidates.push(...added);
-    picks = pickList(candidates, pickOptions);
-    if (picks.length === LIST_SIZE) break;
+    picks = pickList(added, { ...pickOptions, picks, better: ranked.size });
+    if (picks.length === LIST_SIZE) return picks;
+    for (const row of added) ranked.add(row);
   }
-  if (picks.length < LIST_SIZE) log(`${label}: only ${picks.length} of ${LIST_SIZE} picks`);
+  log(`${label}: only ${picks.length} of ${LIST_SIZE} picks`);
   return picks;
 }
 

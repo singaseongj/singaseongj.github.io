@@ -198,7 +198,7 @@ export async function buildMarketTables(members, { client, cache, attentionOf = 
   const each = async ask => new Map(await Promise.all(symbols.map(async symbol => [symbol, await ask(symbol)])));
   const startMs = windowStart(client.now());
   const codes = await each(symbol => stockCode(client, symbol, cache));
-  const bars = await each(symbol => stockBars(client, symbol, codes.get(symbol), { startMs }));
+  const bars = await each(symbol => stockBars(client, symbol, codes.get(symbol), cache, { startMs }));
   const industries = await industryNames(client, cache);
   const figures = await each(symbol => stockFigures(client, symbol, codes.get(symbol), cache));
 
@@ -243,12 +243,11 @@ const round = value => (isNumber(value) ? Math.round(value * 100) / 100 : null);
  */
 export function marketTrends(rows, { companyKey = row => row.ticker, nameOf = row => row.name } = {}) {
   const measured = rows.filter(row => row.ret20 !== null);
-  const companies = new Set();
-  const leaders = rows
-    .filter(row => row.trend !== null)
-    .sort((a, b) => b.trend - a.trend || a.ticker.localeCompare(b.ticker))
-    .filter(row => !companies.has(companyKey(row)) && companies.add(companyKey(row)))
-    .slice(0, LEADERS);
+  const leaders = new Map(); // company -> its best row
+  for (const row of rows.filter(entry => entry.trend !== null).sort((a, b) => b.trend - a.trend || a.ticker.localeCompare(b.ticker))) {
+    if (leaders.size === LEADERS) break;
+    if (!leaders.has(companyKey(row))) leaders.set(companyKey(row), row);
+  }
   return {
     session: measured.map(row => row.day).sort().at(-1) ?? null,
     members: rows.length,
@@ -258,7 +257,7 @@ export function marketTrends(rows, { companyKey = row => row.ticker, nameOf = ro
     sectors: [...sectorMedians(rows)]
       .sort(([a, x], [b, y]) => y.ret20 - x.ret20 || a.localeCompare(b))
       .map(([name, sector]) => ({ name, members: sector.members, ret20: round(sector.ret20), ret60: round(sector.ret60) })),
-    leaders: leaders.map(row => ({
+    leaders: [...leaders.values()].map(row => ({
       name: nameOf(row),
       ticker: row.ticker,
       sector: row.sector,

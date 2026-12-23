@@ -233,12 +233,15 @@ test('once the time budget is used up nothing more is asked, and what is left is
   assert.deepEqual(logs, ['[NAVER] the budget of 1 s is used up; what is left counts as unknown']);
 });
 
-test('after many failures in a row the run asks no more, and one answer resets the count', async () => {
-  const down = setup(() => answer(403), { maxFailuresInARow: 4, concurrency: 1 });
-  const answers = await Promise.all(Array.from({ length: 9 }, () => down.client.getJson('https://x/')));
-  assert.ok(answers.every(value => value === null));
+test('after many failures in a row a host is not asked again, and one answer resets the count', async () => {
+  const down = setup(url => answer(url.includes('//codes/') ? 403 : 200, {}), { maxFailuresInARow: 4, concurrency: 1 });
+  const ask = host => Promise.all(Array.from({ length: 9 }, () => down.client.getJson(`https://${host}/`)));
+  assert.ok((await ask('codes')).every(value => value === null));
   assert.equal(down.calls.length, 4);
-  assert.match(down.logs[0], /4 requests failed in a row/);
+  assert.equal(down.client.stats.skipped, 5);
+  // The other host is still asked: Korean bars do not need the search for US codes.
+  assert.ok((await ask('charts')).every(value => value !== null));
+  assert.deepEqual(down.logs, ['[NAVER] 4 requests to codes failed in a row; what is left counts as unknown']);
   const shaky = setup((url, n) => (n % 4 === 0 ? answer(200, {}) : answer(403)), { maxFailuresInARow: 4, concurrency: 1 });
   await Promise.all(Array.from({ length: 12 }, () => shaky.client.getJson('https://x/')));
   assert.equal(shaky.calls.length, 12);
@@ -306,8 +309,8 @@ test('a failed request leaves the figures unknown and writes nothing into the ca
   const { client } = setup(() => { throw new Error('offline'); });
   assert.equal(await stockFigures(client, 'AAPL', 'AAPL.O', cache), null);
   assert.equal(await stockFigures(client, 'NOPE', null, cache), null);
-  assert.equal(await stockBars(client, 'AAPL', 'AAPL.O', { startMs: NOW - DAY }), null);
-  assert.equal(await stockBars(client, 'NOPE', null, { startMs: NOW - DAY }), null);
+  assert.equal(await stockBars(client, 'AAPL', 'AAPL.O', cache, { startMs: NOW - DAY }), null);
+  assert.equal(await stockBars(client, 'NOPE', null, cache, { startMs: NOW - DAY }), null);
   assert.deepEqual(await industryNames(client, cache), {});
   assert.deepEqual(cache, emptyCache());
 });
@@ -322,14 +325,25 @@ test('US figures are asked for by their Naver code', async () => {
 test('bars are asked for from the start day to a day ahead, every time', async () => {
   const { client, calls } = setup(() => answer(200, [{ localDate: '20261223', closePrice: 100, accumulatedTradingVolume: 5 }]));
   const startMs = Date.parse('2025-11-23T11:30:00Z');
-  assert.deepEqual((await stockBars(client, '005930.KS', '005930', { startMs })).c, [100]);
-  await stockBars(client, '005930.KS', '005930', { startMs });
-  await stockBars(client, 'AAPL', 'AAPL.O', { startMs });
+  assert.deepEqual((await stockBars(client, '005930.KS', '005930', emptyCache(), { startMs })).c, [100]);
+  await stockBars(client, '005930.KS', '005930', emptyCache(), { startMs });
+  await stockBars(client, 'AAPL', 'AAPL.O', emptyCache(), { startMs });
   assert.deepEqual(calls.map(call => call.url), [
     'https://api.stock.naver.com/chart/domestic/item/005930/day?startDateTime=202511230000&endDateTime=202612240000',
     'https://api.stock.naver.com/chart/domestic/item/005930/day?startDateTime=202511230000&endDateTime=202612240000',
     'https://api.stock.naver.com/chart/foreign/item/AAPL.O/day?startDateTime=202511230000&endDateTime=202612240000',
   ]);
+});
+
+test('a stored code that Naver no longer knows is forgotten, but not when the request fails', async () => {
+  const startMs = NOW - DAY;
+  const cache = { ...emptyCache(), codes: { WMT: 'WMT', AAPL: 'AAPL.O' } };
+  assert.equal(await stockBars(setup(() => answer(500)).client, 'AAPL', 'AAPL.O', cache, { startMs }), null);
+  assert.equal(await stockBars(setup(() => answer(200, [])).client, 'WMT', 'WMT', cache, { startMs }), null);
+  assert.deepEqual(cache.codes, { AAPL: 'AAPL.O' });
+  // The next run looks it up again.
+  const { client } = setup(() => answer(200, { items: [{ code: 'WMT', reutersCode: 'WMT.O', nationCode: 'USA' }] }));
+  assert.equal(await stockCode(client, 'WMT', cache), 'WMT.O');
 });
 
 test('industry names are asked for again after 20 hours, and old ones stand in for a failed request', async () => {

@@ -120,7 +120,7 @@ test('when Naver does not answer, every market keeps its picks with fresh prices
     }
   }
   assert.deepEqual(trends.markets, { KOSPI: { session: '2026-12-22', measured: 199, stale: true } });
-  assert.match(log, /requests failed in a row; what is left counts as unknown/);
+  assert.match(log, /30 requests to api\.stock\.naver\.com failed in a row; what is left counts as unknown/);
   assert.match(log, /S&P 500: only 0 of \d+ members have current bars; the previous picks are kept without a score/);
 });
 

@@ -273,6 +273,20 @@ test('a list that is not full gives up its rules in a fixed order, and says so',
   ]);
 });
 
+test('a previous pick that needs a dropped rule does not take the place of one that needs none', () => {
+  const calm = [scored('calm1'), scored('calm2')];
+  const wild = Array.from({ length: 6 }, (_, i) => scored(`wild${i + 1}`, { vol60: 90, composite: 0.9 - i / 100 }));
+  const previous = { safe: ['wild6', 'wild5', 'wild4', 'wild3', 'wild2'].map(ticker => ({ ticker })) };
+  const { safe } = selectLists([...calm, ...wild, ...filler(20, 30)], US, { previous });
+  assert.deepEqual(tickers(safe), ['calm1', 'calm2', 'wild2', 'wild3', 'wild4']);
+  // The rank counts all candidates: with eleven better ones only the first of these is in the top 12.
+  const added = Array.from({ length: 3 }, (_, i) => scored(`late${i + 1}`));
+  assert.deepEqual(tickers(pickList(added, { keep: new Set(['late1']), better: 11 })), ['late1', 'late2', 'late3']);
+  assert.deepEqual(tickers(pickList(added, { keep: new Set(['late3']), better: 9 })), ['late3', 'late1', 'late2']);
+  assert.deepEqual(tickers(pickList(added, { keep: new Set(['late3']), better: 10 })), ['late1', 'late2', 'late3']);
+  assert.deepEqual(tickers(pickList(added, { keep: new Set(['late3']), better: 30 })), ['late1', 'late2', 'late3']);
+});
+
 test('the Korean size limit is widened from 40 to 60 members', () => {
   const rows = Array.from({ length: 100 }, (_, i) => scored(`m${i + 1}`, { marketCap: (100 - i) * 1e12, ret20: i < 40 || i === 60 ? 50 : 5, composite: i === 60 ? 0.9 : 0.5 }));
   const { safe } = selectLists(rows, KOSPI);
