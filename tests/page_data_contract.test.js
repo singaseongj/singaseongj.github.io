@@ -248,14 +248,14 @@ const MARKET_INDEX_FIELDS = {
   stale: [value => typeof value === 'boolean', 'true or false'],
   source: [value => MARKET_INDEX_SOURCES.includes(value), `one of ${MARKET_INDEX_SOURCES.join(', ')}`],
 };
-const isDay = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(value));
-// Fields that an item may also have. A file written before they existed has none of them.
-const MARKET_INDEX_TREND_FIELDS = {
+// Figures from daily closes, as in src/build.js. A file written before 2026-12-23 has none of
+// them, so an item has either all of them or none.
+const MARKET_INDEX_FIGURES = {
   ret20: [isNumberOrNull, 'a number or null'],
   ret60: [isNumberOrNull, 'a number or null'],
-  high52: [isNumberOrNull, 'a number or null'],
-  high52Date: [value => value === null || isDay(value), 'a YYYY-MM-DD date or null'],
-  fromHigh: [value => value === null || (Number.isFinite(value) && value <= 0), 'a number of at most 0 or null'],
+  high52: [value => value === null || (typeof value === 'number' && value > 0), 'a number above 0 or null'],
+  high52Date: [value => value === null || /^\d{4}-\d{2}-\d{2}$/.test(value), 'a YYYY-MM-DD date or null'],
+  fromHigh: [value => value === null || (typeof value === 'number' && value <= 0), 'a number of 0 or less, or null'],
 };
 
 test('data/market-indexes.json: lastUpdated parses, items are the four keys in order, each with the contract fields and types', () => {
@@ -278,26 +278,23 @@ test('data/market-indexes.json: lastUpdated parses, items are the four keys in o
       v.push(`${where} must be an object`);
       return;
     }
-    for (const [field, [check, expected]] of Object.entries(MARKET_INDEX_FIELDS)) {
+    const hasFigures = Object.keys(MARKET_INDEX_FIGURES).some(field => Object.hasOwn(item, field));
+    const contract = hasFigures ? { ...MARKET_INDEX_FIELDS, ...MARKET_INDEX_FIGURES } : MARKET_INDEX_FIELDS;
+    for (const [field, [check, expected]] of Object.entries(contract)) {
       if (!Object.hasOwn(item, field)) {
         v.push(`${where}.${field} is missing`);
       } else if (!check(item[field])) {
         v.push(`${where}.${field} must be ${expected}, got ${JSON.stringify(item[field])}`);
       }
     }
-    for (const [field, value] of Object.entries(item)) {
-      if (Object.hasOwn(MARKET_INDEX_FIELDS, field)) continue;
-      if (!Object.hasOwn(MARKET_INDEX_TREND_FIELDS, field)) {
-        v.push(`${where}.${field} is not a contract field`);
-        continue;
-      }
-      const [check, expected] = MARKET_INDEX_TREND_FIELDS[field];
-      if (!check(value)) v.push(`${where}.${field} must be ${expected}, got ${JSON.stringify(value)}`);
+    for (const field of Object.keys(item)) {
+      if (!Object.hasOwn(contract, field)) v.push(`${where}.${field} is not a contract field`);
     }
   });
   assertNoViolations('data/market-indexes.json', v);
 });
 
+const isDay = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(value));
 const isCount = value => Number.isInteger(value) && value >= 0;
 // Same fields as the build contract in src/build.js.
 const TREND_MARKET_FIELDS = {
@@ -319,8 +316,9 @@ test('data/market-trends.json: lastUpdated parses, and each market has its sessi
   const trends = readJson(TRENDS_FILE);
   const v = [];
   if (!isParsableDate(trends.lastUpdated)) v.push(`lastUpdated must parse as a date, got ${JSON.stringify(trends.lastUpdated)}`);
+  // It is empty when no market could be measured and no earlier entry exists. The page then hides 업종 흐름.
+  if (!isPlainObject(trends.markets)) v.push('markets must be an object');
   const markets = isPlainObject(trends.markets) ? Object.entries(trends.markets) : [];
-  if (!markets.length) v.push('markets must be an object with at least one market');
   for (const [market, entry] of markets) {
     if (!MARKET_INDEX_KEYS.includes(market)) v.push(`${market} is not a market of the page`);
     if (!isPlainObject(entry)) {

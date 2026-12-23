@@ -334,11 +334,11 @@ test('market-indexes.json may carry the 20-day, 60-day and 52-week-high fields, 
   // Unknown values are null, a file can hold them for some items only, and the older file has none of them.
   const unknown = Object.fromEntries(Object.keys(INDEX_TREND_FIELDS).map(field => [field, null]));
   assert.equal(await sourceLine(rel, withFields(unknown, 2)), '[build] data/market-indexes.json: ok - 4 items');
-  const bad = await sourceLine(rel, withFields({ ret20: '11.2', high52Date: '22 June 2026', fromHigh: 3.5 }, 1));
+  const bad = await sourceLine(rel, withFields({ ret20: '11.2', high52Date: 'last June', fromHigh: '-3.5' }, 1));
   assert.ok(bad.startsWith('[build] warning: data/market-indexes.json: invalid - '), bad);
   assert.match(bad, /items\[0\]\.ret20 must be a finite number or null, got "11\.2"/);
-  assert.match(bad, /items\[0\]\.high52Date must be a YYYY-MM-DD date or null/);
-  assert.match(bad, /items\[0\]\.fromHigh must be a finite number of at most 0, or null, got 3\.5/);
+  assert.match(bad, /items\[0\]\.high52Date must be a date string or null/);
+  assert.match(bad, /items\[0\]\.fromHigh must be a finite number or null, got "-3\.5"/);
   assert.match(await sourceLine(rel, withFields({ ret120: 1 }, 1)), /items\[0\]\.ret120 is not a contract field/);
 });
 
