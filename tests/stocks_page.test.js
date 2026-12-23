@@ -18,6 +18,12 @@ const RUNTIME_IDS = new Map([
   // ['example-id', 'Created by renderSomething() with document.createElement; never in the markup.'],
 ]);
 
+// Files that a publish writes and that the page can do without, so a checkout may lack them until the first
+// publish that writes them. Each entry gives its reason and is checked against the build's list of data files.
+const OPTIONAL_FILES = new Map([
+  ['data/market-trends.json', 'Written by fetchStockInfo.js with recommendations.json. Without it the page hides 업종 흐름.'],
+]);
+
 const AD_LOADER = 'pagead2.googlesyndication.com/pagead/js/adsbygoogle.js';
 const DATE_PLACEHOLDER = '{{CURRENT_DATE}}';
 
@@ -158,9 +164,21 @@ for (const raw of localFetchPaths) {
   test(`rule 3: fetch("${raw}") refers to a file in the repository`, async () => {
     const relPath = fetchFilePath(raw);
     assert.notEqual(relPath, '', `fetch("${raw}") has an empty path`);
-    assert.ok(await isRepoFile(relPath), `fetch("${raw}") points to "${relPath}", which is not a file in the repository`);
+    assert.ok(
+      await isRepoFile(relPath) || OPTIONAL_FILES.has(relPath),
+      `fetch("${raw}") points to "${relPath}", which is not a file in the repository, and is not an optional file`
+    );
   });
 }
+
+test('rule 3: every optional file has a reason, is still fetched, and is one of the data files that src/build.js checks', async () => {
+  const build = await readFile(path.join(REPO_ROOT, 'src', 'build.js'), 'utf8');
+  for (const [file, reason] of OPTIONAL_FILES) {
+    assert.ok(typeof reason === 'string' && reason.trim() !== '', `OPTIONAL_FILES entry "${file}" needs a reason`);
+    assert.ok(localFetchPaths.map(fetchFilePath).includes(file), `OPTIONAL_FILES entry "${file}" is no longer fetched; remove it`);
+    assert.ok(build.includes(`{ file: '${file}', validate: `), `src/build.js does not check "${file}"`);
+  }
+});
 
 // ---------------------------------------------------------------------------
 // Rule 4: the AdSense loader appears at most once

@@ -41,7 +41,7 @@ test('recommendations.json: lastUpdated parses and each market has safe and aggr
   if (!isParsableDate(rec.lastUpdated)) {
     v.push(`lastUpdated must parse as a date, got ${JSON.stringify(rec.lastUpdated)}`);
   }
-  const markets = Object.keys(rec).filter(key => key !== 'lastUpdated');
+  const markets = Object.keys(rec).filter(key => key !== 'lastUpdated' && key !== 'scoreVersion');
   if (markets.length === 0) v.push('no market keys found (expected KOSPI, KOSDAQ, S&P 500, NASDAQ 100)');
 
   for (const market of markets) {
@@ -73,6 +73,77 @@ test('recommendations.json: lastUpdated parses and each market has safe and aggr
     }
   }
   assertNoViolations('recommendations.json', v);
+});
+
+// Fields that a pick carries since 매력점수 v2 (top level "scoreVersion": 2). An older file has none of them.
+const FACTOR_KEYS = ['trend', 'value', 'stability', 'attention'];
+const FIGURE_KEYS = ['ret60', 'fromHigh', 'vol60', 'marketCap', 'per', 'forwardPer', 'pbr', 'dividendYield', 'targetUpside', 'sectorRet20'];
+const FLAGS = ['hot', 'new'];
+
+// Violations of the v2 fields, or [] for a file without scoreVersion.
+// factors and figures are objects, or null for a market that could not be measured in this run.
+function scoreV2Violations(rec) {
+  if (!Object.hasOwn(rec, 'scoreVersion')) return [];
+  const v = [];
+  if (rec.scoreVersion !== 2) v.push(`scoreVersion must be the number 2, got ${JSON.stringify(rec.scoreVersion)}`);
+  for (const market of Object.keys(rec).filter(key => isPlainObject(rec[key]))) {
+    for (const bucket of ['safe', 'aggressive']) {
+      (Array.isArray(rec[market][bucket]) ? rec[market][bucket] : []).forEach((item, i) => {
+        const where = `${market}.${bucket}[${i}]`;
+        const { factors, figures, flags } = item ?? {};
+        if (factors !== null && !isPlainObject(factors)) v.push(`${where}.factors must be an object or null, got ${JSON.stringify(factors)}`);
+        if (isPlainObject(factors)) {
+          for (const key of FACTOR_KEYS) {
+            const value = factors[key];
+            if (value !== null && !(Number.isInteger(value) && value >= 0 && value <= 100)) {
+              v.push(`${where}.factors.${key} must be a whole number from 0 to 100 or null, got ${JSON.stringify(value)}`);
+            }
+          }
+        }
+        if (figures !== null && !isPlainObject(figures)) v.push(`${where}.figures must be an object or null, got ${JSON.stringify(figures)}`);
+        if (isPlainObject(figures)) {
+          for (const key of FIGURE_KEYS) {
+            if (figures[key] !== null && !Number.isFinite(figures[key])) {
+              v.push(`${where}.figures.${key} must be a finite number or null, got ${JSON.stringify(figures[key])}`);
+            }
+          }
+        }
+        if (!Array.isArray(flags) || flags.some(flag => !FLAGS.includes(flag))) {
+          v.push(`${where}.flags must be an array of ${FLAGS.join(' and ')}, got ${JSON.stringify(flags)}`);
+        }
+      });
+    }
+  }
+  return v;
+}
+
+test('recommendations.json: with scoreVersion 2, every pick has factors, figures and flags of the types the page reads', () => {
+  assertNoViolations('recommendations.json', scoreV2Violations(readJson('recommendations.json')));
+
+  // The committed file can be one from before v2, so the check itself is tested on fixtures too.
+  const figures = Object.fromEntries(FIGURE_KEYS.map(key => [key, 1.5]));
+  const pick = (fields = {}) => ({
+    name: 'A', ticker: 'A', factors: { trend: 73, value: null, stability: 78, attention: 0 }, figures: { ...figures, per: null }, flags: [], ...fields,
+  });
+  const file = (...items) => ({ scoreVersion: 2, KOSPI: { safe: items, aggressive: [pick({ flags: ['hot', 'new'] })] } });
+  assert.deepEqual(scoreV2Violations(file(pick(), pick({ factors: null, figures: null, flags: [] }))), []);
+  assert.deepEqual(scoreV2Violations({ KOSPI: { safe: [{ name: 'A', ticker: 'A' }], aggressive: [] } }), []);
+  const cases = [
+    [{ factors: undefined }, /factors must be an object or null/],
+    [{ factors: { trend: 73.5, value: 1, stability: 1, attention: 1 } }, /factors\.trend must be a whole number/],
+    [{ factors: { trend: 1, value: 101, stability: 1, attention: 1 } }, /factors\.value must be a whole number/],
+    [{ factors: { trend: 1, value: 1, stability: 1 } }, /factors\.attention must be a whole number/],
+    [{ figures: { ...figures, fromHigh: '-3.1' } }, /figures\.fromHigh must be a finite number or null/],
+    [{ figures: [] }, /figures must be an object or null/],
+    [{ flags: ['HOT'] }, /flags must be an array/],
+    [{ flags: null }, /flags must be an array/],
+  ];
+  for (const [fields, expected] of cases) {
+    const found = scoreV2Violations(file(pick(fields)));
+    assert.equal(found.length, 1, JSON.stringify(found));
+    assert.match(found[0], expected);
+  }
+  assert.match(scoreV2Violations({ ...file(pick()), scoreVersion: '2' })[0], /scoreVersion must be the number 2/);
 });
 
 test('aiselected.json: korean_market and new_york_market each hold 10 well-formed picks', () => {
@@ -177,6 +248,15 @@ const MARKET_INDEX_FIELDS = {
   stale: [value => typeof value === 'boolean', 'true or false'],
   source: [value => MARKET_INDEX_SOURCES.includes(value), `one of ${MARKET_INDEX_SOURCES.join(', ')}`],
 };
+const isDay = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(value));
+// Fields that an item may also have. A file written before they existed has none of them.
+const MARKET_INDEX_TREND_FIELDS = {
+  ret20: [isNumberOrNull, 'a number or null'],
+  ret60: [isNumberOrNull, 'a number or null'],
+  high52: [isNumberOrNull, 'a number or null'],
+  high52Date: [value => value === null || isDay(value), 'a YYYY-MM-DD date or null'],
+  fromHigh: [value => value === null || (Number.isFinite(value) && value <= 0), 'a number of at most 0 or null'],
+};
 
 test('data/market-indexes.json: lastUpdated parses, items are the four keys in order, each with the contract fields and types', () => {
   const mi = readJson('data/market-indexes.json');
@@ -205,9 +285,67 @@ test('data/market-indexes.json: lastUpdated parses, items are the four keys in o
         v.push(`${where}.${field} must be ${expected}, got ${JSON.stringify(item[field])}`);
       }
     }
-    for (const field of Object.keys(item)) {
-      if (!Object.hasOwn(MARKET_INDEX_FIELDS, field)) v.push(`${where}.${field} is not a contract field`);
+    for (const [field, value] of Object.entries(item)) {
+      if (Object.hasOwn(MARKET_INDEX_FIELDS, field)) continue;
+      if (!Object.hasOwn(MARKET_INDEX_TREND_FIELDS, field)) {
+        v.push(`${where}.${field} is not a contract field`);
+        continue;
+      }
+      const [check, expected] = MARKET_INDEX_TREND_FIELDS[field];
+      if (!check(value)) v.push(`${where}.${field} must be ${expected}, got ${JSON.stringify(value)}`);
     }
   });
   assertNoViolations('data/market-indexes.json', v);
+});
+
+const isCount = value => Number.isInteger(value) && value >= 0;
+// Same fields as the build contract in src/build.js.
+const TREND_MARKET_FIELDS = {
+  session: [isDay, 'a YYYY-MM-DD date'],
+  members: [isCount, 'a whole number'],
+  measured: [isCount, 'a whole number'],
+  up20: [isCount, 'a whole number'],
+  medianRet20: [isNumberOrNull, 'a number or null'],
+  sectors: [Array.isArray, 'an array'],
+  leaders: [Array.isArray, 'an array'],
+};
+
+// fetchStockInfo.js writes this file with recommendations.json. A checkout from before the first run that
+// writes it does not have it, and the page then hides 업종 흐름.
+const TRENDS_FILE = 'data/market-trends.json';
+const trendsSkip = fs.existsSync(path.join(ROOT, TRENDS_FILE)) ? false : `${TRENDS_FILE} is not written yet`;
+
+test('data/market-trends.json: lastUpdated parses, and each market has its session, counts and sectors, best 20-day change first', { skip: trendsSkip }, () => {
+  const trends = readJson(TRENDS_FILE);
+  const v = [];
+  if (!isParsableDate(trends.lastUpdated)) v.push(`lastUpdated must parse as a date, got ${JSON.stringify(trends.lastUpdated)}`);
+  const markets = isPlainObject(trends.markets) ? Object.entries(trends.markets) : [];
+  if (!markets.length) v.push('markets must be an object with at least one market');
+  for (const [market, entry] of markets) {
+    if (!MARKET_INDEX_KEYS.includes(market)) v.push(`${market} is not a market of the page`);
+    if (!isPlainObject(entry)) {
+      v.push(`${market} must be an object`);
+      continue;
+    }
+    for (const [field, [check, expected]] of Object.entries(TREND_MARKET_FIELDS)) {
+      if (!check(entry[field])) v.push(`${market}.${field} must be ${expected}, got ${JSON.stringify(entry[field])}`);
+    }
+    if (entry.stale !== undefined && typeof entry.stale !== 'boolean') v.push(`${market}.stale must be true or false when present`);
+    const sectors = Array.isArray(entry.sectors) ? entry.sectors : [];
+    sectors.forEach((sector, i) => {
+      const where = `${market}.sectors[${i}]`;
+      if (typeof sector?.name !== 'string' || !sector.name.trim()) v.push(`${where}.name must be a non-empty string`);
+      if (!isCount(sector?.members) || sector.members < 3) v.push(`${where}.members must be a whole number of at least 3, got ${JSON.stringify(sector?.members)}`);
+      for (const field of ['ret20', 'ret60']) {
+        if (!isNumberOrNull(sector?.[field])) v.push(`${where}.${field} must be a number or null, got ${JSON.stringify(sector?.[field])}`);
+      }
+      if (i > 0 && sectors[i - 1]?.ret20 < sector?.ret20) v.push(`${where} is out of order: ${sectors[i - 1].ret20} before ${sector.ret20}`);
+    });
+    (Array.isArray(entry.leaders) ? entry.leaders : []).forEach((leader, i) => {
+      for (const field of ['name', 'ticker']) {
+        if (typeof leader?.[field] !== 'string' || !leader[field].trim()) v.push(`${market}.leaders[${i}].${field} must be a non-empty string`);
+      }
+    });
+  }
+  assertNoViolations(TRENDS_FILE, v);
 });

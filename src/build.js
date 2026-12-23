@@ -38,6 +38,7 @@ const SOURCES = [
   { file: 'aiselected.json', validate: validateAiSelected },
   { file: 'data/market-news.json', validate: validateItemsFile },
   { file: 'data/market-indexes.json', validate: validateMarketIndexes },
+  { file: 'data/market-trends.json', validate: validateMarketTrends },
   { file: 'stocks/fx_rates/fx_rates.json', validate: validateItemsFile },
 ];
 
@@ -118,6 +119,31 @@ function isParsableDate(value) {
   return typeof value === 'string' && Number.isFinite(Date.parse(value));
 }
 
+// A calendar date such as "2026-12-23".
+function isDay(value) {
+  return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(value));
+}
+
+function isCount(value) {
+  return Number.isInteger(value) && value >= 0;
+}
+
+function isFilledString(value) {
+  return typeof value === 'string' && value.trim() !== '';
+}
+
+// Adds a line to `problems` for each field of `fields` ({ name: [check, expected] }) that `item` lacks or
+// that fails its check. An `optional` field may be left out.
+function checkFields(item, fields, where, problems, { optional = false } = {}) {
+  for (const [field, [check, expected]] of Object.entries(fields)) {
+    if (!Object.hasOwn(item, field)) {
+      if (!optional) problems.push(`${where}.${field} is missing`);
+    } else if (!check(item[field])) {
+      problems.push(`${where}.${field} must be ${expected}, got ${JSON.stringify(item[field])}`);
+    }
+  }
+}
+
 // Same rules as `npm run check:recs` (tools/validate-recs.js), so the build and
 // the validator decide together. Validator errors make the file invalid.
 // Its warnings only show up in the summary.
@@ -141,7 +167,7 @@ function validateItemsFile(data) {
 }
 
 // Contract for data/market-indexes.json (see buildIndexItem in fetchMarketIndexes.js).
-// Each item must have exactly these fields, with these types.
+// Each item must have these fields, with these types.
 const MARKET_INDEX_FIELDS = {
   key: [isString, 'a string'],
   label: [isString, 'a string'],
@@ -154,6 +180,15 @@ const MARKET_INDEX_FIELDS = {
   asOf: [value => value === null || isParsableDate(value), 'a date string or null'],
   stale: [value => typeof value === 'boolean', 'true or false'],
   source: [isString, 'a string'],
+};
+// It may also have these: the change over 20 and 60 sessions and the 52-week high, all from daily closes.
+// A file written before they existed does not have them. No other field is allowed.
+const MARKET_INDEX_TREND_FIELDS = {
+  ret20: [isNumberOrNull, 'a finite number or null'],
+  ret60: [isNumberOrNull, 'a finite number or null'],
+  high52: [isNumberOrNull, 'a finite number or null'],
+  high52Date: [value => value === null || isDay(value), 'a YYYY-MM-DD date or null'],
+  fromHigh: [value => isNumberOrNull(value) && !(value > 0), 'a finite number of at most 0, or null'],
 };
 
 // lastUpdated must parse as a date. items must hold exactly MARKET_KEYS, in that order.
@@ -180,19 +215,67 @@ function validateMarketIndexes(data) {
     if (Object.hasOwn(item, 'key') && item.key !== key) {
       problems.push(`${where}.key must be "${key}", got ${JSON.stringify(item.key)}`);
     }
-    for (const [field, [check, expected]] of Object.entries(MARKET_INDEX_FIELDS)) {
-      if (!Object.hasOwn(item, field)) {
-        problems.push(`${where}.${field} is missing`);
-      } else if (!check(item[field])) {
-        problems.push(`${where}.${field} must be ${expected}, got ${JSON.stringify(item[field])}`);
-      }
-    }
+    checkFields(item, MARKET_INDEX_FIELDS, where, problems);
+    checkFields(item, MARKET_INDEX_TREND_FIELDS, where, problems, { optional: true });
     for (const field of Object.keys(item)) {
-      if (!Object.hasOwn(MARKET_INDEX_FIELDS, field)) problems.push(`${where}.${field} is not a contract field`);
+      if (!Object.hasOwn(MARKET_INDEX_FIELDS, field) && !Object.hasOwn(MARKET_INDEX_TREND_FIELDS, field)) {
+        problems.push(`${where}.${field} is not a contract field`);
+      }
     }
   });
   if (problems.length) return { error: summarizeProblems(problems) };
   return { detail: `${data.items.length} items` };
+}
+
+// Contract for data/market-trends.json, which fetchStockInfo.js writes with recommendations.json. The page
+// reads each market's session date, its stale mark and the name and ret20 of its sectors.
+const MARKET_TREND_FIELDS = {
+  session: [isDay, 'a YYYY-MM-DD date'],
+  members: [isCount, 'a whole number'],
+  measured: [isCount, 'a whole number'],
+  up20: [isCount, 'a whole number'],
+  medianRet20: [isNumberOrNull, 'a finite number or null'],
+  sectors: [Array.isArray, 'an array'],
+  leaders: [Array.isArray, 'an array'],
+};
+const TREND_SECTOR_FIELDS = {
+  name: [isFilledString, 'a non-empty string'],
+  members: [isCount, 'a whole number'],
+  ret20: [isNumberOrNull, 'a finite number or null'],
+  ret60: [isNumberOrNull, 'a finite number or null'],
+};
+
+// lastUpdated must parse as a date, and markets must hold one or more of MARKET_KEYS and nothing else.
+function validateMarketTrends(data) {
+  if (!isPlainObject(data)) return { error: 'expected a JSON object' };
+  const problems = [];
+  if (!isParsableDate(data.lastUpdated)) {
+    problems.push(`lastUpdated must parse as a date, got ${JSON.stringify(data.lastUpdated)}`);
+  }
+  const markets = isPlainObject(data.markets) ? Object.entries(data.markets) : [];
+  if (!markets.length) problems.push('markets must be an object with at least one market');
+  let sectorCount = 0;
+  for (const [key, entry] of markets) {
+    const where = `markets[${JSON.stringify(key)}]`;
+    if (!MARKET_KEYS.includes(key)) {
+      problems.push(`${where} is not a market of the page`);
+      continue;
+    }
+    if (!isPlainObject(entry)) {
+      problems.push(`${where} must be an object`);
+      continue;
+    }
+    checkFields(entry, MARKET_TREND_FIELDS, where, problems);
+    checkFields(entry, { stale: [value => typeof value === 'boolean', 'true or false'] }, where, problems, { optional: true });
+    (Array.isArray(entry.sectors) ? entry.sectors : []).forEach((sector, i) => {
+      sectorCount += 1;
+      if (isPlainObject(sector)) checkFields(sector, TREND_SECTOR_FIELDS, `${where}.sectors[${i}]`, problems);
+      else problems.push(`${where}.sectors[${i}] must be an object`);
+    });
+  }
+  if (problems.length) return { error: summarizeProblems(problems) };
+  const stale = markets.filter(([, entry]) => entry.stale === true).map(([key]) => key);
+  return { detail: `${markets.length} market(s), ${sectorCount} sector(s)${stale.length ? `; stale: ${stale.join(', ')}` : ''}` };
 }
 
 function validateKeywordSnapshot(data) {
