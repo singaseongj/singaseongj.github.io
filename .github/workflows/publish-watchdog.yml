@@ -5,7 +5,8 @@ name: "Stocks: publish watchdog"
 # The publish workflow reports its own failed runs. This workflow covers the case it
 # cannot: runs that never start, or that succeed without new data. It reads the
 # time of the published recommendations and opens the publish-failure issue when
-# they are too old.
+# they are too old. A publish also succeeds when only the AI list could not be made,
+# so the time of that list is read too, and an old one has an issue of its own.
 
 on:
   schedule:
@@ -28,6 +29,7 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: Compare lastUpdated of recommendations.json with the clock
+        id: data
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -48,6 +50,7 @@ jobs:
           echo "recommendations.json lastUpdated: ${updated} (${age_hours} hours ago)"
           if [ "$age_hours" -lt "$MAX_AGE_HOURS" ]; then
             echo "The published data is fresh."
+            echo "fresh=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
@@ -65,3 +68,41 @@ jobs:
               "Check the latest runs of the workflow \"Stocks: build and publish recommendations\" in the Actions tab." \
               "This issue is closed automatically by the next publish that succeeds.")"
           fi
+
+      - name: Compare lastUpdated of aiselected.json with the clock
+        if: ${{ steps.data.outputs.fresh == 'true' }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          # airecommendations.js accepts market data of up to 3 days.
+          MAX_AGE_HOURS: "72"
+        run: |
+          set -euo pipefail
+          updated="$(gh api "repos/${GH_REPO}/contents/aiselected.json" -H 'Accept: application/vnd.github.raw+json' | jq -r '.lastUpdated // empty')"
+          number="$(gh issue list --state open --label ai-list-old --limit 1 --json number --jq '.[0].number // empty')"
+          age="of unknown age"
+          if [ -n "$updated" ]; then
+            age_hours=$(( ($(date -u +%s) - $(date -u -d "$updated" +%s)) / 3600 ))
+            age="${age_hours} hours old"
+          fi
+          echo "aiselected.json is ${age} (lastUpdated: ${updated:-none})"
+          if [ -n "$updated" ] && [ "$age_hours" -lt "$MAX_AGE_HOURS" ]; then
+            echo "The AI list is fresh."
+            if [ -n "$number" ]; then
+              gh issue close "$number" --comment "The AI list is updating again (aiselected.json lastUpdated: ${updated})."
+            fi
+            exit 0
+          fi
+
+          echo "::warning::The AI list is ${age}"
+          if [ -n "$number" ]; then
+            echo "Issue #${number} is open already."
+            exit 0
+          fi
+          gh label create ai-list-old --color FBCA04 --description "The AI list on the stocks page is not updating" --force
+          gh issue create --title "The AI list on the stocks page is not updating" --label ai-list-old --body "$(printf '%s\n' \
+            "The AI list is ${age} (aiselected.json lastUpdated: ${updated:-none}). The limit is ${MAX_AGE_HOURS} hours. The rest of the page is updating." \
+            "" \
+            "Open the latest run of the workflow \"Stocks: build and publish recommendations\" and read the step \"Build AI-selected recommendations\"." \
+            "This issue is closed automatically when the list is new again.")"

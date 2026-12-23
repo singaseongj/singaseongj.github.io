@@ -1,4 +1,17 @@
-// fetchStockInfo.js — improved version with fallbacks and KOSDAQ stocks
+// fetchStockInfo.js
+// Writes recommendations.json (the 안전주 and 공격주 lists of the stock page) and
+// data/market-trends.json. Every run measures all members of the KOSPI 200, the KOSDAQ list, the
+// NASDAQ 100 and the S&P 500 (src/data/marketTable.js), scores them and picks the lists
+// (src/scoring/attractiveness.js), and then adds the prices of the picks (attachPrices).
+// A market that cannot be ranked keeps the picks of the previous file without a score, and so does
+// every market when the run fails (keptLists). Only a market without earlier picks takes some from the
+// pools (rotateFromPools). lastUpdated is the time of the Korean lists: a run that could not rank them leaves it
+// as it was (recommendationsFile).
+//
+// Other programs read recommendations.json: never rename or remove a field, or change what it means.
+//
+//   node fetchStockInfo.js [--force] [--skip-fresh] [--refresh-pools]
+//
 // === ADDITIVE ENHANCEMENT (ESM) ============================================
 // Usage:
 //   node fetchStockInfo.js --enhanced [--force]
@@ -14,10 +27,12 @@ import { existsSync, realpathSync } from 'fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { nowKSTISO } from './utils/time.js';
-import { SCORE_MIN, SCORE_MAX } from './tools/validate-recs.js';
 import { measureSeries, nearestPricedBarIndex, sanitizeReturn } from './src/data/candleMetrics.js';
 import { getCandles } from './src/data/candles.js';
 import { fetchByTickers } from './src/data/quotes.js';
+import { budgetSetting, createNaverClient, exchangeClock, readFundamentals, sessionOpen, writeFundamentals } from './src/data/naverStock.js';
+import { MARKETS, buildMarketTables, loadMembers, marketTrends } from './src/data/marketTable.js';
+import { LIST_SIZE, MARKET_RULES, SCORE_VERSION, coverageProblem, scoreMembers, selectLists } from './src/scoring/attractiveness.js';
 import {
   hasKisCredentials,
   fetchDomesticPriceOnDate,
@@ -110,11 +125,12 @@ try {
 } catch {}
 
 const OUT_FILE = path.resolve(process.cwd(), 'recommendations.json');
+const TRENDS_FILE = path.resolve(process.cwd(), 'data', 'market-trends.json');
+const MEMBERS_DIR = fileURLToPath(new URL('./data/indexes', import.meta.url));
 const MAX_AGE_MS = 6 * 60 * 60 * 1000;
 const ARGS = new Set(process.argv.slice(2));
 const FORCE = ARGS.has('--force');
 const SKIP_FRESH = ARGS.has('--skip-fresh');
-const DELAY_ARG = Number((process.argv.find(a => a.startsWith('--delay=')) || '').split('=')[1]);
 const CACHE_FILE = path.resolve(process.cwd(), 'ticker-cache.json');
 const POOLS_PATH = path.resolve(process.cwd(), 'pools.json');
 const POOLS_TRENDY_PATH = path.resolve(process.cwd(), 'pools-trendy.json');
@@ -145,8 +161,8 @@ const KIS_OVERSEAS_WINDOW_DAYS = Number(process.env.KIS_OVERSEAS_WINDOW_DAYS || 
 const KIS_RECENT_FALLBACK_DAYS = Number(process.env.KIS_RECENT_FALLBACK_DAYS || 3);
 const KIS_BUDGET_MS = Number(process.env.KIS_BUDGET_MS || 25000);
 const KIS_MAX_ERRORS = Number(process.env.KIS_MAX_ERRORS || 6);
-const US_LARGE_CAP_SAFE_THRESHOLD = Number(process.env.US_LARGE_CAP_SAFE_THRESHOLD || 1e11);
-const US_AGGRESSIVE_LARGE_CAP_CUTOFF = Number(process.env.US_AGGRESSIVE_LARGE_CAP_CUTOFF || 2e11);
+// Smallest market cap (USD) of a US 안전주.
+const US_LARGE_CAP_SAFE_THRESHOLD = Number(process.env.US_LARGE_CAP_SAFE_THRESHOLD) || 1e11;
 const KIS_OVERSEAS_HINTS = {
   'BRK-B': 'NYS',
   'BRK-A': 'NYS',
@@ -166,26 +182,20 @@ const KIS_OVERSEAS_HINTS = {
   'SHOP': 'NYS'
 };
 
-// 429-aware delay
+// 429 answers in a row, for the log.
 let consecutive429 = 0;
-function nextDelay() {
-  if (Number.isFinite(DELAY_ARG) && DELAY_ARG > 0) return DELAY_ARG;
-  const base = FORCE ? 500 : 1200;
-  const jitter = Math.floor(Math.random() * (FORCE ? 200 : 800));
-  const penalty = Math.min(consecutive429 * 500, 5000); // back off when throttled
-  return base + jitter + penalty;
-}
 
 // Per-request timeout so one hung connection cannot stall the whole run.
 const FETCH_TIMEOUT_MS = 20_000;
 const RETRYABLE_HTTP_STATUS = new Set([429, 500, 502, 503, 504]);
 
-async function fetchWithRetry(url, options = {}, { retries = 3, base = 800, jitter = true } = {}) {
+// msLeft gives the time that all tries together may still take.
+async function fetchWithRetry(url, options = {}, { retries = 3, base = 800, jitter = true, msLeft = () => Infinity } = {}) {
   let lastErr;
   for (let attempt = 0; attempt <= retries; attempt++) {
     let res;
     try {
-      res = await fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS), ...options });
+      res = await fetch(url, { signal: AbortSignal.timeout(Math.max(1, Math.min(FETCH_TIMEOUT_MS, msLeft()))), ...options });
     } catch (e) {
       lastErr = e; // network error or timeout: retryable
     }
@@ -198,11 +208,43 @@ async function fetchWithRetry(url, options = {}, { retries = 3, base = 800, jitt
     }
     if (attempt < retries) {
       const backoff = base * Math.pow(2, attempt) + (jitter ? Math.floor(Math.random() * base) : 0);
+      if (backoff >= msLeft()) break;
       console.log(`[RETRY] ${attempt + 1}/${retries} after ${backoff}ms`);
       await sleep(backoff);
     }
   }
   throw lastErr;
+}
+
+/**
+ * The time that the price lookups of a run may take together: PRICE_BUDGET_MS, or 120 seconds. The lists
+ * are written after them, and the publish job gives the whole script 420 seconds.
+ * msLeft() is the time left, and spent() is true once nothing more may be asked. wait(work) waits for
+ * work() until it is done or the time is up, whichever comes first.
+ */
+export function createPriceBudget(ms = budgetSetting('PRICE_BUDGET_MS', 120_000)) {
+  const end = Date.now() + ms;
+  let reported = false;
+  const msLeft = () => Math.max(0, end - Date.now());
+  return {
+    msLeft,
+    spent() {
+      if (msLeft() > 0) return false;
+      if (!reported) console.warn(`[PRICE] the budget of ${Math.round(ms / 1000)} s is used up; the lookups that are left are skipped`);
+      reported = true;
+      return true;
+    },
+    async wait(work) {
+      if (this.spent()) return;
+      let timer;
+      const timeUp = new Promise(resolve => { timer = setTimeout(resolve, msLeft()); });
+      try {
+        await Promise.race([work(), timeUp]);
+      } finally {
+        clearTimeout(timer);
+      }
+    },
+  };
 }
 
 function noteStatus(err) {
@@ -216,7 +258,7 @@ function noteStatus(err) {
   }
 }
 
-function createKisGuard(label = 'KIS') {
+function createKisGuard(label, priceBudget) {
   const start = Date.now();
   let errors = 0;
   let aborted = false;
@@ -224,7 +266,7 @@ function createKisGuard(label = 'KIS') {
   const maxErrors = Number.isFinite(KIS_MAX_ERRORS) ? KIS_MAX_ERRORS : 0;
 
   function shouldAbort() {
-    if (aborted) return true;
+    if (aborted || priceBudget.spent()) return true;
     if (maxErrors > 0 && errors >= maxErrors) {
       aborted = true;
       console.warn(`[${label}] aborting after ${errors} errors`);
@@ -245,7 +287,12 @@ function createKisGuard(label = 'KIS') {
   return { shouldAbort, recordError };
 }
 
-async function fetchHistoricalPriceYahoo(ticker, targetDate) {
+// Yahoo writes a US share class with a dash: BRK-B for BRK.B.
+export function yahooSymbol(ticker) {
+  return isKrxTicker(ticker) ? ticker : String(ticker).replace('.', '-');
+}
+
+async function fetchHistoricalPriceYahoo(ticker, targetDate, { msLeft }) {
   const targetMs = targetDate.getTime();
   const period1 = Math.floor((targetMs - PRICE_WINDOW_DAYS * DAY_MS) / 1000);
   const period2 = Math.floor((targetMs + PRICE_WINDOW_DAYS * DAY_MS) / 1000);
@@ -253,8 +300,8 @@ async function fetchHistoricalPriceYahoo(ticker, targetDate) {
     throw new Error('invalid period for historical price');
   }
 
-  const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker)}?interval=1d&period1=${period1}&period2=${period2}`;
-  const res = await fetchWithRetry(url, { headers: HEADERS_JSON });
+  const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(yahooSymbol(ticker))}?interval=1d&period1=${period1}&period2=${period2}`;
+  const res = await fetchWithRetry(url, { headers: HEADERS_JSON }, { msLeft });
   const json = await res.json();
   if (json?.chart?.error) {
     throw new Error(json.chart.error?.description || 'yahoo chart error');
@@ -274,19 +321,16 @@ async function fetchHistoricalPriceYahoo(ticker, targetDate) {
   return { price: closes[bestIdx], timestamp: timestamps[bestIdx] * 1000 };
 }
 
-async function fetchHistoricalPricesYahooBatch(tickers, targetDate) {
-  const unique = [...new Set((tickers || []).filter(Boolean))];
-  if (!unique.length) return {};
-  const queue = unique.slice();
-  const out = {};
+async function fetchHistoricalPricesYahooBatch(tickers, targetDate, priceBudget, out) {
+  const queue = [...new Set((tickers || []).filter(Boolean))];
   const workers = Math.min(Math.max(1, PRICE_HISTORY_CONCURRENCY), queue.length);
 
   async function worker() {
     while (true) {
-      const sym = queue.shift();
+      const sym = priceBudget.spent() ? null : queue.shift();
       if (!sym) break;
       try {
-        const hist = await fetchHistoricalPriceYahoo(sym, targetDate);
+        const hist = await fetchHistoricalPriceYahoo(sym, targetDate, priceBudget);
         if (hist) out[sym] = hist;
       } catch (e) {
         console.warn(`[PRICE] ${sym} 1y lookup failed: ${e.message}`);
@@ -296,7 +340,6 @@ async function fetchHistoricalPricesYahooBatch(tickers, targetDate) {
   }
 
   await Promise.all(Array.from({ length: workers }, worker));
-  return out;
 }
 
 function uniqueValues(values) {
@@ -355,13 +398,14 @@ function pickOverseasDetailForDate(detail, targetDate) {
   return null;
 }
 
-async function fetchHistoricalPricesBatch(tickers, targetDate, cache) {
+// The close nearest to targetDate for every ticker, as { price, timestamp }. Each one is written into `out`
+// as it is found, so the ones found before the price budget ends count.
+async function fetchHistoricalPricesBatch(tickers, targetDate, cache, priceBudget, out) {
   const uniqueTickers = [...new Set((tickers || []).filter(Boolean))];
-  if (!uniqueTickers.length) return {};
-  const out = {};
+  if (!uniqueTickers.length) return;
   const fallback = [];
   const kisEnabled = hasKisCredentials();
-  const kisGuard = createKisGuard('KIS:history');
+  const kisGuard = createKisGuard('KIS:history', priceBudget);
   let cacheDirty = false;
   const cacheRef = cache || {};
 
@@ -484,11 +528,7 @@ async function fetchHistoricalPricesBatch(tickers, targetDate, cache) {
 
   const remaining = uniqueTickers.filter(sym => !out[sym]);
   const fallbackSymbols = uniqueValues([...fallback, ...remaining]);
-  if (fallbackSymbols.length) {
-    const yahoo = await fetchHistoricalPricesYahooBatch(fallbackSymbols, targetDate);
-    Object.assign(out, yahoo);
-  }
-  return out;
+  if (fallbackSymbols.length) await fetchHistoricalPricesYahooBatch(fallbackSymbols, targetDate, priceBudget, out);
 }
 
 function deriveCurrency(ticker) {
@@ -546,31 +586,108 @@ export function lastGoodPriceFields(info, previous, nowMs = Date.now()) {
   return { currentPrice: carriedPrice, currentPriceAsOf: previous.priceAsOf, priceAsOf: previous.priceAsOf };
 }
 
-function normalizeSymbolKey(value) {
-  return String(value ?? '').trim().toUpperCase();
+/**
+ * The newest session ("YYYY-MM-DD") that a price with this time can belong to. Midnight UTC is the stamp
+ * of a daily bar and names its session, also for a US bar from KIS. Any other time belongs to the session
+ * of its day at the exchange once that has opened, and to an earlier session before.
+ */
+export function newestSessionOf(priceAsOf, country) {
+  if (/T00:00:00(?:\.0+)?Z$/.test(priceAsOf)) return priceAsOf.slice(0, 10);
+  const at = Date.parse(priceAsOf);
+  const day = exchangeClock(country, at).day.replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3');
+  return at >= Date.parse(sessionOpen(country, day)) ? day : new Date(Date.parse(day) - DAY_MS).toISOString().slice(0, 10);
 }
 
-async function attachPrices(data, cache) {
-  const tickers = new Set();
-  const capEntries = [];
-  for (const market of Object.keys(data || {})) {
-    for (const bucket of ['safe', 'aggressive']) {
-      const entries = data[market]?.[bucket];
-      if (!Array.isArray(entries)) continue;
-      for (const entry of entries) {
-        if (entry?.ticker) tickers.add(entry.ticker);
-        if (isUsMegaIndexMarket(market) && entry?.ticker && entry?.name) {
-          capEntries.push({ market, name: entry.name, ticker: entry.ticker });
-        }
-      }
-    }
+/**
+ * The price fields that replace those of `info`, or null when its price stays as it is.
+ * lastClose is the pick's last close in the table of its market, { close, day, country }, read in this
+ * run, and previous its item in the previous file. Either can be missing.
+ * - A price that this run looked up stays, unless it is from an earlier session than the last close: a
+ *   provider can be a day behind. Then the last close takes its place, dated like a daily bar.
+ * - Without such a price the last close is taken, or the previous price (lastGoodPriceFields) when
+ *   there is no last close or that price is from a later session.
+ */
+export function settledPriceFields(info, { lastClose = null, previous = null, nowMs = Date.now() } = {}) {
+  const country = lastClose?.country;
+  const asOf = lastClose && sessionOpen(country, lastClose.day);
+  const close = lastClose && { currentPrice: lastClose.close, currentPriceAsOf: asOf, priceAsOf: asOf };
+  if (isValidPrice(Number(info?.currentPrice))) {
+    const isOlder = close && isValidTimestamp(info.currentPriceAsOf) && newestSessionOf(info.currentPriceAsOf, country) < lastClose.day;
+    return isOlder ? close : null;
   }
-  const list = [...tickers].filter(Boolean);
+  const carried = lastGoodPriceFields(info, previous, nowMs);
+  return close && !(carried && newestSessionOf(carried.priceAsOf, country) > lastClose.day) ? close : carried;
+}
+
+// Every pick of the lists, one list after the other.
+const picksOf = data => Object.values(data ?? {}).flatMap(market => ['safe', 'aggressive'].flatMap(list => (Array.isArray(market?.[list]) ? market[list] : [])));
+
+/**
+ * Fills the price fields of every pick: currentPrice with its time (priceAsOf), the price of a year ago
+ * with its day, and the currency. A price that nobody gives is null.
+ * lastCloses holds the last closes of the market tables by ticker. The lookups end with the price
+ * budget. What they have not found by then comes from the last closes and the previous file.
+ */
+async function attachPrices(data, cache, { lastCloses = new Map(), priceBudget = createPriceBudget() } = {}) {
+  const picks = picksOf(data);
+  const list = [...new Set(picks.map(pick => pick.ticker).filter(Boolean))];
   if (!list.length) return;
 
   const now = new Date();
   const previousPrices = await loadPreviousPricesByTicker();
   const cacheRef = cache || {};
+  const priceMap = {}; // from quotes and KIS
+  const lastBars = {}; // for the picks without one: the newest daily bar
+  const yearAgo = {};
+  try {
+    await priceBudget.wait(async () => {
+      await lookUpQuotes(list, priceMap, { now, cacheRef, priceBudget });
+      await fetchHistoricalPricesBatch(list, new Date(now.getTime() - PRICE_LOOKBACK_DAYS * DAY_MS), cacheRef, priceBudget, yearAgo);
+      const missing = list.filter(symbol => !isValidPrice(priceMap[symbol]?.currentPrice));
+      await fetchHistoricalPricesBatch(missing, now, cacheRef, priceBudget, lastBars);
+    });
+  } catch (e) {
+    console.warn('[PRICE] the lookups ended early:', e?.message || e);
+  }
+
+  const isoTime = timestamp => (Number.isFinite(timestamp) ? new Date(timestamp).toISOString() : null);
+  const settled = [];
+  for (const symbol of list) {
+    const info = (priceMap[symbol] ??= {});
+    const previous = previousPrices[symbol];
+    if (!isValidPrice(info.currentPrice) && isValidPrice(Number(lastBars[symbol]?.price))) {
+      info.currentPrice = Number(lastBars[symbol].price);
+      info.currentPriceAsOf = isoTime(lastBars[symbol].timestamp) ?? now.toISOString();
+    }
+    const fields = settledPriceFields(info, { lastClose: lastCloses.get(symbol), previous });
+    if (fields) {
+      Object.assign(info, fields);
+      settled.push(symbol);
+    }
+    if (isValidPrice(Number(yearAgo[symbol]?.price))) {
+      info.price1yAgo = Number(yearAgo[symbol].price);
+      info.price1yDate = isoTime(yearAgo[symbol].timestamp);
+    } else if (isValidPrice(previous?.price1yAgo)) {
+      info.price1yAgo = previous.price1yAgo;
+      info.price1yDate = previous.price1yDate;
+    }
+    info.currency ||= previous?.priceCurrency || deriveCurrency(symbol);
+  }
+  if (settled.length) console.log(`[PRICE] no newer price found for ${settled.length} picks; they show their last close or the previous price: ${settled.join(', ')}`);
+
+  for (const pick of picks) {
+    const info = priceMap[pick.ticker];
+    Object.assign(pick, currentPriceFields(info), {
+      price1yAgo: info?.price1yAgo ?? null,
+      price1yDate: info?.price1yDate ?? null,
+      priceCurrency: info?.currency ?? deriveCurrency(pick.ticker),
+    });
+  }
+}
+
+// Looks up the current price of every symbol in list, from quotes and then from KIS, and writes the
+// price records into priceMap.
+async function lookUpQuotes(list, priceMap, { now, cacheRef, priceBudget }) {
   const kisEnabled = hasKisCredentials();
   let cacheDirty = false;
   let quotes = [];
@@ -579,8 +696,6 @@ async function attachPrices(data, cache) {
   } catch (e) {
     console.warn('[PRICE] failed to fetch quotes:', e.message || e);
   }
-  recordRealMarketCaps(capEntries, quotes);
-  const priceMap = {};
   for (const q of quotes) {
     if (!q?.symbol) continue;
     const info = priceInfoFromQuote(q, now);
@@ -589,7 +704,7 @@ async function attachPrices(data, cache) {
   }
 
   if (kisEnabled) {
-    const kisGuard = createKisGuard('KIS:realtime');
+    const kisGuard = createKisGuard('KIS:realtime', priceBudget);
     for (let idx = 0; idx < list.length; idx++) {
       const symbol = list[idx];
       if (kisGuard.shouldAbort()) {
@@ -754,74 +869,6 @@ async function attachPrices(data, cache) {
     }
   }
 
-  const targetDate = new Date(now.getTime() - PRICE_LOOKBACK_DAYS * DAY_MS);
-  const historical = await fetchHistoricalPricesBatch(list, targetDate, cache);
-  for (const [symbol, info] of Object.entries(historical)) {
-    if (!info) continue;
-    if (!priceMap[symbol]) {
-      priceMap[symbol] = { priceAsOf: now.toISOString(), currency: deriveCurrency(symbol) };
-    }
-    if (isValidPrice(Number(info.price))) priceMap[symbol].price1yAgo = Number(info.price);
-    if (Number.isFinite(info.timestamp)) priceMap[symbol].price1yDate = new Date(info.timestamp).toISOString();
-  }
-
-  const missingCurrent = list.filter(symbol => !isValidPrice(priceMap[symbol]?.currentPrice));
-  if (missingCurrent.length) {
-    const recent = await fetchHistoricalPricesBatch(missingCurrent, now, cache);
-    for (const [symbol, info] of Object.entries(recent)) {
-      if (!info || !isValidPrice(Number(info.price))) continue;
-      if (!priceMap[symbol]) {
-        priceMap[symbol] = { currency: deriveCurrency(symbol) };
-      }
-      const asOf = Number.isFinite(info.timestamp)
-        ? new Date(info.timestamp).toISOString()
-        : now.toISOString();
-      priceMap[symbol].currentPrice = Number(info.price);
-      priceMap[symbol].currentPriceAsOf = asOf;
-      priceMap[symbol].priceAsOf = asOf;
-      if (!priceMap[symbol].currency) priceMap[symbol].currency = deriveCurrency(symbol);
-    }
-  }
-
-  for (const symbol of list) {
-    const previous = previousPrices[symbol];
-    if (!previous) continue;
-    if (!priceMap[symbol]) {
-      priceMap[symbol] = { currency: previous.priceCurrency || deriveCurrency(symbol) };
-    }
-    // Last-good price: used only when this run found no price for the symbol, and it keeps the previous
-    // run's own priceAsOf. See lastGoodPriceFields.
-    const carried = lastGoodPriceFields(priceMap[symbol], previous);
-    if (carried) Object.assign(priceMap[symbol], carried);
-    if (!isValidPrice(priceMap[symbol].price1yAgo) && isValidPrice(previous.price1yAgo)) {
-      priceMap[symbol].price1yAgo = Number(previous.price1yAgo);
-    }
-    if (!priceMap[symbol].price1yDate && previous.price1yDate) {
-      priceMap[symbol].price1yDate = previous.price1yDate;
-    }
-    if (!priceMap[symbol].currency && previous.priceCurrency) {
-      priceMap[symbol].currency = previous.priceCurrency;
-    }
-  }
-
-  for (const market of Object.keys(data || {})) {
-    for (const bucket of ['safe', 'aggressive']) {
-      const entries = data[market]?.[bucket];
-      if (!Array.isArray(entries)) continue;
-      for (const entry of entries) {
-        const symbol = entry?.ticker;
-        const info = symbol ? priceMap[symbol] : null;
-        const current = currentPriceFields(info);
-        entry.currentPrice = current.currentPrice;
-        entry.priceAsOf = current.priceAsOf;
-        if (!info) continue;
-        if (isValidPrice(info.price1yAgo)) entry.price1yAgo = info.price1yAgo;
-        if (info.price1yDate) entry.price1yDate = info.price1yDate;
-        if (info.currency) entry.priceCurrency = info.currency;
-      }
-    }
-  }
-
   if (cacheDirty) {
     try {
       await saveCache(cacheRef);
@@ -901,24 +948,6 @@ function getMarketMetricsBucket(market) {
   return poolsMetricsRaw?.markets?.[market] || poolsMetricsRaw?.[market] || null;
 }
 
-function metricNamesForMarket(market) {
-  const bucket = getMarketMetricsBucket(market);
-  if (!bucket || typeof bucket !== 'object') return [];
-  return Object.keys(bucket).filter(Boolean);
-}
-
-function topMetricNamesForMarket(market, limit = 40) {
-  return metricNamesForMarket(market)
-    .map((name) => ({
-      name,
-      score: metricScoreForSelection(market, name, 'safe')
-    }))
-    .filter(x => x.name && Number.isFinite(x.score))
-    .sort((a, b) => b.score - a.score || String(a.name).localeCompare(String(b.name)))
-    .slice(0, Math.max(1, limit))
-    .map(x => x.name);
-}
-
 function getMetricsForEntry(market, nameOrTicker) {
   const bucket = getMarketMetricsBucket(market);
   if (!bucket || !nameOrTicker) return null;
@@ -939,478 +968,29 @@ function getMetricsForEntry(market, nameOrTicker) {
   }
   return null;
 }
-function metricScoreFor(market, name) {
-  const metrics = getMetricsForEntry(market, name);
-  if (typeof metrics?.score === 'number') return metrics.score;
-  if (typeof metrics?.score?.total === 'number') return metrics.score.total;
-  if (typeof metrics?.score?.safe === 'number') return metrics.score.safe * 100;
-  return null;
+
+// The pool builder's own score of a pool entry, which ranks the fallback rotation, or null. It is
+// not the 매력점수 and is never published.
+export function poolScore(market, name) {
+  const score = getMetricsForEntry(market, name)?.score;
+  return Number.isFinite(score) ? score : null;
 }
 
-function isUsMegaIndexMarket(market) {
-  const m = String(market || '').toUpperCase();
-  return m === 'S&P 500' || m === 'NASDAQ 100';
-}
-
-// Real market cap only: the positive marketCap recorded on a metrics entry, otherwise null. There is no
-// built-in or guessed cap table. When no real cap exists the market-cap term is absent.
-export function realMarketCap(metrics) {
-  const direct = Number(metrics?.marketCap);
-  return Number.isFinite(direct) && direct > 0 ? direct : null;
-}
-
-// Real market cap for a market entry, or null when none is recorded.
-export function marketCapForName(market, name) {
-  return realMarketCap(getMetricsForEntry(market, name));
-}
-
-// Records each quote's real marketCap on the metrics entry that realMarketCap reads. entries are
-// { market, name, ticker }. Only a positive finite cap is recorded: quote providers report a missing cap as 0
-// (see normalizeQuote in src/data/quotes.js), so 0 is never written, and a real value is never replaced by a
-// missing one. Caps are recorded only for USD listings, because the cap scale in the scores is USD and no FX
-// conversion is made here. Returns how many metrics entries were updated.
-export function recordRealMarketCaps(entries, quotes, lookupMetrics = getMetricsForEntry) {
-  const capBySymbol = new Map();
-  for (const q of quotes || []) {
-    const symbol = normalizeSymbolKey(q?.symbol);
-    const cap = Number(q?.marketCap);
-    if (symbol && Number.isFinite(cap) && cap > 0 && deriveCurrency(symbol) === 'USD') {
-      capBySymbol.set(capKey(symbol), cap);
-    }
-  }
-  let recorded = 0;
-  for (const entry of entries || []) {
-    const cap = capBySymbol.get(capKey(entry?.ticker));
-    if (cap === undefined || !entry?.market || !entry?.name) continue;
-    const metrics = lookupMetrics(entry.market, entry.name) || lookupMetrics(entry.market, entry.ticker);
-    if (!metrics || typeof metrics !== 'object') continue;
-    metrics.marketCap = cap;
-    recorded++;
-  }
-  return recorded;
-}
-
-// Symbol key used to match a quote to an entry. Yahoo writes a share class as BRK-B and the index data may
-// write BRK.B, so the dot is read as a dash on both sides.
-function capKey(value) {
-  return normalizeSymbolKey(value).replace('.', '-');
-}
-
-// Ticker for a metrics key without a search: the static name map (TICKER_MAP plus index names), or a key that
-// is itself a US ticker. Only US keys reach this (see loadRealMarketCapsBeforeSelection).
-function tickerForMetricName(name) {
-  const key = String(name || '').trim();
-  const normalized = normalizeKey(key);
-  const mapped = Object.hasOwn(STATIC_MAP, normalized) ? STATIC_MAP[normalized] : '';
-  if (mapped) return capKey(mapped);
-  return /^[A-Z]{1,5}([.-][A-Z]{1,2})?$/.test(key) ? capKey(key) : '';
-}
-
-// The selection rules read marketCap before attachPrices runs, so the real caps for the metrics keys of the US
-// mega-index markets are looked up first. Only Yahoo is asked, because it is the keyless provider that returns
-// marketCap. KOSPI and KOSDAQ caps are in KRW and are never recorded, so those markets are not looked up.
-// Keys without a known US ticker keep no cap, and the cap terms stay absent for them.
-const CAP_LOOKUP_CHUNK = 100;
-async function loadRealMarketCapsBeforeSelection(markets) {
-  const entries = [];
-  for (const market of markets) {
-    if (!isUsMegaIndexMarket(market)) continue;
-    for (const name of metricNamesForMarket(market)) {
-      const ticker = tickerForMetricName(name);
-      if (ticker) entries.push({ market, name, ticker });
-    }
-  }
-  const tickers = [...new Set(entries.map(e => e.ticker))];
-  const quotes = [];
-  for (let i = 0; i < tickers.length; i += CAP_LOOKUP_CHUNK) {
-    try {
-      quotes.push(...await fetchByTickers(tickers.slice(i, i + CAP_LOOKUP_CHUNK), { prefer: ['yahoo'] }));
-    } catch (e) {
-      console.warn('[MARKET_CAP] lookup failed:', e?.message || e);
-    }
-  }
-  const recordedYahoo = recordRealMarketCaps(entries, quotes);
-  // Keys that Yahoo gave no cap for are looked up in Finnhub (cache first, then the request budget).
-  let recordedFinnhub = 0;
-  try {
-    recordedFinnhub = await recordFinnhubMarketCaps(entries);
-  } catch (e) {
-    console.warn('[MARKET_CAP] Finnhub lookup failed:', e?.message || e);
-  }
-  const recorded = recordedYahoo + recordedFinnhub;
-  console.log(`[MARKET_CAP] real market caps recorded for ${recorded} of ${entries.length} metric entries (Yahoo ${recordedYahoo}, Finnhub ${recordedFinnhub})`);
-  return recorded;
-}
-
-// === Market-cap fallback: Finnhub company profile ==========================
-// Finnhub's profile2 endpoint reports marketCapitalization in millions of the listing currency. It is used only for
-// US mega-index keys that Yahoo gave no cap for. A failed, missing, zero, non-finite or non-USD answer leaves the cap
-// unset and is not cached. No value is ever invented.
-export const FINNHUB_PROFILE_URL = 'https://finnhub.io/api/v1/stock/profile2';
-export const MARKET_CAP_CACHE_FILE = path.resolve(process.cwd(), 'data', 'cache', 'market-caps.json');
-export const MARKET_CAP_TTL_MS = 7 * DAY_MS;
-export const MARKET_CAP_PACE_MS = 1100;
-export const MARKET_CAP_TIMEOUT_MS = 10_000;
-const MARKET_CAP_DEFAULT_MAX_REQUESTS = 300;
-
-// Requests allowed per run, from MARKET_CAP_MAX_REQUESTS. A missing or invalid value gives the default of 300.
-export function marketCapRequestBudget(env = process.env) {
-  const raw = env?.MARKET_CAP_MAX_REQUESTS;
-  if (raw === undefined || String(raw).trim() === '') return MARKET_CAP_DEFAULT_MAX_REQUESTS;
-  const n = Number(raw);
-  return Number.isFinite(n) && n >= 0 ? Math.floor(n) : MARKET_CAP_DEFAULT_MAX_REQUESTS;
-}
-
-// A plain US listing symbol such as AAPL, BRK-B or BRK.B. A symbol with an exchange suffix (.KS, .HK, ...) is not.
-function isPlainUsSymbol(symbol) {
-  return /^[A-Z]{1,5}([.-][A-Z]{1,2})?$/.test(normalizeSymbolKey(symbol));
-}
-
-// Market cap in dollars from a profile2 response, or null. The value is converted only when the currency is USD, or
-// when no currency is given and the symbol is a plain US listing.
-export function marketCapDollarsFromProfile(profile, symbol) {
-  const millions = Number(profile?.marketCapitalization);
-  if (!Number.isFinite(millions) || millions <= 0) return null;
-  const currency = profile?.currency == null ? '' : normalizeSymbolKey(profile.currency);
-  if (currency === '') {
-    if (!isPlainUsSymbol(symbol)) return null;
-  } else if (currency !== 'USD') {
-    return null;
-  }
-  return millions * 1e6;
-}
-
-// The key comes from options.apiKey when given, otherwise from FINNHUB_API_KEY. Returns '' when there is none.
-function resolveFinnhubKey(options = {}) {
-  const key = options.apiKey !== undefined ? options.apiKey : process.env.FINNHUB_API_KEY;
-  return typeof key === 'string' ? key.trim() : '';
-}
-
-async function discardResponseBody(res) {
-  try { await res?.body?.cancel?.(); } catch {}
-}
-
-// One profile2 request. The key is sent only in the X-Finnhub-Token header. Returns { cap, rateLimited }, where cap
-// is dollars or null, and rateLimited is true for a 429.
-async function requestFinnhubProfile(symbol, { apiKey, fetch: doFetch }) {
-  let res;
-  try {
-    res = await doFetch(`${FINNHUB_PROFILE_URL}?symbol=${encodeURIComponent(symbol)}`, {
-      headers: { 'X-Finnhub-Token': apiKey },
-      signal: AbortSignal.timeout(MARKET_CAP_TIMEOUT_MS)
-    });
-  } catch {
-    return { cap: null, rateLimited: false }; // network error or timeout
-  }
-  if (!res?.ok) {
-    await discardResponseBody(res);
-    return { cap: null, rateLimited: res?.status === 429 };
-  }
-  let profile;
-  try {
-    profile = await res.json();
-  } catch {
-    return { cap: null, rateLimited: false };
-  }
-  return { cap: marketCapDollarsFromProfile(profile, symbol), rateLimited: false };
-}
-
-// Market cap in dollars for one US symbol from Finnhub, or null. Returns null without any request when no key is set,
-// and for every failure: non-OK status (429 included), network error, timeout, missing or non-positive value, and a
-// non-USD currency. options.apiKey defaults to FINNHUB_API_KEY, options.fetch defaults to the global fetch.
-export async function fetchFinnhubMarketCap(symbol, options = {}) {
-  const sym = normalizeSymbolKey(symbol);
-  const apiKey = resolveFinnhubKey(options);
-  if (!sym || !apiKey) return null;
-  const { cap } = await requestFinnhubProfile(sym, { apiKey, fetch: options.fetch ?? globalThis.fetch });
-  return cap;
-}
-
-// Cache file: { version: 1, entries: { SYMBOL: { marketCap, fetchedAt } } }. A missing, unreadable or other-version
-// file starts empty.
-export async function readMarketCapCache(file = MARKET_CAP_CACHE_FILE) {
-  try {
-    const parsed = JSON.parse(await fs.readFile(file, 'utf8'));
-    if (parsed?.version === 1 && parsed.entries && typeof parsed.entries === 'object' && !Array.isArray(parsed.entries)) {
-      return { version: 1, entries: { ...parsed.entries } };
-    }
-  } catch {}
-  return { version: 1, entries: {} };
-}
-
-// The cached cap of an entry, or null when it is missing, not a positive number, or not younger than the TTL.
-function freshCachedCap(entry, nowMs) {
-  const cap = Number(entry?.marketCap);
-  const fetchedMs = Date.parse(entry?.fetchedAt);
-  if (!(Number.isFinite(cap) && cap > 0) || !Number.isFinite(fetchedMs)) return null;
-  const age = nowMs - fetchedMs;
-  return age >= 0 && age < MARKET_CAP_TTL_MS ? cap : null;
-}
-
-// Market caps for the given symbols, as a Map of SYMBOL to dollars. A fresh cache entry is used without a request.
-// Other symbols are fetched from Finnhub, at most one request per MARKET_CAP_PACE_MS and at most maxRequests per run.
-// Only successful values are cached. The run stops early on a 429 and logs how many symbols were skipped.
-// Options: apiKey, fetch, cachePath, now, sleep, maxRequests (default from MARKET_CAP_MAX_REQUESTS), log.
-export async function lookupFinnhubMarketCaps(symbols, options = {}) {
-  const log = options.log ?? ((msg) => console.log(msg));
-  const cachePath = options.cachePath ?? MARKET_CAP_CACHE_FILE;
-  const now = options.now ?? (() => Date.now());
-  const sleepFn = options.sleep ?? sleep;
-  const doFetch = options.fetch ?? globalThis.fetch;
-  const maxRequests = Number.isFinite(options.maxRequests)
-    ? Math.max(0, Math.floor(options.maxRequests))
-    : marketCapRequestBudget();
-  const apiKey = resolveFinnhubKey(options);
-
-  const wanted = [...new Set((symbols || []).map(normalizeSymbolKey).filter(Boolean))];
-  const cache = await readMarketCapCache(cachePath);
-  const caps = new Map();
-  const toFetch = [];
-  const nowMs = now();
-  for (const sym of wanted) {
-    const entry = Object.hasOwn(cache.entries, sym) ? cache.entries[sym] : undefined;
-    const cached = freshCachedCap(entry, nowMs);
-    if (cached !== null) caps.set(sym, cached);
-    else toFetch.push(sym);
-  }
-  if (!toFetch.length) return caps;
-  if (!apiKey) {
-    log('[market-caps] FINNHUB_API_KEY not set; skipping cap lookup');
-    return caps;
-  }
-
-  let requests = 0;
-  let fetchedNew = 0;
-  let dirty = false;
-  let stop = null; // { reason, from }: the index of the first symbol that was not looked up
-  let lastStart = null;
-  for (let i = 0; i < toFetch.length; i++) {
-    if (requests >= maxRequests) {
-      stop = { reason: 'budget', from: i };
-      break;
-    }
-    if (lastStart !== null) {
-      const wait = lastStart + MARKET_CAP_PACE_MS - now();
-      if (wait > 0) await sleepFn(wait);
-    }
-    lastStart = now();
-    requests++;
-    const sym = toFetch[i];
-    const { cap, rateLimited } = await requestFinnhubProfile(sym, { apiKey, fetch: doFetch });
-    if (cap !== null) {
-      caps.set(sym, cap);
-      cache.entries[sym] = { marketCap: cap, fetchedAt: new Date(now()).toISOString() };
-      fetchedNew++;
-      dirty = true;
-    } else {
-      log(`[market-caps] ${sym}: no usable market cap from Finnhub`);
-    }
-    if (rateLimited) {
-      stop = { reason: 'rate-limit', from: i + 1 };
-      break;
-    }
-  }
-
-  if (stop) {
-    const skipped = toFetch.length - stop.from;
-    if (stop.reason === 'budget') log(`[market-caps] request budget of ${maxRequests} reached; skipped ${skipped} symbol(s)`);
-    else log(`[market-caps] Finnhub rate limit (429); stopped early and skipped ${skipped} symbol(s)`);
-  }
-  log(`[market-caps] ${requests} request(s), ${fetchedNew} new value(s)`);
-
-  if (dirty) {
-    try {
-      await fs.mkdir(path.dirname(cachePath), { recursive: true });
-      await writeAtomically(cachePath, JSON.stringify({ version: 1, entries: cache.entries }, null, 2));
-    } catch (e) {
-      log(`[market-caps] could not write cache: ${e?.message || e}`);
-    }
-  }
-  return caps;
-}
-
-// Records Finnhub caps on the US mega-index entries that still have no recorded cap after the Yahoo quotes. Only
-// entries with a metrics object are looked up. The value goes through recordRealMarketCaps, which accepts only a
-// positive finite USD cap. Returns how many metrics entries were updated.
-export async function recordFinnhubMarketCaps(entries, options = {}) {
-  const lookupMetrics = options.lookupMetrics ?? getMetricsForEntry;
-  const missing = [];
-  for (const entry of entries || []) {
-    if (!entry?.market || !entry?.name || !entry?.ticker) continue;
-    // Only US mega-index keys are looked up in Finnhub. KRX listings are never sent.
-    if (!isUsMegaIndexMarket(entry.market) || !isPlainUsSymbol(entry.ticker)) continue;
-    const metrics = lookupMetrics(entry.market, entry.name) || lookupMetrics(entry.market, entry.ticker);
-    if (!metrics || typeof metrics !== 'object' || realMarketCap(metrics) !== null) continue;
-    missing.push(entry);
-  }
-  const symbols = [...new Set(missing.map(e => e.ticker))];
-  if (!symbols.length) return 0;
-  const caps = await lookupFinnhubMarketCaps(symbols, options);
-  const quotes = [...caps].map(([symbol, marketCap]) => ({ symbol, marketCap }));
-  return recordRealMarketCaps(missing, quotes, lookupMetrics);
-}
-
-function isLargeCapSafeCandidate(market, name) {
-  const cap = marketCapForName(market, name);
-  return isUsMegaIndexMarket(market) && cap !== null && cap >= US_LARGE_CAP_SAFE_THRESHOLD;
-}
-
-function isTooLargeForAggressive(market, name) {
-  const cap = marketCapForName(market, name);
-  return isUsMegaIndexMarket(market) && cap !== null && cap >= US_AGGRESSIVE_LARGE_CAP_CUTOFF;
-}
-
-function largeMetricNamesForMarket(market) {
-  if (!isUsMegaIndexMarket(market)) return [];
-  const preferred = market === 'NASDAQ 100'
-    ? ['Microsoft', 'Apple Inc.', 'Amazon', 'NVIDIA Corporation', 'Meta Platforms, Inc.']
-    : ['Apple Inc.', 'Microsoft', 'Amazon', 'NVIDIA Corporation', 'Meta Platforms, Inc.', 'Berkshire Hathaway (B)'];
-  const metricLarge = metricNamesForMarket(market).filter(name => isLargeCapSafeCandidate(market, name));
-  return [...preferred, ...metricLarge];
-}
-
-// Orders items by score, highest first. Items with no score (null) sort last, in their original order.
-function byScoreDescLast(a, b) {
-  const aKnown = Number.isFinite(a.score);
-  const bKnown = Number.isFinite(b.score);
-  if (aKnown !== bKnown) return aKnown ? -1 : 1;
-  if (aKnown && a.score !== b.score) return b.score - a.score;
-  return a.idx - b.idx;
-}
-
-// Selection score for ranking. null means unknown: the entry has no metrics, or no score to start from.
-// It is never replaced by a default base of 50.
-export function metricScoreForSelection(market, name, bucket = 'safe') {
-  const metrics = getMetricsForEntry(market, name);
-  if (!metrics) return null;
-
-  const scoreFromMetrics = metricScoreFor(market, name);
-  const baseScore = Number.isFinite(scoreFromMetrics) ? scoreFromMetrics : deriveRawMetricsScore(metrics);
-  if (!Number.isFinite(baseScore)) return null;
-
-  // Global signals that make ranking more dynamic than a single static score.
-  const naverPopularity = clamp(Number(metrics.naverPopularity) || 0, 0, 1);
-  const naverAsvi = clamp(Number(metrics.naverAsvi) || 0, 0, 1);
-  const naverSpike = clamp(Number(metrics.naverSpike) || 0, 0, 1);
-  const unified = clamp((Number(metrics.unifiedScoreData?.score) || 0) / 100, 0, 1);
-  const adv = normalizeADV(metrics.adv20);
-  // The market-cap term is absent (0) when no real cap is recorded. A guessed cap is never used.
-  const realCap = realMarketCap(metrics);
-  const marketCapScore = realCap !== null ? normalizeMarketCap(realCap) : 0;
-  const sentiment = normalizeSentiment(metrics.sentiment, metrics.posHits, metrics.negHits);
-  const ret20 = normalizeFinancialMetric(metrics.ret20, { min: -10, max: 15 });
-
-  // For S&P 500 / NASDAQ 100, intentionally weight popularity + attention more.
-  if (isUsMegaIndexMarket(market)) {
-    const popularityComposite = (
-      naverPopularity * 0.45 +
-      naverAsvi * 0.20 +
-      naverSpike * 0.15 +
-      sentiment * 0.10 +
-      adv * 0.10
-    );
-    const momentumComposite = (ret20 * 0.60 + unified * 0.40);
-    const safeStabilityBias = bucket === 'safe' ? marketCapScore * 24 : 0;
-    const largeCapAggressivePenalty = bucket === 'aggressive' ? marketCapScore * 18 : 0;
-    const bucketBias = bucket === 'aggressive' ? (momentumComposite * 10) : 0;
-    return baseScore * 0.50 + popularityComposite * 30 + momentumComposite * 15 + safeStabilityBias + bucketBias - largeCapAggressivePenalty;
-  }
-
-  // Other markets keep a conservative blend.
-  const qualityBlend = (unified * 0.40 + sentiment * 0.20 + adv * 0.15 + ret20 * 0.10 + marketCapScore * 0.15);
-  const safeStabilityBias = bucket === 'safe' ? marketCapScore * 10 : 0;
-  return baseScore * 0.75 + qualityBlend * 25 + safeStabilityBias;
-}
-
-
-function deriveRawMetricsScore(metrics) {
-  if (!metrics) return null;
-  if (typeof metrics.score === 'number') return metrics.score;
-  if (typeof metrics.score?.total === 'number') return metrics.score.total;
-  if (typeof metrics.score?.safe === 'number') return metrics.score.safe * 100;
-  return null;
-}
-
-function clamp(num, min, max) {
-  return Math.min(max, Math.max(min, num));
-}
-
-
-function normalizeFinancialMetric(value, { min, max }) {
-  if (!Number.isFinite(value)) return 0.5;
-  const clamped = clamp(value, min, max);
-  return (clamped - min) / (max - min);
-}
-
-function normalizeVolatility(vol) {
-  if (!Number.isFinite(vol)) return 0.5;
-  return clamp(1 - (vol / 0.15), 0, 1);
-}
-
-function normalizeADV(adv) {
-  if (!Number.isFinite(adv) || adv <= 0) return 0.3;
-  const logAdv = Math.log10(adv);
-  return clamp((logAdv - 4) / 3, 0, 1);
-}
-
-function normalizeMarketCap(marketCap) {
-  if (!Number.isFinite(marketCap) || marketCap <= 0) return 0.2;
-  const logCap = Math.log10(marketCap);
-  return clamp((logCap - 9) / 4, 0, 1);
-}
-
-function normalizeNewsCount(rawCount, weightedCount) {
-  const count = Number.isFinite(weightedCount) ? weightedCount : rawCount;
-  if (!Number.isFinite(count) || count === 0) return 0.2;
-
-  if (count < 5) return 0.3;
-  if (count <= 20) return clamp(count / 25, 0.5, 1.0);
-  if (count <= 50) return 0.9;
-  return clamp(100 / count, 0.5, 0.9);
-}
-
-function normalizeSentiment(sentiment, posHits, negHits) {
-  let sentimentScore = 0.5;
-
-  if (Number.isFinite(sentiment)) {
-    sentimentScore = clamp((sentiment + 1) / 2, 0, 1);
-  } else if (Number.isFinite(posHits) && Number.isFinite(negHits)) {
-    const total = posHits + negHits;
-    if (total > 0) {
-      sentimentScore = posHits / total;
-    }
-  }
-
-  return sentimentScore;
-}
-
-function hasMetricValues(metrics) {
-  return Boolean(metrics) && typeof metrics === 'object' && Object.keys(metrics).length > 0;
-}
-
-// The price figures that the score reads from daily bars.
-const CANDLE_FIELDS = ['ret5', 'ret20', 'vol20', 'turnover', 'adv20'];
-
-// Time the fresh bar requests of one run may take in all, so that a slow or throttled provider
-// cannot push the recommendation step past its 420 s limit in the publish job. The picks left
-// when it is used up count as unknown.
-export const FRESH_BARS_BUDGET_MS = Number(process.env.FRESH_BARS_BUDGET_MS || 150_000);
+// Time the requests for daily bars of single picks may take in all. They are made only for the picks
+// of a market whose table could not be measured, so after Naver has already used up its own time,
+// and the step must end within the 420 s it has in the publish job. The picks left count as unknown.
+export const FRESH_BARS_BUDGET_MS = Number(process.env.FRESH_BARS_BUDGET_MS || 30_000);
 const freshBarsSpent = { ms: 0 };
 
 /**
- * Price figures of one pick from daily bars fetched now, as { ret5, ret20, vol20, turnover, adv20 }.
- * A field is null when it cannot be computed, and every field is null when no provider answers,
- * when the bars are not current (measureSeries: a suspended or delisted stock), or when the run's
- * time budget for these requests is used up.
- *
- * The pool metrics file is not used for these: its bars can be days old, and it fills a missing
- * return from the previous run, the sector median or zero. A pick's published score and returns
- * must come from measured prices, or count as unknown.
- * candles, now, budgetMs and spent are for tests. By default the candle reader fetches the bars,
- * and the time is counted against the run's budget.
+ * The 5-day and 20-day return (%) of one pick from daily bars fetched now, as { ret5, ret20 }. Both
+ * are null when no provider answers, when the bars are not current (measureSeries: a suspended or
+ * delisted stock), or when the run's time budget for these requests is used up. The pool metrics
+ * file is not used: its returns can be days old or filled in.
+ * candles, now, budgetMs and spent are for tests.
  */
-export async function measuredPriceMetrics(ticker, { candles = getCandles, now = () => Date.now(), budgetMs = FRESH_BARS_BUDGET_MS, spent = freshBarsSpent } = {}) {
-  const unknown = Object.fromEntries(CANDLE_FIELDS.map(field => [field, null]));
+export async function measuredReturns(ticker, { candles = getCandles, now = () => Date.now(), budgetMs = FRESH_BARS_BUDGET_MS, spent = freshBarsSpent } = {}) {
+  const unknown = { ret5: null, ret20: null };
   if (!ticker) return unknown;
   if (spent.ms >= budgetMs) {
     console.warn(`[RETURNS] ${ticker}: not fetched, the ${Math.round(budgetMs / 1000)} s budget for daily bars is used up`);
@@ -1425,7 +1005,7 @@ export async function measuredPriceMetrics(ticker, { candles = getCandles, now =
     }
     const measured = measureSeries(series, { now: now() });
     if (measured.unknownReason) console.warn(`[RETURNS] ${ticker}: figures unknown (${measured.unknownReason})`);
-    return Object.fromEntries(CANDLE_FIELDS.map(field => [field, Number.isFinite(measured[field]) ? measured[field] : null]));
+    return { ret5: measured.ret5, ret20: measured.ret20 };
   } catch (err) {
     console.warn(`[RETURNS] ${ticker}: no fresh daily bars (${err?.message || err})`);
     return unknown;
@@ -1434,150 +1014,13 @@ export async function measuredPriceMetrics(ticker, { candles = getCandles, now =
   }
 }
 
-/** True when at least one price figure was measured. Without one there is no score. */
-export function hasMeasuredPrices(measured) {
-  return CANDLE_FIELDS.some(field => Number.isFinite(measured?.[field]));
+// A figure rounded to two decimals for the output file, or null.
+function rounded(value) {
+  return typeof value === 'number' && Number.isFinite(value) ? Math.round(value * 100) / 100 : null;
 }
 
-// A return in % rounded to two decimals for the output file, or null.
-function roundedReturn(value) {
-  const clean = sanitizeReturn(value);
-  return clean === null ? null : Math.round(clean * 100) / 100;
-}
-
-// 매력점수 is shown on the SCORE_MIN to SCORE_MAX scale (80-100). The formulas below reach 82 to 99.
-// Attractiveness score (80-100) computed from real metrics. Missing metrics give null (unknown): there is
-// no random or default number, and the score does not depend on the name. Callers rank a null score
-// last and never treat it as zero. seedKey only labels the DEBUG_SCORING output.
-export function recalculateAttractivenessScoreByRegion(market = '', ticker = '', metrics = {}, seedKey = '') {
-  if (!hasMetricValues(metrics)) return null;
-
-  const isKoreanMarket = /^(KOSPI|KOSDAQ)$/i.test(market);
-  if (isKoreanMarket) return calculateKoreanStockScore(metrics, seedKey);
-  return calculateUSStockScore(metrics, seedKey);
-}
-
-function calculateKoreanStockScore(metrics, seedKey = '') {
-  const ret5Score = normalizeFinancialMetric(sanitizeReturn(metrics.ret5), { min: -20, max: 30 });
-  const ret20Score = normalizeFinancialMetric(sanitizeReturn(metrics.ret20), { min: -10, max: 15 });
-  const vol20Score = normalizeVolatility(metrics.vol20);
-  const turnoverScore = normalizeFinancialMetric(metrics.turnover, { min: 0.3, max: 1.5 });
-  const adv20Score = normalizeADV(metrics.adv20);
-
-  const financialComposite = clamp(
-    (ret5Score * 0.30 + ret20Score * 0.30 + vol20Score * 0.15 +
-     turnoverScore * 0.15 + adv20Score * 0.10) / 1.0,
-    0,
-    1
-  );
-
-  const naverPopScore = clamp(metrics.naverPopularity || 0, 0, 1);
-  const naverAsviScore = clamp(metrics.naverAsvi || 0, 0, 1);
-  const naverSpikeBonus = (metrics.naverSpike > 0.5 ? 0.2 : 0) +
-                          (metrics.naverPersist ? 0.15 : 0);
-  const naverCountScore = normalizeNewsCount(metrics.naverCount, null);
-  const naverDataQualityBonus = metrics.naverDataQuality?.confidence
-    ? clamp(metrics.naverDataQuality.confidence * 0.25, 0, 0.25)
-    : 0;
-
-  const naverComposite = clamp(
-    (naverPopScore * 0.40 + naverAsviScore * 0.30 + naverCountScore * 0.15 +
-     naverSpikeBonus * 0.10 + naverDataQualityBonus * 0.05) / 1.0,
-    0,
-    1
-  );
-
-  const newsCountScore = normalizeNewsCount(metrics.rawNewsCount, metrics.newsCount);
-  const newsScoreValue = Number.isFinite(metrics.newsScore)
-    ? clamp(metrics.newsScore, 0, 1)
-    : 0;
-  const sentimentScore = normalizeSentiment(metrics.sentiment, metrics.posHits, metrics.negHits);
-
-  const newsComposite = clamp(
-    (newsCountScore * 0.40 + newsScoreValue * 0.40 + sentimentScore * 0.20) / 1.0,
-    0,
-    1
-  );
-
-  const compositeScore = clamp(
-    (naverComposite * 0.55) +
-    (financialComposite * 0.35) +
-    (newsComposite * 0.10),
-    0,
-    1
-  );
-  // The 0-1 composite is mapped onto the 80-100 display scale. Nothing else is added.
-  const baseScore = 82 + Math.pow(compositeScore, 0.85) * 17;
-  const finalScore = Math.round(clamp(baseScore, SCORE_MIN, SCORE_MAX));
-
-  if (process.env.DEBUG_SCORING === '1') {
-    console.log(`[KR_SCORE] ${seedKey}`);
-    console.log(`  Financial: ${(financialComposite * 100).toFixed(1)}% (35% weight)`);
-    console.log(`  Naver: ${(naverComposite * 100).toFixed(1)}% (55% weight)`);
-    console.log(`  News: ${(newsComposite * 100).toFixed(1)}% (10% weight)`);
-    console.log(`  Composite: ${(compositeScore * 100).toFixed(1)}% -> Final: ${finalScore}`);
-  }
-
-  return finalScore;
-}
-
-function calculateUSStockScore(metrics, seedKey = '') {
-  const naverPopScore = clamp(metrics.naverPopularity || 0, 0, 1);
-  const naverAsviScore = clamp(metrics.naverAsvi || 0, 0, 1);
-  const naverCountScore = normalizeNewsCount(metrics.naverCount, null);
-  const naverComposite = clamp(
-    (naverPopScore * 0.50 + naverAsviScore * 0.35 + naverCountScore * 0.15) / 1.0,
-    0,
-    1
-  );
-
-  const ret5Score = normalizeFinancialMetric(sanitizeReturn(metrics.ret5), { min: -20, max: 30 });
-  const ret20Score = normalizeFinancialMetric(sanitizeReturn(metrics.ret20), { min: -10, max: 15 });
-  const vol20Score = normalizeVolatility(metrics.vol20);
-  const adv20Score = normalizeADV(metrics.adv20);
-  const financialComposite = clamp(
-    (ret5Score * 0.35 + ret20Score * 0.35 + vol20Score * 0.20 + adv20Score * 0.10) / 1.0,
-    0,
-    1
-  );
-
-  const newsCountScore = normalizeNewsCount(metrics.googleNewsCount || metrics.rawNewsCount, metrics.newsCount);
-  const newsScoreValue = Number.isFinite(metrics.newsScore) ? clamp(metrics.newsScore, 0, 1) : 0;
-  const sentimentScore = normalizeSentiment(metrics.sentiment, metrics.posHits, metrics.negHits);
-  const reputationValue = Number.isFinite(metrics.reputationScore) ? clamp(metrics.reputationScore, 0, 1) : 0.5;
-  const newsComposite = clamp(
-    (newsCountScore * 0.30 + newsScoreValue * 0.35 + sentimentScore * 0.20 + reputationValue * 0.15) / 1.0,
-    0,
-    1
-  );
-
-  const compositeScore = clamp(
-    (naverComposite * 0.50) +
-    (financialComposite * 0.35) +
-    (newsComposite * 0.15),
-    0,
-    1
-  );
-  // The 0-1 composite is mapped onto the 80-100 display scale. Nothing else is added.
-  const baseScore = 82 + Math.pow(compositeScore, 0.8) * 17;
-  const finalScore = Math.round(clamp(baseScore, SCORE_MIN, SCORE_MAX));
-
-  if (process.env.DEBUG_SCORING === '1') {
-    console.log(`[US_SCORE] ${seedKey}`);
-    console.log(`  Naver: ${(naverComposite * 100).toFixed(1)}% (50% weight)`);
-    console.log(`  Financial: ${(financialComposite * 100).toFixed(1)}% (35% weight)`);
-    console.log(`  News: ${(newsComposite * 100).toFixed(1)}% (15% weight)`);
-    console.log(`  Composite: ${(compositeScore * 100).toFixed(1)}% -> Final: ${finalScore}`);
-  }
-
-  return finalScore;
-}
-
-function recalculateAttractivenessScore(metrics, seedKey = '') {
-  if (!hasMetricValues(metrics)) return null;
-  return calculateUSStockScore(metrics, seedKey);
-}
-
+// A return in % as rounded, or null. A loss of 100 % or more is a missing close, not a return.
+const roundedReturn = value => rounded(sanitizeReturn(value));
 
 async function writeAtomically(dest, data) {
   const tmp = dest + '.tmp';
@@ -1639,32 +1082,38 @@ async function loadPools() {
   };
 }
 
-// A rotation pick, or a carried-over one, as the output item: the figures of this run are
-// unknown in the fallback (no fresh bars were read), so score, ret5 and ret20 are null.
-function fallbackItem({ name, ticker, sector = null, searchUrl = null }) {
-  return { name, ticker, sector, searchUrl, score: null, ret5: null, ret20: null };
+// The price fields of an item before attachPrices fills them in.
+const noPrices = ticker => ({ currentPrice: null, priceAsOf: null, price1yAgo: null, price1yDate: null, priceCurrency: deriveCurrency(ticker) });
+
+// A pick that this run did not rank, as an item of recommendations.json. Nothing that was measured in
+// an earlier run is shown as today's: its score, returns, parts and figures are null.
+function unrankedItem(market, { name, ticker, sector = null, searchUrl = null }) {
+  return {
+    name, sector, ticker, searchUrl,
+    score: null, ret5: null, ret20: null, factors: null, figures: null, flags: [],
+    reasons: reasonsOf(market, { ticker, name }),
+    ...noPrices(ticker),
+  };
+}
+
+// The usable picks of a list in the previous file, as unranked items.
+function previousItems(market, list) {
+  return (Array.isArray(list) ? list : [])
+    .filter(e => e && typeof e.name === 'string' && e.name.trim() && typeof e.ticker === 'string' && e.ticker.trim())
+    .slice(0, LIST_SIZE)
+    .map(e => unrankedItem(market, { name: e.name, ticker: e.ticker, sector: typeof e.sector === 'string' ? e.sector : null, searchUrl: typeof e.searchUrl === 'string' ? e.searchUrl : null }));
 }
 
 /**
- * The fallback when tryFetchAndEnrich fails: five picks per list rotated from the top of the
- * pools, or the previous file's picks for a market without pool candidates. Pool entries may be
- * names or objects with name and ticker (pools-trendy.json). An entry whose ticker cannot be
- * found from the maps is left out, because every published item needs one. Companies are
- * compared with companyKeyForEntry, so one company is not picked twice in a market. Nothing
- * measured in an earlier run is carried over as today's: see fallbackItem.
+ * Picks for the markets of `pools`, for a market that could not be ranked and has no earlier picks: five
+ * per list, rotated from the top of its pool. Pool entries may be names or objects with name and ticker
+ * (pools-trendy.json). An entry whose ticker cannot be found from the maps is left out, because every
+ * published item needs one, and so is one of KOSPI or KOSDAQ without a Korean ticker. Companies are
+ * compared with companyKeyForEntry, so one company is not picked twice in a market. A market without a
+ * usable entry is left out.
  */
-export function rotateFromPools(pools, prevData, { seed = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' }) } = {}) {
+export function rotateFromPools(pools, { seed = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' }) } = {}) {
   const out = {};
-  for (const [market, buckets] of Object.entries(prevData || {})) {
-    if (market === 'lastUpdated' || !buckets || typeof buckets !== 'object' || Array.isArray(buckets)) continue;
-    out[market] = {};
-    for (const bucket of ['safe', 'aggressive']) {
-      const list = Array.isArray(buckets[bucket]) ? buckets[bucket] : [];
-      out[market][bucket] = list
-        .filter(e => e && typeof e.name === 'string' && e.name.trim() && typeof e.ticker === 'string' && e.ticker.trim())
-        .map(e => fallbackItem({ name: e.name, ticker: e.ticker, sector: typeof e.sector === 'string' ? e.sector : null, searchUrl: typeof e.searchUrl === 'string' ? e.searchUrl : null }));
-    }
-  }
   for (const [market, buckets] of Object.entries(pools || {})) {
     if (!hasAnyCandidates(buckets)) continue;
     const rotated = {};
@@ -1678,7 +1127,8 @@ export function rotateFromPools(pools, prevData, { seed = new Date().toLocaleDat
         const ticker = own ? canonSymbol(own) : symbolForCompanyName(market, name, null);
         const key = companyKeyForEntry(market, entry);
         if (!ticker || !key || chosenKeys.has(key) || candidates.some(c => c.key === key)) return;
-        candidates.push({ name, ticker, key, idx, score: metricScoreForSelection(market, name, bucket) });
+        if (MARKETS[market]?.country === 'KR' && !/^[0-9A-Z]{6}\.K[SQ]$/.test(ticker)) return;
+        candidates.push({ name, ticker, key, idx, score: poolScore(market, name) });
       });
       // Prioritize higher-scoring names, then rotate deterministically within the top window.
       // This avoids selecting too many low-score names when a bucket is large.
@@ -1688,16 +1138,15 @@ export function rotateFromPools(pools, prevData, { seed = new Date().toLocaleDat
         if (sb !== sa) return sb - sa;
         return a.idx - b.idx;
       });
-      const topPoolSize = Math.max(5, Number(process.env.ROTATION_TOP_POOL || 12));
-      const picked = pickDeterministic(candidates.slice(0, topPoolSize), 5, `${seed}:${market}:${bucket}`);
+      const topPoolSize = Math.max(LIST_SIZE, Number(process.env.ROTATION_TOP_POOL || 12));
+      const picked = pickDeterministic(candidates.slice(0, topPoolSize), LIST_SIZE, `${seed}:${market}:${bucket}`);
       for (const c of picked) chosenKeys.add(c.key);
-      rotated[bucket] = picked.map(c => fallbackItem({
+      rotated[bucket] = picked.map(c => unrankedItem(market, {
         name: INDEX_NAME[c.ticker] || c.name,
         ticker: c.ticker,
         sector: INDEX_SECTOR[c.ticker] || null,
       }));
     }
-    // A market whose pool gives no usable pick keeps the previous file's picks.
     if (chosenKeys.size > 0) out[market] = rotated;
   }
   return out;
@@ -1710,9 +1159,11 @@ function hasAnyCandidates(buckets) {
   return (s + a) > 0;
 }
 
+// Leaves out the US markets without picks. KOSPI and KOSDAQ always stay, because other programs read
+// them: with empty lists the file fails its check (tools/validate-recs.js), and the last good one stays.
 function pruneEmptyMarkets(out) {
   for (const m of Object.keys(out)) {
-    if (m === 'lastUpdated') continue;
+    if (m === 'lastUpdated' || MARKETS[m]?.country === 'KR') continue;
     const s = out[m]?.safe?.length || 0;
     const a = out[m]?.aggressive?.length || 0;
     if ((s + a) === 0) delete out[m];
@@ -1728,19 +1179,6 @@ function totalCount(out) {
   return n;
 }
 
-
-// More stable headers
-const HEADERS_HTML = {
-  'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-  'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
-  'Accept-Language': 'ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7',
-  'Accept-Encoding': 'gzip, deflate, br',
-  'Connection': 'keep-alive',
-  'Upgrade-Insecure-Requests': '1',
-  'Sec-Fetch-Dest': 'document',
-  'Sec-Fetch-Mode': 'navigate',
-  'Sec-Fetch-Site': 'none'
-};
 
 const HEADERS_JSON = {
   'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
@@ -1798,35 +1236,6 @@ function normalizeKey(s) {
   t = t.replace(/\s+/g, '').trim();
   return t.toUpperCase();
 }
-
-// Extended static sector mapping (consistent naming)
-const STATIC_SECTORS = {
-  // KOSPI
-  '005930.KS': 'Technology', '000660.KS': 'Technology', '005380.KS': 'Consumer Discretionary',
-  '051910.KS': 'Materials', '035720.KS': 'Communication Services', '035420.KS': 'Communication Services',
-  '005490.KS': 'Materials', '267260.KS': 'Industrials', '012450.KS': 'Industrials',
-  '034020.KS': 'Industrials', '282330.KS': 'Consumer Staples', '000270.KS': 'Consumer Discretionary',
-  '066570.KS': 'Technology', '006400.KS': 'Technology', '086520.KS': 'Materials',
-  '003670.KS': 'Materials', '068270.KS': 'Healthcare', '207940.KS': 'Healthcare',
-
-  // KOSDAQ
-  '247540.KQ': 'Materials', '091990.KQ': 'Healthcare', '278280.KQ': 'Industrials',
-  '058470.KQ': 'Industrials', '035900.KQ': 'Communication Services', '196170.KQ': 'Healthcare',
-  '277810.KQ': 'Industrials', '028300.KQ': 'Healthcare', '358570.KQ': 'Technology',
-  '087010.KQ': 'Healthcare', '263750.KQ': 'Communication Services', '078860.KQ': 'Technology',
-  '035760.KQ': 'Communication Services',
-
-  // US
-  'MSFT': 'Technology', 'AAPL': 'Technology', 'NVDA': 'Technology', 'AMZN': 'Consumer Discretionary',
-  'META': 'Communication Services', 'GOOGL': 'Communication Services', 'TSLA': 'Consumer Discretionary',
-  'NFLX': 'Communication Services', 'SMCI': 'Technology', 'AMD': 'Technology', 'PEP': 'Consumer Staples', 'PLTR': 'Technology',
-  'ARM': 'Technology',
-  'MU': 'Technology', 'PATH': 'Technology', 'CRWD': 'Technology', 'BRK-B': 'Financial Services',
-  'JNJ': 'Healthcare', 'PG': 'Consumer Staples', 'V': 'Financial Services', 'KO': 'Consumer Staples',
-  'NOW': 'Technology', 'LLY': 'Healthcare', 'UBER': 'Technology', 'NRG': 'Utilities',
-  'JPM': 'Financial Services', 'UNH': 'Healthcare', 'MRNA': 'Healthcare', 'ZM': 'Technology',
-  'MDB': 'Technology', 'SNOW': 'Technology'
-};
 
 // ---------- Index lookups (robust) ----------
 let indexes = {};
@@ -1991,20 +1400,6 @@ async function saveCache(cache) {
   }
 }
 
-const SECTOR_TTL_MS = 7 * 24 * 60 * 60 * 1000;
-
-function cacheGetSector(cache, symbol) {
-  const e = cache._sectors?.[symbol];
-  if (!e) return undefined;
-  if (Date.now() - e.ts > SECTOR_TTL_MS) return undefined;
-  return e.value;
-}
-
-function cachePutSector(cache, symbol, sector) {
-  cache._sectors = cache._sectors || {};
-  cache._sectors[symbol] = { value: sector, ts: Date.now() };
-}
-
 function cacheGetSearchUrl(cache, name) {
   const nk = normalizeKey(name);
   const e = cache._searchUrls?.[nk];
@@ -2032,44 +1427,6 @@ function cachePutKisExchange(cache, symbol, exchange) {
   cache._kisExchanges[symbol] = { value: exchange.toUpperCase(), ts: Date.now() };
 }
 
-const looksKorean = s => /[가-힣]/.test(s);
-
-// Improved Naver scraping with multiple patterns
-async function naverSectorKR(symbol) {
-  const m = String(symbol).match(/^(\d{6})\.K[QS]$/);
-  if (!m) return null;
-
-  const code = m[1];
-  const url = `https://finance.naver.com/item/main.naver?code=${code}`;
-
-  try {
-    const res = await fetchWithRetry(url, { headers: HEADERS_HTML });
-    const html = await res.text();
-
-    const patterns = [
-      />업종<\/th>\s*<td[^>]*>([^<]+)/i,
-      />업종명<\/dt>\s*<dd[^>]*>([^<]+)/i,
-      /"sector"\s*:\s*"([^"]+)"/i,
-      /업종\s*<\/span>\s*<span[^>]*>([^<]+)/i
-    ];
-
-    for (const pattern of patterns) {
-      const match = html.match(pattern);
-      if (match && match[1]) {
-        const sector = match[1].trim();
-        if (sector && sector !== '-' && sector !== 'N/A') {
-          console.log(`[NAVER] ${symbol}: ${sector}`);
-          return sector;
-        }
-      }
-    }
-    return null;
-  } catch (e) {
-    console.warn(`[NAVER] ${symbol}: ${e.message}`);
-    return null;
-  }
-}
-
 const buildGoogleSERP = q =>
   `https://www.google.com/search?q=${encodeURIComponent(q)}`;
 
@@ -2093,144 +1450,6 @@ async function fetchSearchUrl(name, cache) {
   return url;
 }
 
-// Improved Yahoo search
-async function yahooSearchSymbol(name, lang, region) {
-  try {
-    const url = `https://query2.finance.yahoo.com/v1/finance/search?q=${encodeURIComponent(name)}&lang=${lang}&region=${region}`;
-    const res = await fetchWithRetry(url, { headers: HEADERS_JSON });
-    return await res.json();
-  } catch (e) {
-    console.warn(`[YAHOO_SEARCH] ${name}: ${e.message}`);
-    throw e;
-  }
-}
-
-// More lenient symbol selection
-function pickSymbol(name, searchJson) {
-  const quotes = searchJson?.quotes || [];
-  if (!quotes.length) return null;
-
-  // For Korean stocks, prioritize KRX
-  if (looksKorean(name)) {
-    const krx = quotes.find(q => /\.K[QS]$/.test(q.symbol));
-    if (krx) return krx.symbol;
-  }
-
-  // Prioritize EQUITY type, fallback to first result
-  const equity = quotes.find(q => q.quoteType === 'EQUITY');
-  if (equity && equity.symbol) return equity.symbol;
-
-  // Just use first result
-  return quotes[0]?.symbol || null;
-}
-
-async function resolveTicker(name, cache) {
-  const raw = String(name);
-  const nk = normalizeKey(raw);
-
-  // 1) If it's literally a KR/US ticker we already know from index or static, pass through (canon form).
-  const maybeTicker = canonSymbol(raw);
-  const isTickerShape = looksLikeTickerShape(maybeTicker);
-  if (isTickerShape) {
-    if (STATIC_MAP[nk]) return canonSymbol(STATIC_MAP[nk]);
-    if (TICKER_MAP[raw]) return canonSymbol(TICKER_MAP[raw]);
-    if (TICKER_MAP[nk]) return canonSymbol(TICKER_MAP[nk]);
-    if (INDEX_SYMBOL_SET.has(maybeTicker) || STATIC_SECTORS[maybeTicker]) return maybeTicker;
-  }
-
-  // 2) Static name->ticker first (your static + index map merged)
-  if (STATIC_MAP[nk]) return canonSymbol(STATIC_MAP[nk]);
-
-  // 3) Cache by normalized key
-  if (cache[nk]) return canonSymbol(cache[nk]);
-
-  // 4) Yahoo fallback (name -> best ticker)
-  try {
-    const lang = looksKorean(raw) ? 'ko-KR' : 'en-US';
-    const region = looksKorean(raw) ? 'KR' : 'US';
-    const data = await yahooSearchSymbol(raw, lang, region);
-    const symbol = canonSymbol(pickSymbol(raw, data));
-    if (!symbol) throw new Error(`Could not resolve ticker for "${raw}"`);
-    cache[nk] = symbol;
-    await saveCache(cache);
-    console.log(`[RESOLVE] ${raw} -> ${symbol}`);
-    return symbol;
-  } catch (e) {
-    console.warn(`[RESOLVE] ${raw}: ${e.message}`);
-    throw e;
-  }
-}
-
-// Sector fetching with index and static mapping priority
-async function fetchSectorByTicker(ticker, cache) {
-  const sym = canonSymbol(ticker);
-
-  // Check cache first
-  const cached = cacheGetSector(cache, sym);
-  if (cached !== undefined) return cached;
-
-  // 0) index sector first
-  if (INDEX_SECTOR[sym]) {
-    cachePutSector(cache, sym, INDEX_SECTOR[sym]);
-    await saveCache(cache);
-    return INDEX_SECTOR[sym];
-  }
-
-  // 1) static mapping
-  if (STATIC_SECTORS[sym]) {
-    const sector = STATIC_SECTORS[sym];
-    cachePutSector(cache, sym, sector);
-    await saveCache(cache);
-    return sector;
-  }
-
-  // 2) NAVER for KR
-  if (/\.K[QS]$/.test(sym)) {
-    const sector = await naverSectorKR(sym).catch(() => null);
-    if (sector) {
-      cachePutSector(cache, sym, sector);
-      await saveCache(cache);
-      return sector;
-    }
-  }
-
-  cachePutSector(cache, sym, null);
-  await saveCache(cache);
-  return null;
-}
-
-async function fetchSector(name, cache) {
-  try {
-    const ticker = await resolveTicker(name, cache);
-    const sector = await fetchSectorByTicker(ticker, cache);
-    return { sector, ticker };
-  } catch (e) {
-    console.warn(`[FETCH_SECTOR] ${name}: ${e.message}`);
-    return { sector: null, ticker: null };
-  }
-}
-
-function inStatic(name) {
-  return !!STATIC_MAP[normalizeKey(name)];
-}
-
-function findMissingStaticMappings(recos) {
-  const missing = new Set();
-  for (const mkt of Object.keys(recos)) {
-    const grp = recos[mkt];
-    if (!grp?.safe || !grp?.aggressive) continue;
-    for (const bucket of ['safe', 'aggressive']) {
-      for (const entry of grp[bucket]) {
-        const name = typeof entry === 'string' ? entry : entry.name;
-        if (!name) continue;
-        // Don’t flag plain tickers; check merged static map
-        if (!looksLikeTicker(name) && !inStatic(name)) missing.add(name);
-      }
-    }
-  }
-  return [...missing];
-}
-
 function sortData(data) {
   const out = {};
   for (const market of Object.keys(data).sort()) {
@@ -2245,20 +1464,6 @@ function sortData(data) {
   return out;
 }
 
-// Throw (instead of exiting) so main() can still run the rotation fallback.
-function ensureNonEmpty(out) {
-  const n = totalCount(out);
-  if (n === 0) {
-    throw new Error('No recommendations produced (all markets empty)');
-  }
-}
-
-function validateRecommendations(out) {
-  if (!out.lastUpdated || totalCount(out) === 0) {
-    throw new Error('Invalid recommendations structure');
-  }
-}
-
 function stripLegalSuffixForDedup(name) {
   return (name || '')
     .replace(/\s*\([^)]*\)\s*$/, '')
@@ -2269,8 +1474,8 @@ function stripLegalSuffixForDedup(name) {
 
 /**
  * One key per company, so a ticker and the company's name count as the same candidate.
- * A pool can hold a company twice, as "CPRT" and as "Copart". Ranked as two candidates,
- * both could be chosen, and the later ticker de-duplication then left the list short.
+ * A pool can hold a company twice, as "CPRT" and as "Copart", and an index can hold two share
+ * classes of one, as GOOG and GOOGL. A market lists each company once.
  *
  * entry is a pool entry: a name or ticker, or an object with name and ticker (pools-trendy.json,
  * which the publish job selects from). The symbol is the entry's own ticker when it has one.
@@ -2335,358 +1540,247 @@ function keyForCompanySymbol(sym, deps) {
   return normalizeMetricKey(sym);
 }
 
-function dedupeMarketBuckets(marketData = {}) {
-  const canonKey = entry => {
-    const raw = typeof entry === 'string' ? entry : entry?.name;
-    if (!raw) return '';
-    // 1. Already has a resolved ticker
-    const ticker = typeof entry === 'object' ? entry?.ticker : null;
-    if (ticker) return normalizeMetricKey(ticker);
-    // 2. TICKER_MAP lookup by full name
-    const mapped = TICKER_MAP[raw] || TICKER_MAP[normalizeKey(raw)];
-    if (mapped) return normalizeMetricKey(mapped);
-    // 3. TICKER_MAP lookup after stripping legal suffix ("EOG Resources" → "EOG")
-    const stripped = stripLegalSuffixForDedup(raw);
-    if (stripped !== raw) {
-      const mappedStripped = TICKER_MAP[stripped] || TICKER_MAP[normalizeKey(stripped)];
-      if (mappedStripped) return normalizeMetricKey(mappedStripped);
-    }
-    // 4. Bare ticker shape check
-    const canon = canonSymbol(raw);
-    if (/^[A-Z]{1,5}(\.[A-Z]{1,3})?$/.test(canon) || /^\d{6}\.K[QS]$/.test(canon)) {
-      return normalizeMetricKey(canon);
-    }
-    // 5. Normalize the stripped name — "EOG Resources" strips to "EOG", same key as bare "EOG"
-    return normalizeMetricKey(stripped || raw);
+// === Lists from the market tables ==========================================
+// The score, the factors, the figures, the returns and the sector of a pick all come from its row in
+// the table of its market, so they always belong together.
+
+const rulesOf = market => ({
+  ...MARKET_RULES[market],
+  ...(MARKET_RULES[market].safeMinCap ? { safeMinCap: US_LARGE_CAP_SAFE_THRESHOLD } : {}),
+});
+
+const nameOf = row => INDEX_NAME[canonSymbol(row.ticker)] || row.name;
+
+// What is known about the interest in a member: its Naver search popularity, unless the trends file
+// only carried an older one over (stale), and its number of Google news items (0 is "not found").
+function attentionOf(market, { symbol, name }) {
+  const trend = naverTrends?.perSymbol?.[symbol];
+  const metrics = getMetricsForEntry(market, name) || getMetricsForEntry(market, symbol);
+  return {
+    naverPopularity: trend && !trend.stale ? trend.naverPopularity : null,
+    googleNewsCount: metrics?.googleNewsCount ?? null,
   };
-  const seenSafe = new Set();
-  const dedupedSafe = [];
-
-  for (const entry of Array.isArray(marketData.safe) ? marketData.safe : []) {
-    const key = canonKey(entry);
-    if (!key || seenSafe.has(key)) continue;
-    seenSafe.add(key);
-    dedupedSafe.push(entry);
-  }
-
-  const seenAggressive = new Set();
-  const dedupedAggressive = [];
-  for (const entry of Array.isArray(marketData.aggressive) ? marketData.aggressive : []) {
-    const key = canonKey(entry);
-    if (!key || seenSafe.has(key) || seenAggressive.has(key)) continue;
-    seenAggressive.add(key);
-    dedupedAggressive.push(entry);
-  }
-
-  marketData.safe = dedupedSafe;
-  marketData.aggressive = dedupedAggressive;
-  return marketData;
 }
 
+// News, search and reputation signals of a pick, from the pool metrics and the news features.
+function reasonsOf(market, { ticker, name }) {
+  const news = newsFeatures[ticker] || {};
+  const metrics = getMetricsForEntry(market, ticker) || getMetricsForEntry(market, name) || {};
+  const first = (...values) => rounded(values.find(value => Number.isFinite(value))) ?? 0;
+  return {
+    reputationScore: metrics.reputationScore ?? news.reputationScore ?? null,
+    topKeywords: metrics.topKeywords?.length ? metrics.topKeywords : (news.topKeywords || []),
+    signals: {
+      sentiment: first(metrics.sentiment, news.sentiment),
+      blog: first(metrics.blogScore, metrics.blogMentions, news.blogMentions),
+      naver: first(metrics.naverScore, metrics.naverPopularity, naverTrends?.perSymbol?.[ticker]?.naverPopularity),
+    },
+  };
+}
 
-function dedupeResolvedMarketTickers(marketData = {}) {
-  const seen = new Set();
-  for (const bucket of ['safe', 'aggressive']) {
-    const entries = Array.isArray(marketData[bucket]) ? marketData[bucket] : [];
-    const deduped = [];
-    for (const entry of entries) {
-      const key = entry?.ticker ? normalizeMetricKey(canonSymbol(entry.ticker)) : normalizeMetricKey(entry?.name || '');
-      if (!key || seen.has(key)) continue;
-      seen.add(key);
-      deduped.push(entry);
+/**
+ * A scored row of a market table as an item of recommendations.json, still without its prices.
+ * oneClass is true for a share class of a company that has others: Naver gives the market cap of the
+ * class alone, which is good enough to rank by size but is not the value of the company, so it is left out.
+ */
+export function recommendationItem(row, { name = row.name, searchUrl = null, reasons = null, oneClass = false } = {}) {
+  const share = value => (value === null ? null : Math.round(value * 100));
+  return {
+    name,
+    sector: row.sector,
+    ticker: row.ticker,
+    searchUrl,
+    score: row.score,
+    ret5: roundedReturn(row.ret5),
+    ret20: roundedReturn(row.ret20),
+    factors: { trend: share(row.trend), value: share(row.value), stability: share(row.stability), attention: share(row.attention) },
+    figures: {
+      ret60: roundedReturn(row.ret60),
+      fromHigh: rounded(row.fromHigh),
+      vol60: rounded(row.vol60),
+      marketCap: oneClass ? null : row.marketCap,
+      loss: row.loss,
+      per: row.per,
+      forwardPer: row.forwardPer,
+      pbr: row.pbr,
+      dividendYield: row.dividendYield,
+      targetUpside: rounded(row.targetUpside),
+      sectorRet20: rounded(row.sectorRet20),
+    },
+    flags: row.flags,
+    reasons,
+    ...noPrices(row.ticker),
+  };
+}
+
+// Tells the rows whose market cap is that of one share class: the ticker names a class (BRK.B), or the
+// lists hold two classes of the company (GOOG and GOOGL).
+function shareClassCheck(tables) {
+  const tickers = new Map(); // company -> its tickers
+  for (const [market, rows] of Object.entries(tables)) {
+    for (const row of rows) {
+      const company = companyKeyForEntry(market, row);
+      tickers.set(company, new Set(tickers.get(company)).add(row.ticker));
     }
-    marketData[bucket] = deduped;
   }
-  return marketData;
+  return (market, row) => /[.-][A-Z]$/.test(row.ticker) || tickers.get(companyKeyForEntry(market, row)).size > 1;
 }
 
-// Main data fetching function
-async function tryFetchAndEnrich() {
-  const POOLS = await loadPools();
+// The scored rows and the two lists of a market, or { problem } when it cannot be ranked: too few of its members
+// were measured (coverageProblem), or a list would be empty. With bars of half a year, for example, every stock
+// looks too new for 안전주, and an empty list must not take the place of the earlier picks.
+function rankMarket(market, rows, { companyKey, previous, log }) {
+  const problem = coverageProblem(rows);
+  if (problem) return { problem };
+  const rules = rulesOf(market);
+  const scored = scoreMembers(rows, rules);
+  const lists = selectLists(scored, rules, { previous, companyKey, market, log });
+  const empty = Object.keys(lists).filter(bucket => !lists[bucket].length);
+  return empty.length ? { problem: `no stock for the list ${empty.join(' and ')}` } : { scored, lists };
+}
+
+/**
+ * The lists of every market from its table, as { data, trends }: data is { market: { safe,
+ * aggressive } } of items without prices, trends the entries of data/market-trends.json.
+ * A market that cannot be ranked (rankMarket) keeps the picks of the
+ * previous file without a score, with their returns measured now where that is possible, and has no
+ * entry in trends. A market without previous picks takes them from the pools.
+ * previous is the parsed previous file or null. The other options are for tests.
+ */
+export async function recommendFromTables(tables, previous, {
+  searchUrlOf = async () => null,
+  returnsOf = measuredReturns,
+  loadPoolsFor = async () => null,
+  log = message => console.log(message),
+  warn = message => console.warn(message),
+} = {}) {
   const data = {};
-  const log = {};
-  // Real caps must be on the metrics entries before selection reads them (see loadRealMarketCapsBeforeSelection).
-  await loadRealMarketCapsBeforeSelection(Object.keys(POOLS || {}));
-
-  // Select highest-score stocks for each market from pools + pools-metrics.
-  for (const [market, buckets] of Object.entries(POOLS)) {
-    if (!hasAnyCandidates(buckets)) continue;
-    data[market] = {};
-
-    const poolsSafe = Array.isArray(buckets.safe) ? buckets.safe : [];
-    const poolsAggressive = Array.isArray(buckets.aggressive) ? buckets.aggressive : [];
-    const metricLeaders = isUsMegaIndexMarket(market)
-      ? topMetricNamesForMarket(market, Number(process.env.US_METRIC_CANDIDATES || 50))
-      : [];
-
-
-    // Candidates are compared by company, not by spelling: see companyKeyForEntry. Every call
-    // passes the whole entry, so an entry's own ticker is used wherever it has one.
-    const candidateKey = (entry) => companyKeyForEntry(market, entry);
-    const uniqueCandidates = (items = []) => {
-      const seen = new Set();
-      const out = [];
-      for (const entry of items) {
-        const key = candidateKey(entry);
-        if (!key || seen.has(key)) continue;
-        seen.add(key);
-        out.push(entry);
+  const trends = {};
+  const isOneClass = shareClassCheck(tables);
+  for (const [market, rows] of Object.entries(tables)) {
+    const companyKey = row => companyKeyForEntry(market, row);
+    const { problem, scored, lists } = rankMarket(market, rows, {
+      previous: previous?.scoreVersion === SCORE_VERSION ? previous[market] : null,
+      companyKey, log: message => log(`[SELECT] ${message}`),
+    });
+    if (problem) {
+      warn(`[TABLE] ${market}: ${problem}; the previous picks are kept without a score`);
+      data[market] = await unrankedLists(market, previous?.[market], loadPoolsFor);
+      const measured = new Map(rows.filter(row => row.ret20 !== null).map(row => [row.ticker, row]));
+      for (const item of [...data[market].safe, ...data[market].aggressive]) {
+        const returns = measured.get(item.ticker) ?? await returnsOf(item.ticker);
+        Object.assign(item, { ret5: roundedReturn(returns.ret5), ret20: roundedReturn(returns.ret20) });
       }
-      return out;
-    };
-
-    const combinedSafe = uniqueCandidates([...poolsSafe, ...metricLeaders]);
-    const combinedAggressive = uniqueCandidates([...poolsAggressive, ...metricLeaders]);
-
-    const rankByMetricScore = (items = [], bucket = 'safe') => items
-      .map((entry, idx) => ({
-        entry,
-        idx,
-        name: typeof entry === 'string' ? entry : entry?.name,
-        score: metricScoreForSelection(market, typeof entry === 'string' ? entry : entry?.name, bucket)
-      }))
-      .filter(x => x.name)
-      .sort((a, b) => {
-        const sa = Number.isFinite(a.score) ? a.score : -Infinity;
-        const sb = Number.isFinite(b.score) ? b.score : -Infinity;
-        if (sb !== sa) return sb - sa;
-        return a.idx - b.idx;
-      });
-
-    const safeLargeCaps = isUsMegaIndexMarket(market)
-      ? uniqueCandidates([...combinedSafe, ...largeMetricNamesForMarket(market)])
-        .filter(entry => isLargeCapSafeCandidate(market, typeof entry === 'string' ? entry : entry?.name))
-      : [];
-    const rankedSafe = rankByMetricScore(uniqueCandidates([...safeLargeCaps, ...combinedSafe]), 'safe');
-    const chosenSafe = rankedSafe.slice(0, 5).map(x => x.entry);
-    data[market].safe = chosenSafe.map(n => (typeof n === 'string' ? { name: n } : n));
-
-    const safeKeySet = new Set(chosenSafe.map(candidateKey));
-    const rankedAggr = rankByMetricScore(uniqueCandidates(combinedAggressive).filter(n => {
-      const nm = typeof n === 'string' ? n : n?.name;
-      return !safeKeySet.has(candidateKey(n)) && !isTooLargeForAggressive(market, nm);
-    }), 'aggressive');
-    const chosenAggr = rankedAggr.slice(0, 5).map(x => x.entry);
-
-    // Rebalance by attractiveness score: if an aggressive pick scores above a safe pick,
-    // promote it to safe and demote the lower safe one to aggressive.
-    const toName = entry => (typeof entry === 'string' ? entry : entry?.name);
-    const safeWithScore = chosenSafe.map((entry, idx) => ({
-      entry,
-      idx,
-      name: toName(entry),
-      score: metricScoreForSelection(market, toName(entry), 'safe')
-    })).filter(x => x.name);
-    let aggrWithScore = chosenAggr.map((entry, idx) => ({
-      entry,
-      idx,
-      name: toName(entry),
-      score: metricScoreForSelection(market, toName(entry), 'safe')
-    })).filter(x => x.name && !isTooLargeForAggressive(market, x.name));
-
-    for (const ag of aggrWithScore.slice().sort(byScoreDescLast)) {
-      // Only a safe pick with a known score can be demoted by this rule; a null score is not selected by it.
-      const lowestSafe = safeWithScore
-        .filter(s => Number.isFinite(s.score))
-        .sort((a, b) => a.score - b.score || a.idx - b.idx)
-        .find(s => !normalizeMetricKey(s.name).includes(normalizeMetricKey(ag.name)) && candidateKey(s.entry) !== candidateKey(ag.entry));
-      if (!lowestSafe) continue;
-      if (isLargeCapSafeCandidate(market, lowestSafe.name)) continue;
-      if (!(Number.isFinite(ag.score) && Number.isFinite(lowestSafe.score) && ag.score > lowestSafe.score)) continue;
-
-      const safeIdx = safeWithScore.findIndex(x => candidateKey(x.entry) === candidateKey(lowestSafe.entry));
-      if (safeIdx === -1) continue;
-      const demoted = safeWithScore[safeIdx];
-      safeWithScore[safeIdx] = { ...ag };
-      aggrWithScore = aggrWithScore
-        .filter(x => candidateKey(x.entry) !== candidateKey(ag.entry))
-        .concat([{ ...demoted }]);
+      continue;
     }
-
-    const finalSafe = safeWithScore.slice(0, 5).map(x => x.entry);
-    const finalSafeSet = new Set(finalSafe.map(x => candidateKey(x)));
-    let finalAggrScored = aggrWithScore
-      .filter(x => !finalSafeSet.has(candidateKey(x.entry)))
-      .sort(byScoreDescLast);
-    if (finalAggrScored.length < 5) {
-      const already = new Set(finalAggrScored.map(x => candidateKey(x.entry)));
-      const extraAggressive = rankByMetricScore(uniqueCandidates([...poolsAggressive, ...metricNamesForMarket(market)]), 'aggressive')
-        .filter(x => !finalSafeSet.has(candidateKey(x.entry)))
-        .filter(x => !already.has(candidateKey(x.entry)))
-        .filter(x => !isTooLargeForAggressive(market, x.name));
-      finalAggrScored = finalAggrScored.concat(extraAggressive);
+    data[market] = { safe: [], aggressive: [] };
+    for (const [bucket, picks] of Object.entries(lists)) {
+      for (const row of picks) {
+        // One after the other: each new link is stored in ticker-cache.json.
+        const searchUrl = await searchUrlOf(nameOf(row));
+        data[market][bucket].push(recommendationItem(row, { name: nameOf(row), searchUrl, reasons: reasonsOf(market, row), oneClass: isOneClass(market, row) }));
+      }
+      log(`[SELECTED] ${market} ${bucket}: ${data[market][bucket].map(item => `${item.name} ${item.score}`).join(', ')}`);
     }
-    const finalAggr = finalAggrScored
-      .slice(0, 5)
-      .map(x => x.entry);
-
-    data[market].safe = finalSafe.map(n => (typeof n === 'string' ? { name: n } : n));
-    data[market].aggressive = finalAggr.map(n => (typeof n === 'string' ? { name: n } : n));
-    dedupeMarketBuckets(data[market]);
-
-    log[market] = {
-      safe: data[market].safe?.map(x => x.name) || [],
-      aggressive: data[market].aggressive?.map(x => x.name) || []
-    };
+    trends[market] = marketTrends(scored, { companyKey, nameOf });
   }
+  return { data, trends };
+}
 
-  console.log('[SELECTED]', JSON.stringify(log, null, 2));
+// The previous picks of a market that could not be ranked, or picks from its pool when it has none.
+async function unrankedLists(market, previousMarket, loadPoolsFor) {
+  const lists = { safe: previousItems(market, previousMarket?.safe), aggressive: previousItems(market, previousMarket?.aggressive) };
+  if (lists.safe.length || lists.aggressive.length) return lists;
+  const pool = (await loadPoolsFor())?.[market];
+  return rotateFromPools({ [market]: pool })[market] ?? lists;
+}
 
-  // Log missing static mappings for future improvement
-  const missingStatic = findMissingStaticMappings(data);
-  if (missingStatic.length) {
-    console.log('[INFO] Missing from static map (will auto-resolve):', missingStatic.join(', '));
+// The score version of a file whose picks all come from the previous one: that file's own, so the next run holds
+// on to picks of these rules, and only to those.
+const keptVersion = previous => (previous?.scoreVersion === SCORE_VERSION ? SCORE_VERSION : undefined);
+
+/**
+ * The lists of a run that failed before it could rank anything, as { data, scoreVersion }. Every market
+ * keeps the picks of the previous file, and only one without any takes them from its pool: a fault of
+ * the script or of a source is no reason to show other companies.
+ */
+export async function keptLists(previous, { loadPoolsFor = async () => null } = {}) {
+  const data = {};
+  for (const market of Object.keys(MARKETS)) data[market] = await unrankedLists(market, previous?.[market], loadPoolsFor);
+  return { data, scoreVersion: keptVersion(previous) };
+}
+
+/**
+ * The content of data/market-trends.json. A market without a new entry keeps the one of the previous
+ * file, marked stale: true.
+ */
+export function trendsFile(trends, previous, lastUpdated) {
+  const markets = {};
+  for (const market of Object.keys(MARKETS)) {
+    const last = previous?.markets?.[market];
+    if (trends[market]) markets[market] = trends[market];
+    else if (last && typeof last === 'object') markets[market] = { ...last, stale: true };
+  }
+  return { lastUpdated, markets };
+}
+
+// The last close of every member with current bars, by ticker, for settledPriceFields.
+const lastClosesOf = tables => new Map(Object.entries(tables).flatMap(([market, rows]) => rows
+  .filter(row => row.close !== null)
+  .map(row => [row.ticker, { close: row.close, day: row.day, country: MARKETS[market].country }])));
+
+// Measures the markets, picks the lists and adds the prices of the picks. previous is the previous file.
+async function buildRecommendations(previous) {
+  const client = createNaverClient();
+  const fundamentals = await readFundamentals();
+  const tables = await buildMarketTables(await loadMembers(MEMBERS_DIR), { client, cache: fundamentals, attentionOf });
+  const { requests, failed, skipped } = client.stats;
+  console.log(`[NAVER] ${requests} requests, ${failed} failed, ${skipped} not made`);
+  try {
+    await writeFundamentals(fundamentals);
+  } catch (e) {
+    console.warn('[NAVER] the figures could not be stored:', e?.message || e);
   }
 
   const cache = await loadCache();
-  let successCount = 0;
+  const { data, trends } = await recommendFromTables(tables, previous, {
+    searchUrlOf: name => fetchSearchUrl(name, cache),
+    loadPoolsFor: loadPools,
+  });
+  await addPrices(data, cache, { lastCloses: lastClosesOf(tables) });
+  return { data, trends };
+}
 
-  // Collect sector and search URL information
-  for (const market of Object.keys(data)) {
-    const bucket = data[market];
-    for (const group of ['safe', 'aggressive']) {
-      const entries = bucket[group];
-      if (!Array.isArray(entries)) continue;
-
-      const updated = [];
-      for (const entry of entries) {
-        const rawName = typeof entry === 'string' ? entry : entry.name;
-        const providedTicker = typeof entry === 'object' ? entry.ticker : null;
-        const providedSector = typeof entry === 'object' ? entry.sector : null;
-        let ticker = providedTicker ? canonSymbol(providedTicker) : null;
-        let sector = providedSector || null;
-        let displayName = rawName;
-
-        try {
-          const sym = canonSymbol(providedTicker || rawName);
-
-          if (INDEX_NAME[sym] || INDEX_SECTOR[sym]) {
-            ticker = ticker || sym;
-            displayName = INDEX_NAME[sym] || rawName;
-            sector = sector || INDEX_SECTOR[sym] || null;
-          } else {
-            if (ticker) {
-              sector = sector || await fetchSectorByTicker(ticker, cache);
-            } else {
-              const res = await fetchSector(rawName, cache);
-              ticker = res.ticker;
-              sector = sector || INDEX_SECTOR[ticker] || res.sector;
-            }
-            displayName = INDEX_NAME[ticker] || (!looksLikeTicker(rawName) ? rawName : undefined) || rawName;
-          }
-
-          let searchUrl = null;
-          try {
-            searchUrl = await fetchSearchUrl(displayName, cache);
-          } catch (e) {
-            console.warn(`[SEARCH_URL_FAIL] ${rawName}: ${e.message}`);
-          }
-
-          const news = ticker ? (newsFeatures[ticker] || {}) : {};
-          const trend = ticker ? (naverTrends[ticker] || {}) : {};
-          const metrics = getMetricsForEntry(market, ticker || rawName) || getMetricsForEntry(market, rawName);
-          // The price figures come from bars fetched now. They replace the pool file's figures,
-          // also when they are unknown: a stored or filled-in return is never scored as today's.
-          const measured = await measuredPriceMetrics(ticker);
-          const enrichedMetrics = {
-            ...metrics,
-            ...measured,
-            ...(newsFeatures[ticker] || {}),
-            ...(naverTrends[ticker] || {})
-          };
-          // Without a single measured price figure the score would be built from fixed
-          // stand-in values for 35 % of its weight, so it is left unknown ("—" on the page).
-          const baseScore = hasMeasuredPrices(measured)
-            ? recalculateAttractivenessScoreByRegion(
-              market,
-              ticker || sym || rawName,
-              metrics ? enrichedMetrics : null,
-              `${market}:${group}:${rawName}`
-            )
-            : null;
-
-          const reputationScore = metrics?.reputationScore ?? news.reputationScore ?? null;
-          const topKeywords = (metrics?.topKeywords && metrics.topKeywords.length)
-            ? metrics.topKeywords
-            : (news.topKeywords || []);
-          const sentiment = Number.isFinite(metrics?.sentiment)
-            ? +metrics.sentiment.toFixed(2)
-            : (Number.isFinite(news.sentiment) ? +news.sentiment.toFixed(2) : 0);
-          const blog = Number.isFinite(metrics?.blogScore)
-            ? +metrics.blogScore.toFixed(2)
-            : (Number.isFinite(metrics?.blogMentions)
-                ? +metrics.blogMentions.toFixed(2)
-                : (Number.isFinite(news.blogMentions) ? news.blogMentions|0 : 0));
-          const naver = Number.isFinite(metrics?.naverScore)
-            ? +metrics.naverScore.toFixed(2)
-            : (Number.isFinite(metrics?.naverPopularity)
-                ? +metrics.naverPopularity.toFixed(2)
-                : (Number.isFinite(trend.naverPopularity) ? +trend.naverPopularity.toFixed(2) : 0));
-
-          updated.push({
-            name: displayName,
-            sector,
-            ticker,
-            searchUrl,
-            score: baseScore,
-            // 5-day and 20-day change in %, from the same bars as the score. null when unknown.
-            ret5: roundedReturn(measured.ret5),
-            ret20: roundedReturn(measured.ret20),
-            reasons: {
-              reputationScore,
-              topKeywords,
-              signals: {
-                sentiment,
-                blog,
-                naver
-              }
-            }
-          });
-
-          if (sector) successCount++;
-        } catch (err) {
-          console.error(`[ERROR] ${rawName}: ${err.message}`);
-          const metrics = getMetricsForEntry(market, ticker || rawName) || getMetricsForEntry(market, rawName);
-          // No fresh bars were read for this pick, so its price figures and its score are unknown.
-          const baseScore = null;
-          const sentiment = Number.isFinite(metrics?.sentiment) ? +metrics.sentiment.toFixed(2) : 0;
-          const blog = Number.isFinite(metrics?.blogScore)
-            ? +metrics.blogScore.toFixed(2)
-            : (Number.isFinite(metrics?.blogMentions) ? +metrics.blogMentions.toFixed(2) : 0);
-          const naver = Number.isFinite(metrics?.naverScore)
-            ? +metrics.naverScore.toFixed(2)
-            : (Number.isFinite(metrics?.naverPopularity) ? +metrics.naverPopularity.toFixed(2) : 0);
-          // Every published item needs a ticker (tools/validate-recs.js). Without one the pick is
-          // left out rather than failing the publish.
-          if (ticker) {
-            updated.push({ name: rawName, sector: null, ticker, searchUrl: null, score: baseScore, ret5: null, ret20: null, reasons: { reputationScore: null, topKeywords: [], signals: { sentiment, blog, naver } } });
-          } else {
-            console.warn(`[ERROR] ${rawName}: left out, no ticker`);
-          }
-          noteStatus(err);
-        }
-
-        if (consecutive429 >= 5) {
-          throw new Error('Too many consecutive 429s, aborting');
-        }
-      }
-
-      // Adaptive delay based on consecutive 429s
-      const delay = consecutive429 >= 3 ? nextDelay() * 2 : nextDelay();
-      await sleep(delay);
-
-      data[market][group] = updated;
-    }
-    dedupeResolvedMarketTickers(data[market]);
-  }
-
+// attachPrices, whose failure leaves the prices unknown and never stops the lists.
+async function addPrices(data, cache, options) {
   try {
-    await attachPrices(data, cache);
+    await attachPrices(data, cache, options);
   } catch (e) {
     console.warn('[PRICE] Failed to enrich price data:', e?.message || e);
   }
+}
 
-  return { data, successCount };
+// The output file: the markets in name order, the score version (none when undefined) and lastUpdated. The time is
+// new only when KOSPI and KOSDAQ were both ranked, and otherwise the one of the previous file: other programs read
+// the Korean lists and tell by it whether these are new, and so does publish-watchdog.yml. The page says of every
+// list by itself when it was not ranked.
+function recommendationsFile(data, scoreVersion, previous) {
+  const markets = sortData(data);
+  pruneEmptyMarkets(markets);
+  if (totalCount(markets) === 0) throw new Error('No recommendations produced (all markets empty)');
+  const isRanked = market => picksOf({ [market]: markets[market] }).some(pick => pick.score !== null);
+  const isNew = Object.keys(MARKETS).filter(market => MARKETS[market].country === 'KR').every(isRanked);
+  return { ...markets, scoreVersion, lastUpdated: (isNew ? null : previous?.lastUpdated) ?? nowKSTISO() };
+}
+
+async function writeTrends(trends, lastUpdated) {
+  try {
+    const file = trendsFile(trends, await loadJsonSafe(TRENDS_FILE), lastUpdated);
+    await writeAtomically(TRENDS_FILE, JSON.stringify(file, null, 2));
+  } catch (e) {
+    // The lists are already written and stay valid without the trends.
+    console.warn('[TRENDS] data/market-trends.json could not be written:', e?.message || e);
+  }
 }
 
 // Main function
@@ -2707,37 +1801,24 @@ async function main() {
     }
   }
 
+  const previous = await loadJsonSafe(OUT_FILE);
+  let out;
+  let trends = {};
   try {
-    const { data, successCount } = await tryFetchAndEnrich();
-
-    const sorted = sortData(data);
-    let out = { ...sorted, lastUpdated: nowKSTISO() };
-    pruneEmptyMarkets(out);
-    ensureNonEmpty(out);
-    validateRecommendations(out);
-
-    await writeAtomically(OUT_FILE, JSON.stringify(out, null, 2));
-    console.log(`[SUCCESS] Wrote recommendations at ${out.lastUpdated} (sectors resolved: ${successCount})`);
+    const built = await buildRecommendations(previous);
+    const isRanked = Object.keys(built.trends).length > 0;
+    out = recommendationsFile(built.data, isRanked ? SCORE_VERSION : keptVersion(previous), previous);
+    trends = built.trends;
   } catch (e) {
     console.warn('[FETCH ERROR]:', e?.message || e);
-
-    // Fallback: rotation from existing data
-    let prev = null;
-    try {
-      prev = JSON.parse(await fs.readFile(OUT_FILE, 'utf8'));
-    } catch {}
-
-    const pools = await loadPools();
-    // No fresh bars were read in this run, so every score and return is unknown (see rotateFromPools).
-    const rotated = sortData(rotateFromPools(pools, prev));
-    let out = { ...rotated, lastUpdated: nowKSTISO() };
-    pruneEmptyMarkets(out);
-    ensureNonEmpty(out);
-    validateRecommendations(out);
-
-    await writeAtomically(OUT_FILE, JSON.stringify(out, null, 2));
-    console.log('[FALLBACK] Used rotated selection due to fetch error');
+    const kept = await keptLists(previous, { loadPoolsFor: loadPools });
+    await addPrices(kept.data, await loadCache());
+    out = recommendationsFile(kept.data, kept.scoreVersion, previous);
+    console.log('[FALLBACK] Nothing could be ranked: the previous picks stay, without a score');
   }
+  await writeAtomically(OUT_FILE, JSON.stringify(out, null, 2));
+  console.log(`[SUCCESS] Wrote recommendations of ${out.lastUpdated}`);
+  await writeTrends(trends, out.lastUpdated);
 }
 
 // Run the producer only when this file is the entry point, never on import.

@@ -61,12 +61,21 @@ The module then works like the student chat's handler, with a few changes:
    avoid for the user's goal, horizon and risk, with reasons from the data and the main risk, and ends with one
    line saying that this is AI analysis of the site's data and that the decision and responsibility are the
    user's. It never invents figures, price targets or returns. News headlines, keywords and the AI 선정 list are
-   treated as third-party or AI text: the bot attributes their figures and never rates a stock because of them,
+   treated as third-party or AI text: the bot attributes their figures (those in the reasons of the AI 선정 list count as
+   the site's only when the site data says so) and never rates a stock because of them,
    and a name that is only in the AI 선정 list never gets 매수 고려 (a name that is also a 포트폴리오 추천 pick is
-   judged by its row). 안전주 and 공격주 are described as the site's labels: neither list is chosen by volatility,
-   so 안전주 is not a lower-risk rating, and cautious users are steered by each row's own 5-day and 20-day moves.
+   judged by its row). The prompt says in general what 매력점수, its four parts (추세, 가치, 안정성, 관심도) and the two
+   lists are, and it states no weight, limit or rule: for those it sends the bot to 용어 in the site data. That text is
+   part of the site and a test checks its numbers against the scoring code, so a later change to the score needs no
+   new deploy of the Worker. This version of the prompt itself must be uploaded once (see [Uploading a new
+   version](#uploading-a-new-version)). The bot compares picks by
+   the four parts, may use 업종 흐름 and the trend figures of the indexes, and never presents the score as a
+   prediction. 안전주 and 공격주 are described as the site's labels, not risk ratings: 안전주 can lose money too, and
+   cautious users are steered by each row's own 안정성, 변동성, 시총 and recent moves.
    The rules also explain the price notes in the site data (a market date, a price fetched in the latest update,
-   or a price kept from an earlier update) and let the bot answer privacy questions with what the page says:
+   or a price kept from an earlier update; a list's heading gives the note once, with the date of the returns when it is
+   another one, and a pick with another note carries its own) and let the bot answer privacy questions with what the
+   page says:
    questions go through the site's Cloudflare server to OpenAI (USA), the site does not store them, OpenAI may keep
    them for up to 30 days for abuse monitoring, and each internet connection can ask 100 questions a day (the
    `STOCKS_DAILY_LIMIT_PER_IP` in effect, if it is set). Nothing else about how the service is built is disclosed.
@@ -106,7 +115,8 @@ the answer) gives the 502 error.
 
 The bot's knowledge of the page comes from `https://singaseongj.github.io/data/chat-context.md`, the GitHub Pages
 copy of the site. `node src/build.js` writes that file (with `src/chatContext.js`) on every publish, so it follows
-the site's data.
+the site's data. It holds the picks with their figures, the indexes, 업종 흐름, FX rates, headlines and keywords, and in
+용어 the exact formula of 매력점수 and the rules of the lists. It is kept under 19,000 characters.
 
 The address is not `https://singaseong.uk/data/chat-context.md` on purpose. `singaseong.uk` is served by another
 Worker, `httphandler`, through a route on the zone, and `httphandler` proxies GitHub Pages. A `fetch()` from
@@ -285,6 +295,17 @@ The merged `data/chat-context.md` holds the data of the day it was built, so unt
 quote older figures than the page shows. `main`'s next publish run (`stock-recs.yml`) rebuilds it with the merged
 builder from `main`'s current data files. To do that at once, run the workflow by hand: **Actions > Stocks: build
 and publish recommendations > Run workflow**.
+
+### Uploading a new version
+
+A change to `stocks-chat.js` takes effect only when it is uploaded. Do steps 1, 3 and 4 and the two calls of step 6
+(no cost). Skip step 2: the `worker.js` that step 1 saves already has the two edits. The routes stay as they are.
+
+**The version of December 2026 has to be uploaded once**, together with the first publish whose `recommendations.json`
+has `"scoreVersion": 2`. The prompt before it states the old 매력점수 and the old rules of the lists as facts (half of
+the score from Naver searches, no look at volatility, no company above USD 200 billion in 공격주, no market caps), and the
+site data now says otherwise. Until the upload the first line of 용어 (`바뀐 점`) tells the bot which of these statements
+no longer hold. The new prompt also works with a file from before.
 
 ### Rolling back
 

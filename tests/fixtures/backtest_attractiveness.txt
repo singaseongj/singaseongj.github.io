@@ -1,0 +1,39 @@
+Bars for 888 of 905 stocks after 23 s
+
+매력점수 rules (without value, searches, news and foreign buying) against the published picks.
+Period: picks chosen from 2026-02-02 to 2026-11-24, followed until 2026-12-23.
+Every pick is bought at the close of the session after it was chosen and measured over 20 sessions:
+return minus the index, share of picks above the index, annualised volatility, deepest fall below the
+buying price, and the share of a list that is new from one session to the next.
+Survivorship bias: today's index members are used on every past day. Companies that fell out of an index
+are missing and later winners are in, so the returns of the rules look better than they could have been.
+Market caps are today's shares at the past price, and sectors are today's.
+Volatility, falls and replacement are the figures to compare; none of this says what comes next.
+
+KOSPI: 198 sessions, 2026-02-02 to 2026-11-24
+  안전주  rules      excess  +1.17 %   beat the index 52 %   volatility  48 %   worst fall  -7.8 %   replaced per day  7 %   (990 picks)
+          published  excess  -0.14 %   beat the index 48 %   volatility  69 %   worst fall -12.0 %   replaced per day 48 %   (980 picks)
+  공격주  rules      excess  -2.37 %   beat the index 39 %   volatility  77 %   worst fall -14.6 %   replaced per day 18 %   (990 picks)
+          published  excess  -0.72 %   beat the index 48 %   volatility  56 %   worst fall  -9.9 %   replaced per day 58 %   (976 picks)
+KOSDAQ: 198 sessions, 2026-02-02 to 2026-11-24
+  안전주  rules      excess  -2.44 %   beat the index 38 %   volatility  83 %   worst fall -17.1 %   replaced per day 11 %   (990 picks)
+          published  excess  +2.23 %   beat the index 44 %   volatility  82 %   worst fall -14.8 %   replaced per day 62 %   (931 picks)
+  공격주  rules      excess  +5.22 %   beat the index 50 %   volatility 106 %   worst fall -17.9 %   replaced per day 18 %   (990 picks)
+          published  excess  -1.29 %   beat the index 41 %   volatility  80 %   worst fall -16.2 %   replaced per day 65 %   (966 picks)
+NASDAQ 100: 204 sessions, 2026-02-02 to 2026-11-20
+  안전주  rules      excess  +0.03 %   beat the index 47 %   volatility  26 %   worst fall  -4.5 %   replaced per day  6 %   (1020 picks)
+          published  excess  +1.11 %   beat the index 52 %   volatility  43 %   worst fall  -6.6 %   replaced per day 31 %   (866 picks)
+  공격주  rules      excess  +0.94 %   beat the index 45 %   volatility  63 %   worst fall -10.5 %   replaced per day 16 %   (1020 picks)
+          published  excess  -1.33 %   beat the index 42 %   volatility  46 %   worst fall  -8.0 %   replaced per day 44 %   (760 picks)
+S&P 500: 204 sessions, 2026-02-02 to 2026-11-20
+  안전주  rules      excess  -0.87 %   beat the index 46 %   volatility  23 %   worst fall  -4.5 %   replaced per day 10 %   (1020 picks)
+          published  excess  +0.76 %   beat the index 57 %   volatility  36 %   worst fall  -6.0 %   replaced per day 46 %   (972 picks)
+  공격주  rules      excess  +1.73 %   beat the index 54 %   volatility  43 %   worst fall  -7.3 %   replaced per day 27 %   (1020 picks)
+          published  excess  +0.32 %   beat the index 48 %   volatility  33 %   worst fall  -5.8 %   replaced per day 72 %   (884 picks)
+
+Rank correlation of 매력점수 with the return minus the index over the 20 sessions after the buying day
+(1: the same order, 0: no relation, -1: the opposite order). Mean of the values of all days and markets:
+  Korea  rules, all members  +0.00 (396 market days)   published picks  +0.02 (390 market days)
+  US     rules, all members  -0.05 (408 market days)   published picks  +0.09 (287 market days)
+
+Done in 32 s (909 requests, 0 failed).

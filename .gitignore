@@ -3,3 +3,6 @@ node_modules/
 # Raw provider responses are local only. Never add legacy encoded URL filenames.
 /cache/.news-requests/
 /cache/news-*.json
+
+# Valuation figures read by fetchStockInfo.js. The publish job keeps them with actions/cache.
+/data/cache/fundamentals.json
