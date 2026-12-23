@@ -4,7 +4,7 @@
  * Writes data/market-indexes.json:
  *   { lastUpdated, prevCloseBasis, items: [KOSPI, KOSDAQ, S&P 500, NASDAQ 100] }
  *
- *   node fetchMarketIndexes.js            live fetch (Yahoo, Naver fallback for KOSPI/KOSDAQ)
+ *   node fetchMarketIndexes.js            live fetch (Yahoo and Naver)
  *   node fetchMarketIndexes.js --offline  write the sample values, no network calls.
  *                                         Requires MARKET_INDEXES_OUT, or it exits 2.
  *
@@ -12,31 +12,50 @@
  *   - Never invent numbers. A symbol with no live value keeps its last good
  *     value from the existing output file (stale: true, source: "cache", original
  *     asOf). With no last good value it is written as null with source "none".
+ *   - Never go back in time. When the newest value found is older than the stored
+ *     one, the stored one is kept in the same way (stale: true, source: "cache"):
+ *     this run could not refresh it.
  *   - prevClose is the close of the session before the one the price belongs to,
  *     so change and changePct are the daily change. When that close cannot be
  *     established, prevClose, change and changePct are null and the price is
  *     still written.
+ *   - ret20, ret60, high52, high52Date and fromHigh come from Naver's daily closes
+ *     (indexFigures in src/data/indexCloses.js). They are null when the closes do not
+ *     settle them. A value that is kept from the output file keeps its own figures.
  *   - Sample values (source "sample") are never reused as last good values.
  *   - --offline never writes to the default output file, so sample values cannot
  *     replace live data by accident.
  *
- * Previous close from Yahoo:
+ * Which value is published:
+ *   Yahoo's quote comes from the range=1d or the range=5d response, whichever has the
+ *   later regularMarketTime. Yahoo answers from servers in different states: on
+ *   2026-12-23 one gave the S&P 500 of the session before, with its previous close
+ *   and its own time, an hour after the newer close had been published. So the quote
+ *   is compared with Naver's daily closes, which name the session of every value
+ *   (newestQuote): a later session in that list wins, and so does its close of a
+ *   finished session when Yahoo has another value for it. Naver's last close is
+ *   also the price when Yahoo has none.
+ *
+ * Previous close:
  *   meta.chartPreviousClose is the close before the first bar of the requested
  *   range. With range=1d that is the previous session close. With range=5d it is
  *   the close from before the five-day window, which is a different number. Each
- *   symbol is requested with both ranges and the previous close is derived three
+ *   symbol is requested with both ranges, and the previous close is derived four
  *   times:
- *     meta  chartPreviousClose of the range=1d response (previousCloseFromMeta).
- *     bars  close of the latest daily bar in the range=5d response that is dated
- *           before the session of the published price (previousCloseFromBars).
- *     pct   the close implied by Yahoo's own daily change, regularMarketPrice and
- *           regularMarketChangePercent of the response that supplies the price
- *           (previousCloseFromChangePercent).
- *   resolvePreviousClose decides: a value is written when two derivations agree,
- *   or when only one has an answer. When the answers disagree and no two of them
- *   agree, or when none has an answer, it is null. Yahoo's range=1d meta has been
- *   seen a session behind for ^KQ11 (the 12-16 close on 12-18), which pct and the
- *   bars outvote.
+ *     meta   chartPreviousClose of the range=1d response (previousCloseFromMeta).
+ *     bars   close of the latest daily bar in the range=5d response that is dated
+ *            before the session of the published price (previousCloseFromBars).
+ *     pct    the close implied by Yahoo's own daily change, regularMarketPrice and
+ *            regularMarketChangePercent of the response that supplies the price
+ *            (previousCloseFromChangePercent).
+ *     naver  close of the latest bar in Naver's list that is dated before the
+ *            session of the published price (previousCloseFromCloses).
+ *   resolvePreviousClose decides: the value that most of them give is written when at
+ *   least two agree, or the only answer when there is just one. Otherwise it is null.
+ *   The three Yahoo figures are not enough on their own: for ^KQ11 the range=1d meta has
+ *   been one and two sessions behind, and Yahoo sends the bar of the previous session
+ *   without a close for most of a day. When the answers leave it open, a previous close
+ *   that an earlier run settled for the same session still holds (withStoredPreviousClose).
  *
  * Environment:
  *   MARKET_INDEXES_OUT     output path (default data/market-indexes.json). Required with --offline.
@@ -45,6 +64,12 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+  KOREA, NEW_YORK, NO_FIGURES, closesAgree, exchangeDate, exchangeTime, indexClosesUrl, indexFigures,
+  latestClose, parseIndexCloses, startedSessions,
+} from './src/data/indexCloses.js';
+
+export { closesAgree };
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -52,11 +77,12 @@ const DEFAULT_OUT_FILE = path.join(__dirname, 'data', 'market-indexes.json');
 const DEFAULT_SAMPLE_FILE = path.join(__dirname, 'data', 'sample_market_data.json');
 
 // Keys, labels and symbols are the shared contract. Order is the page order.
+// naver is the index in Naver's chart API, and hours are those of its exchange.
 export const INDEX_DEFS = Object.freeze([
-  Object.freeze({ key: 'KOSPI', symbol: '^KS11', naverCode: 'KOSPI' }),
-  Object.freeze({ key: 'KOSDAQ', symbol: '^KQ11', naverCode: 'KOSDAQ' }),
-  Object.freeze({ key: 'S&P 500', symbol: '^GSPC', naverCode: null }),
-  Object.freeze({ key: 'NASDAQ 100', symbol: '^NDX', naverCode: null }),
+  Object.freeze({ key: 'KOSPI', symbol: '^KS11', naver: 'domestic/index/KOSPI', hours: KOREA }),
+  Object.freeze({ key: 'KOSDAQ', symbol: '^KQ11', naver: 'domestic/index/KOSDAQ', hours: KOREA }),
+  Object.freeze({ key: 'S&P 500', symbol: '^GSPC', naver: 'foreign/index/.INX', hours: NEW_YORK }),
+  Object.freeze({ key: 'NASDAQ 100', symbol: '^NDX', naver: 'foreign/index/.NDX', hours: NEW_YORK }),
 ]);
 
 // Top-level marker of the live payload: every prevClose in the file is a previous
@@ -64,10 +90,12 @@ export const INDEX_DEFS = Object.freeze([
 // range=5d chartPreviousClose, so mergeWithCache does not reuse their prevClose.
 export const PREV_CLOSE_BASIS = 'previous-session';
 
-// The two derivations of the previous close count as equal when they differ by
-// at most 0.01 %. Yahoo sends the bar closes as 32-bit floats (5153.66015625 for
-// 5153.66), which is a relative difference of about 0.000003 %.
-const PREV_CLOSE_TOLERANCE = 1e-4;
+// How long after the end of a session every source must have its close. Yahoo's times run
+// to 17:16 in New York, and its Korean quotes are 20 minutes late.
+const SETTLED_AFTER_MS = 2 * 60 * 60_000;
+
+// A stored value stamped later than this from now is a broken stamp, not a newer value.
+const CLOCK_SKEW_MS = 10 * 60_000;
 
 const YAHOO_RANGES = Object.freeze(['1d', '5d']);
 const SECONDS_PER_DAY = 86_400;
@@ -141,12 +169,6 @@ function epochSecondsToIso(seconds) {
   return formatSeoulIso(new Date(seconds * 1000));
 }
 
-function dateStringToIso(value) {
-  if (typeof value !== 'string') return null;
-  const ms = Date.parse(value);
-  return Number.isFinite(ms) ? formatSeoulIso(new Date(ms)) : null;
-}
-
 // meta object of the first result in a Yahoo v8 chart response, or null.
 function chartMeta(json) {
   const meta = json?.chart?.result?.[0]?.meta;
@@ -160,7 +182,7 @@ function localDay(epochSeconds, offsetSeconds) {
   return Math.floor((epochSeconds + offsetSeconds) / SECONDS_PER_DAY);
 }
 
-// "YYYY-MM-DD" for a day number from localDay. Used in log lines only.
+// "YYYY-MM-DD" for a day number from localDay.
 function dayToDateString(day) {
   return new Date(day * SECONDS_PER_DAY * 1000).toISOString().slice(0, 10);
 }
@@ -173,7 +195,8 @@ function sessionDayOf(meta) {
   return localDay(meta.regularMarketTime, meta.gmtoffset);
 }
 
-// A derivation that could not establish a previous close. note says why, for the log.
+// A derivation that could not establish a previous close. note says why, for the log. It is
+// null for a derivation that has nothing to do with the quote, which the log leaves out.
 function noAnswer(note) {
   return { value: null, note };
 }
@@ -216,6 +239,26 @@ export function previousCloseFromMeta(json) {
   return { value, note: 'chartPreviousClose of the 1d range' };
 }
 
+// The daily bars of a chart response as { bars: [{ time, day, close }] }, or { note }
+// with the reason they cannot be read. day is a number from localDay.
+function dailyBars(json) {
+  const result = json?.chart?.result?.[0];
+  const meta = chartMeta(json);
+  if (!meta) return { note: 'no chart meta' };
+  if (Object.hasOwn(meta, 'dataGranularity') && meta.dataGranularity !== '1d') {
+    return { note: `the bars are ${JSON.stringify(meta.dataGranularity)}, not daily` };
+  }
+  if (!isFiniteNumber(meta.gmtoffset)) return { note: 'gmtoffset is missing' };
+  const times = result.timestamp;
+  const closes = result.indicators?.quote?.[0]?.close;
+  if (!Array.isArray(times) || !Array.isArray(closes) || times.length === 0 || times.length !== closes.length) {
+    return { note: 'no daily bars' };
+  }
+  // A bar that cannot be dated might be the previous session, so nothing is derived.
+  if (!times.every(time => isFiniteNumber(time) && time > 0)) return { note: 'a bar has no valid timestamp' };
+  return { bars: times.map((time, i) => ({ time, day: localDay(time, meta.gmtoffset), close: closes[i] })) };
+}
+
 /**
  * Previous session close from the daily bars of a chart response.
  *
@@ -233,32 +276,12 @@ export function previousCloseFromMeta(json) {
  * Returns { value, note }: value is a positive number, or null with the reason in note.
  */
 export function previousCloseFromBars(barsJson, quoteJson = barsJson) {
-  const result = barsJson?.chart?.result?.[0];
-  const meta = chartMeta(barsJson);
-  if (!meta) return noAnswer('no chart meta');
-  if (Object.hasOwn(meta, 'dataGranularity') && meta.dataGranularity !== '1d') {
-    return noAnswer(`the bars are ${JSON.stringify(meta.dataGranularity)}, not daily`);
-  }
+  const { bars, note } = dailyBars(barsJson);
+  if (!bars) return noAnswer(note);
   const sessionDay = sessionDayOf(chartMeta(quoteJson));
-  if (sessionDay === null || !isFiniteNumber(meta.gmtoffset)) {
-    return noAnswer('regularMarketTime or gmtoffset is missing');
-  }
+  if (sessionDay === null) return noAnswer('regularMarketTime or gmtoffset is missing');
 
-  const times = result.timestamp;
-  const closes = result.indicators?.quote?.[0]?.close;
-  if (!Array.isArray(times) || !Array.isArray(closes) || times.length === 0 || times.length !== closes.length) {
-    return noAnswer('no daily bars');
-  }
-  // A bar that cannot be dated might be the previous session, so nothing is derived.
-  if (!times.every(time => isFiniteNumber(time) && time > 0)) return noAnswer('a bar has no valid timestamp');
-
-  let previous = null;
-  times.forEach((time, i) => {
-    const day = localDay(time, meta.gmtoffset);
-    if (day < sessionDay && (previous === null || time > previous.time)) {
-      previous = { time, day, close: closes[i] };
-    }
-  });
+  const previous = bars.reduce((best, bar) => (bar.day < sessionDay && (!best || bar.time > best.time) ? bar : best), null);
   const sessionDate = dayToDateString(sessionDay);
   if (previous === null) return noAnswer(`no bar before the ${sessionDate} session`);
 
@@ -268,13 +291,21 @@ export function previousCloseFromBars(barsJson, quoteJson = barsJson) {
   return { value, note: `close of the ${barDate} bar, the last one before the ${sessionDate} session` };
 }
 
+// Yahoo's close of the session of one date, from the same bars.
+function yahooCloseOn(barsJson, date) {
+  const { bars, note } = dailyBars(barsJson);
+  if (!bars) return noAnswer(note);
+  const value = positiveNumberOrNull(bars.find(bar => dayToDateString(bar.day) === date)?.close);
+  return value === null ? noAnswer(`no close for ${date}`) : { value, note: `close of the ${date} bar` };
+}
+
 /**
  * Previous session close implied by Yahoo's own figure for the daily change:
  * regularMarketPrice / (1 + regularMarketChangePercent / 100), both from the meta
  * of one response. Pass the response that supplies the published price, so the
  * percentage belongs to that price. Yahoo sends the percentage with three
  * decimals, which puts the result within about 0.0005 % of the close Yahoo used,
- * well inside PREV_CLOSE_TOLERANCE.
+ * well inside the tolerance of closesAgree.
  * Returns { value, note }: value is a positive number, or null with the reason in note.
  */
 export function previousCloseFromChangePercent(json) {
@@ -289,130 +320,189 @@ export function previousCloseFromChangePercent(json) {
   return { value, note: `regularMarketPrice ${price} and regularMarketChangePercent ${pct}` };
 }
 
-/** True when two previous closes differ by at most PREV_CLOSE_TOLERANCE of the larger one. */
-export function closesAgree(a, b) {
-  return Math.abs(a - b) <= PREV_CLOSE_TOLERANCE * Math.max(a, b);
+/**
+ * Previous session close from Naver's daily closes: the last one before `session`.
+ * others holds the values of the other derivations. A list that does not reach the
+ * session of the price can be a session behind, and then its last bar is not the
+ * previous session. The answer of such a list counts only when another one agrees.
+ * Returns { value, note, date }: value is a positive number and date the session it
+ * closed, or value is null with the reason in note.
+ */
+export function previousCloseFromCloses(closes, session, others = []) {
+  if (!closes.length) return noAnswer('no closes');
+  if (session === null) return noAnswer('the session of the price is unknown');
+  const previous = closes.findLast(({ date }) => date < session);
+  if (!previous) return noAnswer(`no bar before the ${session} session`);
+  const { date, close: value } = previous;
+  if (value === null) return noAnswer(`the ${date} bar has no close`);
+  const reached = closes.at(-1).date >= session;
+  if (!reached && !others.some(other => other !== null && closesAgree(other, value))) {
+    return noAnswer(`the list ends on ${date} (${value}), before the ${session} session, and no other answer confirms it`);
+  }
+  return { value, note: `close of ${date}`, date };
 }
 
 /**
- * Decide the previous close from the three derivations. Each argument is a
- * positive number, or null when that derivation has no answer. fromPct may be
+ * Decide the previous close from its derivations. Each argument is a positive
+ * number, or null when that derivation has no answer. fromPct and fromNaver may be
  * left out.
- * Returns { prevClose, basis }:
- *   "meta+bars"  the meta and the bars agree within PREV_CLOSE_TOLERANCE. The meta
- *                value is used: it is the figure Yahoo publishes, and the bar value
- *                is the same number stored as a 32-bit float.
- *   "meta+pct"   the meta agrees with the close implied by the daily change, and
- *                the bars have no answer or another one. The meta value is used.
- *   "bars+pct"   the bars agree with the close implied by the daily change, and
- *                the meta has no answer or another one. The bar value is used.
- *   "meta", "bars", "pct"
- *                only that derivation has an answer.
- *   "conflict"   two or three have an answer and no two of them agree. Nothing
- *                says which is right, so prevClose is null.
- *   "none"       none has an answer, so prevClose is null.
+ * - The value that most answers give is used, when at least two give it and no other
+ *   value has as many.
+ * - A single answer is used as it is.
+ * - Otherwise nothing says which one is right, so prevClose is null.
+ * Among answers that agree the figure of Naver is used, then Yahoo's meta, the bars and
+ * the daily change: Naver has the close with all its decimals, the bars hold the same
+ * number as a 32-bit float, and the daily change is rounded.
+ * Returns { prevClose, basis }. basis names the answers that agree, such as
+ * "naver+pct" or "meta", or is "conflict" (no agreement) or "none" (no answer).
  */
-export function resolvePreviousClose(fromMeta, fromBars, fromPct = null) {
-  const meta = positiveNumberOrNull(fromMeta);
-  const bars = positiveNumberOrNull(fromBars);
-  const pct = positiveNumberOrNull(fromPct);
-  if (meta !== null && bars !== null && closesAgree(meta, bars)) return { prevClose: meta, basis: 'meta+bars' };
-  if (pct !== null && meta !== null && closesAgree(meta, pct)) return { prevClose: meta, basis: 'meta+pct' };
-  if (pct !== null && bars !== null && closesAgree(bars, pct)) return { prevClose: bars, basis: 'bars+pct' };
-  const answers = [meta, bars, pct].filter(value => value !== null).length;
-  if (answers > 1) return { prevClose: null, basis: 'conflict' };
-  if (meta !== null) return { prevClose: meta, basis: 'meta' };
-  if (bars !== null) return { prevClose: bars, basis: 'bars' };
-  if (pct !== null) return { prevClose: pct, basis: 'pct' };
-  return { prevClose: null, basis: 'none' };
+export function resolvePreviousClose(fromMeta, fromBars, fromPct = null, fromNaver = null) {
+  const answers = Object.entries({ naver: fromNaver, meta: fromMeta, bars: fromBars, pct: fromPct })
+    .map(([name, value]) => ({ name, value: positiveNumberOrNull(value) }))
+    .filter(({ value }) => value !== null);
+  if (!answers.length) return { prevClose: null, basis: 'none' };
+
+  const groups = answers.map(({ value }) => answers.filter(other => closesAgree(other.value, value)));
+  const largest = groups.reduce((best, group) => (group.length > best.length ? group : best));
+  const { value: prevClose } = largest[0];
+  const rival = groups.some(group => group.length === largest.length && !closesAgree(group[0].value, prevClose));
+  if (rival) return { prevClose: null, basis: 'conflict' };
+  return { prevClose, basis: largest.map(({ name }) => name).join('+') };
 }
 
 /**
- * Build one quote from the two Yahoo chart responses of a symbol.
+ * Build one quote from the two Yahoo chart responses of a symbol and Naver's closes.
  * oneDay and fiveDay are the parsed range=1d and range=5d responses, or null for
- * a request that failed. Price, asOf and currency come from the range=1d meta,
- * or from the range=5d meta when the range=1d response has no usable price.
+ * a request that failed. The two can come from servers in different states, so price,
+ * asOf and currency come from the one with the later regularMarketTime, and from the
+ * range=1d response when they are equal.
  * Returns null when neither response has a usable price. Otherwise returns
- * { price, prevClose, asOf, currency, basis, fromMeta, fromBars, fromPct }, where
- * basis is the resolvePreviousClose result and fromMeta, fromBars and fromPct are
- * the three derivations as { value, note }.
+ * { source, price, asOf, currency, session, prevClose, basis, fromMeta, fromBars, fromPct,
+ * fromNaver }, where session is the exchange date of the price or null, basis is the
+ * resolvePreviousClose result and the from fields are the derivations as { value, note }.
  */
-export function yahooQuoteFromCharts(oneDay, fiveDay) {
+export function yahooQuoteFromCharts(oneDay, fiveDay, closes = []) {
   const oneDayQuote = parseYahooChart(oneDay);
-  const quote = oneDayQuote ?? parseYahooChart(fiveDay);
-  if (!quote) return null;
+  const fiveDayQuote = parseYahooChart(fiveDay);
+  if (!oneDayQuote && !fiveDayQuote) return null;
+  const useFiveDay = fiveDayQuote !== null && (oneDayQuote === null || quoteTime(fiveDay) > quoteTime(oneDay));
+  const quoteJson = useFiveDay ? fiveDay : oneDay;
+  const day = sessionDayOf(chartMeta(quoteJson));
+  const session = day === null ? null : dayToDateString(day);
 
-  // The meta derivation is tied to the range=1d price. Without that price the
-  // quote comes from the range=5d response, whose chartPreviousClose is never used.
-  const fromMeta = oneDayQuote ? previousCloseFromMeta(oneDay) : noAnswer('no usable range=1d response');
+  // The meta derivation belongs to the session of the range=1d response. The
+  // chartPreviousClose of a range=5d response is never used.
+  let fromMeta = noAnswer('no usable range=1d response');
+  if (oneDayQuote) {
+    fromMeta = !useFiveDay || (day !== null && sessionDayOf(chartMeta(oneDay)) === day)
+      ? previousCloseFromMeta(oneDay)
+      : noAnswer('the range=1d response is from an earlier session');
+  }
   const fromBars = fiveDay === null || fiveDay === undefined
     ? noAnswer('no range=5d response')
-    : previousCloseFromBars(fiveDay, oneDayQuote ? oneDay : fiveDay);
+    : previousCloseFromBars(fiveDay, quoteJson);
   // The daily change is read from the response whose price is published.
-  const fromPct = previousCloseFromChangePercent(oneDayQuote ? oneDay : fiveDay);
-  const { prevClose, basis } = resolvePreviousClose(fromMeta.value, fromBars.value, fromPct.value);
-  return { ...quote, prevClose, basis, fromMeta, fromBars, fromPct };
+  const fromPct = previousCloseFromChangePercent(quoteJson);
+  const fromNaver = previousCloseFromCloses(closes, session, [fromMeta.value, fromBars.value, fromPct.value]);
+  const { prevClose, basis } = resolvePreviousClose(fromMeta.value, fromBars.value, fromPct.value, fromNaver.value);
+  return {
+    source: 'yahoo', ...(useFiveDay ? fiveDayQuote : oneDayQuote), session, prevClose, basis, fromMeta, fromBars, fromPct, fromNaver,
+  };
 }
 
-// A derivation for a log line: its value, or the reason it has none.
-function derivationText({ value, note }) {
-  return value === null ? note : String(value);
+// regularMarketTime of a chart response, or 0 when it is missing.
+function quoteTime(json) {
+  return positiveNumberOrNull(chartMeta(json)?.regularMarketTime) ?? 0;
 }
 
-// One log line that states where the previous close of a Yahoo quote came from.
-function yahooBasisLine(key, quote) {
-  const { basis, fromMeta, fromBars, fromPct } = quote;
-  const meta = derivationText(fromMeta);
-  const bars = derivationText(fromBars);
-  const pct = derivationText(fromPct);
-  switch (basis) {
-    case 'meta+bars':
-      return `${key}: prevClose ${quote.prevClose}, basis: Yahoo 1d meta, confirmed by the 5d bars (${fromBars.note}: ${fromBars.value})`;
-    case 'meta+pct':
-      return `${key}: prevClose ${quote.prevClose}, basis: Yahoo 1d meta, confirmed by Yahoo's daily change (${pct}; 5d bars: ${bars})`;
-    case 'bars+pct':
-      return `${key}: prevClose ${quote.prevClose}, basis: Yahoo 5d bars, confirmed by Yahoo's daily change (${fromBars.note}; daily change: ${pct}; 1d meta: ${meta})`;
-    case 'meta':
-      return `${key}: prevClose ${quote.prevClose}, basis: Yahoo 1d meta only (5d bars: ${bars}; daily change: ${pct})`;
-    case 'bars':
-      return `${key}: prevClose ${quote.prevClose}, basis: Yahoo 5d bars only (${fromBars.note}; 1d meta: ${meta}; daily change: ${pct})`;
-    case 'pct':
-      return `${key}: prevClose ${quote.prevClose}, basis: Yahoo's daily change only (1d meta: ${meta}; 5d bars: ${bars})`;
-    case 'conflict':
-      return `${key}: prevClose null, basis: none (Yahoo 1d meta ${meta}, 5d bars ${bars} and daily change ${pct}: no two agree)`;
-    default:
-      return `${key}: prevClose null, basis: none (1d meta: ${meta}; 5d bars: ${bars}; daily change: ${pct})`;
+/**
+ * Build one quote from the last bar of Naver's closes, in the shape of yahooQuoteFromCharts.
+ * The previous close comes from the same list. Yahoo's meta and daily change belong to
+ * Yahoo's own price, so they say nothing about this one, but a Yahoo bar of the previous
+ * session must not contradict it. Returns null when the list has no usable last bar.
+ */
+export function naverQuoteFromCloses(closes, hours, now, fiveDay = null) {
+  const latest = latestClose(closes, hours, now);
+  if (!latest) return null;
+  const { price, session } = latest;
+  const fromNaver = previousCloseFromCloses(closes, session);
+  const fromBars = fromNaver.value === null || !fiveDay ? noAnswer(null) : yahooCloseOn(fiveDay, fromNaver.date);
+  const { prevClose, basis } = resolvePreviousClose(null, fromBars.value, null, fromNaver.value);
+  return {
+    source: 'naver', price, asOf: formatSeoulIso(new Date(latest.asOf)), currency: null, session, prevClose, basis,
+    fromMeta: noAnswer(null), fromBars, fromPct: noAnswer(null), fromNaver,
+  };
+}
+
+/**
+ * The newer of the two quotes of a symbol. Either can be null.
+ * - The later session wins, and a quote without a time loses to a dated one.
+ * - In the same session Yahoo's quote is used, because it says when it was taken. Once the
+ *   session has been over for SETTLED_AFTER_MS its value is the close, so a Yahoo price
+ *   that is not the close in Naver's list was taken earlier, and Naver's is used.
+ * Returns { quote, passedOver }: passedOver says for the log why Yahoo's quote was not used.
+ */
+export function newestQuote(yahoo, naver, hours, now) {
+  if (!yahoo || !naver) return { quote: yahoo ?? naver, passedOver: null };
+  const settled = now >= exchangeTime(naver.session, hours.close, hours) + SETTLED_AFTER_MS;
+  let passedOver = null;
+  if (yahoo.session === null) passedOver = 'has no time';
+  else if (naver.session > yahoo.session) passedOver = `is from the ${yahoo.session} session, and Naver has ${naver.session}`;
+  else if (naver.session === yahoo.session && settled && !closesAgree(naver.price, yahoo.price)) {
+    passedOver = `is not the close of the finished ${naver.session} session`;
   }
+  return { quote: passedOver === null ? yahoo : naver, passedOver };
+}
+
+/**
+ * A quote whose previous close is open, with the one that an earlier run settled for the
+ * same session. stored is the item of the output file, or null. When the answers of this
+ * run disagree, one of them must repeat the stored close. The range=1d meta does not count
+ * for that: it is the figure that can lag by a session, so it proves nothing.
+ */
+export function withStoredPreviousClose(quote, stored, hours) {
+  const known = positiveNumberOrNull(stored?.prevClose);
+  if (quote.prevClose !== null || quote.session === null || known === null) return quote;
+  if (exchangeDate(Date.parse(stored.asOf), hours) !== quote.session) return quote;
+  const repeated = [quote.fromNaver, quote.fromBars, quote.fromPct].some(({ value }) => value !== null && closesAgree(value, known));
+  return quote.basis === 'none' || repeated ? { ...quote, prevClose: known, basis: 'stored' } : quote;
+}
+
+// Names of the derivations in log lines, by quote field.
+const DERIVATIONS = Object.freeze({
+  naver: ['Naver closes', 'fromNaver'],
+  meta: ['Yahoo 1d meta', 'fromMeta'],
+  bars: ['Yahoo 5d bars', 'fromBars'],
+  pct: ["Yahoo's daily change", 'fromPct'],
+});
+
+// "Yahoo 1d meta 746.92; Yahoo 5d bars: the 2026-12-22 bar has no close; ..." for a log line.
+function derivationsText(quote) {
+  return Object.values(DERIVATIONS)
+    .map(([label, field]) => ({ label, ...quote[field] }))
+    .filter(({ value, note }) => value !== null || note !== null)
+    .map(({ label, value, note }) => (value === null ? `${label}: ${note}` : `${label} ${value}`))
+    .join('; ');
+}
+
+// One log line that states where the previous close of a quote came from.
+function basisLine(key, quote) {
+  const words = {
+    conflict: 'none, no two agree',
+    none: 'none',
+    stored: 'the value settled earlier in this session',
+  };
+  const basis = words[quote.basis] ?? quote.basis.split('+').map(name => DERIVATIONS[name][0]).join(' + ');
+  return `${key}: prevClose ${quote.prevClose}, basis: ${basis} (${derivationsText(quote)})`;
 }
 
 // The derivations that have an answer and were outvoted, for a warning. Empty
 // when every answer agrees with the published previous close.
 function outvotedDerivations(quote) {
   if (quote.prevClose === null) return [];
-  const named = [['Yahoo 1d meta', quote.fromMeta], ['5d bars', quote.fromBars], ['daily change', quote.fromPct]];
-  return named
-    .filter(([, derivation]) => derivation.value !== null && !closesAgree(derivation.value, quote.prevClose))
-    .map(([name, derivation]) => `${name} ${derivation.value}`);
-}
-
-/**
- * Parse a Naver polling realtime response for KOSPI or KOSDAQ.
- * nv (current) and cv (change) are scaled by 100, so divide by 100.
- * prevClose = (nv - cv) / 100. Returns { price, prevClose, asOf, currency }, or null.
- */
-export function parseNaverRealtime(json) {
-  const row = json?.result?.areas?.[0]?.datas?.[0];
-  if (!row || typeof row !== 'object') return null;
-  const nv = row.nv;
-  if (typeof nv !== 'number' || !Number.isFinite(nv) || nv <= 0) return null;
-  const cv = row.cv;
-  const prevRaw = typeof cv === 'number' && Number.isFinite(cv) ? (nv - cv) / 100 : null;
-  return {
-    price: nv / 100,
-    prevClose: positiveNumberOrNull(prevRaw),
-    asOf: dateStringToIso(row.localTradedAt),
-    currency: null,
-  };
+  return Object.values(DERIVATIONS)
+    .filter(([, field]) => quote[field].value !== null && !closesAgree(quote[field].value, quote.prevClose))
+    .map(([label, field]) => `${label} ${quote[field].value}`);
 }
 
 function emptyItem(key, symbol) {
@@ -428,14 +518,25 @@ function emptyItem(key, symbol) {
     asOf: null,
     stale: false,
     source: 'none',
+    ...NO_FIGURES,
   };
+}
+
+// The figures of an item from the fields of its quote. Percentages are rounded to 2
+// decimals, and anything that is not a number is null. The high is nothing without its value.
+function figureFields({ ret20, ret60, high52, high52Date, fromHigh }) {
+  const percent = value => (isFiniteNumber(value) ? round2(dropFloatNoise(value)) : null);
+  const figures = { ...NO_FIGURES, ret20: percent(ret20), ret60: percent(ret60) };
+  if (positiveNumberOrNull(high52) === null) return figures;
+  return { ...figures, high52, high52Date: typeof high52Date === 'string' ? high52Date : null, fromHigh: percent(fromHigh) };
 }
 
 /**
  * Build one contract item from a quote.
  * quote: { price, prevClose, asOf, source } where source is "yahoo", "naver",
- * "cache" or "sample". Without a usable price and a known source the item is
- * empty (all null, source "none"), so "source none" always means no value.
+ * "cache" or "sample", and the figures of indexFigures, each of which may be left out.
+ * Without a usable price and a known source the item is empty (all null, source
+ * "none"), so "source none" always means no value.
  * change = price - prevClose; changePct = change / prevClose * 100; both rounded to 2 decimals.
  * Without a usable prevClose, change and changePct are null.
  */
@@ -464,6 +565,7 @@ export function buildIndexItem(key, symbol, quote) {
     asOf: typeof quote.asOf === 'string' ? quote.asOf : null,
     stale: false,
     source,
+    ...figureFields(quote),
   };
 }
 
@@ -482,22 +584,37 @@ function reusableCacheByKey(cachedPayload) {
 }
 
 /**
- * Replace each item that has no live value with the last good value from the
- * cached payload (stale: true, source: "cache", original asOf). Items with no
- * usable cached value stay empty. Order and length are preserved.
+ * Replace each item that has no live value, or one older than the stored value, with the
+ * last good value from the cached payload (stale: true, source: "cache", original asOf and
+ * figures). Items with no usable cached value stay as they are. Order and length are preserved.
+ *
+ * A live value is older when its asOf is: from an earlier session, or from an earlier moment
+ * of the same session. When both are the same close of one session, the live value is
+ * current and only takes over the later time. A stored time after now is an error and
+ * holds nothing back.
  *
  * The cached prevClose is reused only when the cached payload carries the
  * PREV_CLOSE_BASIS marker. Without it the basis of the cached prevClose is
  * unknown, so the price and asOf are reused and prevClose, change and changePct
- * are null. warn is called once for each prevClose that is left out this way.
+ * are null. warn is called once for each prevClose that is left out this way, and once
+ * for each live value that is older than the stored one.
  */
-export function mergeWithCache(items, cachedPayload, { warn = () => {} } = {}) {
+export function mergeWithCache(items, cachedPayload, { warn = () => {}, now = Date.now() } = {}) {
   const byKey = reusableCacheByKey(cachedPayload);
   const prevCloseIsPreviousSession = cachedPayload?.prevCloseBasis === PREV_CLOSE_BASIS;
   return items.map(item => {
-    if (item.price !== null) return item;
     const last = byKey.get(item.key);
     if (!last) return item;
+    if (item.price !== null) {
+      const live = Date.parse(item.asOf);
+      const stored = Date.parse(last.asOf);
+      if (!(stored > live && stored <= now + CLOCK_SKEW_MS)) return item;
+      const { hours } = INDEX_DEFS.find(def => def.key === item.key);
+      if (exchangeDate(live, hours) === exchangeDate(stored, hours) && closesAgree(item.price, last.price)) {
+        return { ...item, asOf: last.asOf };
+      }
+      warn(`${item.key}: the newest value found, ${item.price} of ${item.asOf}, is older than the stored ${last.price} of ${last.asOf}, which is kept`);
+    }
     if (!prevCloseIsPreviousSession && positiveNumberOrNull(last.prevClose) !== null) {
       warn(
         `${item.key}: cached prevClose ${last.prevClose} not reused, because the cache file has no ` +
@@ -506,9 +623,8 @@ export function mergeWithCache(items, cachedPayload, { warn = () => {} } = {}) {
     }
     return {
       ...buildIndexItem(item.key, item.symbol, {
-        price: last.price,
+        ...last,
         prevClose: prevCloseIsPreviousSession ? last.prevClose : null,
-        asOf: last.asOf,
         source: 'cache',
       }),
       stale: true,
@@ -525,10 +641,6 @@ export function yahooChartUrl(symbol, range) {
     throw new RangeError(`yahooChartUrl: range must be one of ${YAHOO_RANGES.join(', ')}, got ${JSON.stringify(range)}`);
   }
   return `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?range=${range}&interval=1d`;
-}
-
-export function naverRealtimeUrl(code) {
-  return `https://polling.finance.naver.com/api/realtime?query=${encodeURIComponent(`SERVICE_INDEX:${code}`)}`;
 }
 
 // GET a JSON document with a timeout, retrying up to MAX_ATTEMPTS times.
@@ -560,69 +672,77 @@ async function fetchYahooChart(def, range, { fetchImpl, delay, warn }) {
   }
 }
 
-// One symbol: Yahoo first (both ranges in parallel), then Naver for the Korean
-// indices only. log receives one line per symbol that states the prevClose basis.
-async function fetchIndexItem(def, { fetchImpl, delay, warn, log }) {
-  const [oneDay, fiveDay] = await Promise.all([
+// Naver's daily closes of one index, up to the session that is running or finished last.
+// A failed request or an unusable answer is reported and gives an empty list.
+async function fetchNaverCloses(def, { fetchImpl, delay, warn, now }) {
+  try {
+    const json = await fetchJsonWithRetry(fetchImpl, indexClosesUrl(def.naver, now), NAVER_HEADERS, delay);
+    const closes = startedSessions(parseIndexCloses(json), def.hours, now);
+    if (!closes.length) warn(`${def.key}: Naver response had no daily closes`);
+    return closes;
+  } catch (err) {
+    warn(`${def.key}: Naver daily closes failed (${err.message})`);
+    return [];
+  }
+}
+
+// One symbol: both Yahoo ranges and Naver's closes, requested in parallel. stored is the
+// item of the output file whose previous close may be reused, or null. log receives one
+// line per symbol that states the prevClose basis.
+async function fetchIndexItem(def, { fetchImpl, delay, warn, log, now, stored }) {
+  const [oneDay, fiveDay, closes] = await Promise.all([
     fetchYahooChart(def, '1d', { fetchImpl, delay, warn }),
     fetchYahooChart(def, '5d', { fetchImpl, delay, warn }),
+    fetchNaverCloses(def, { fetchImpl, delay, warn, now }),
   ]);
-  const yahoo = yahooQuoteFromCharts(oneDay, fiveDay);
-  if (yahoo) {
-    if (yahoo.basis === 'conflict') {
-      warn(
-        `${def.key}: the previous close derivations disagree (Yahoo 1d meta ${derivationText(yahoo.fromMeta)}, ` +
-        `5d bars ${derivationText(yahoo.fromBars)}, daily change ${derivationText(yahoo.fromPct)}). ` +
-        'prevClose, change and changePct are written as null'
-      );
-    }
-    const outvoted = outvotedDerivations(yahoo);
-    if (outvoted.length) {
-      warn(`${def.key}: prevClose ${yahoo.prevClose} was used, outvoting ${outvoted.join(' and ')}`);
-    }
-    log(yahooBasisLine(def.key, yahoo));
-    return buildIndexItem(def.key, def.symbol, { ...yahoo, source: 'yahoo' });
-  }
-  if (oneDay !== null || fiveDay !== null) warn(`${def.key}: Yahoo response had no usable price`);
+  const yahoo = yahooQuoteFromCharts(oneDay, fiveDay, closes);
+  if (!yahoo && (oneDay !== null || fiveDay !== null)) warn(`${def.key}: Yahoo response had no usable price`);
 
-  if (def.naverCode) {
-    try {
-      const json = await fetchJsonWithRetry(fetchImpl, naverRealtimeUrl(def.naverCode), NAVER_HEADERS, delay);
-      const quote = parseNaverRealtime(json);
-      if (quote) {
-        log(
-          quote.prevClose === null
-            ? `${def.key}: prevClose null, basis: none (the Naver response has no change value)`
-            : `${def.key}: prevClose ${quote.prevClose}, basis: Naver price minus Naver change`
-        );
-        return buildIndexItem(def.key, def.symbol, { ...quote, source: 'naver' });
-      }
-      warn(`${def.key}: Naver response had no usable price`);
-    } catch (err) {
-      warn(`${def.key}: Naver failed (${err.message})`);
-    }
+  const { quote: newest, passedOver } = newestQuote(yahoo, naverQuoteFromCloses(closes, def.hours, now, fiveDay), def.hours, now);
+  if (!newest) {
+    log(`${def.key}: prevClose null, basis: none (no live value)`);
+    return buildIndexItem(def.key, def.symbol, null);
+  }
+  if (passedOver) {
+    warn(`${def.key}: Yahoo's value ${yahoo.price} (${yahoo.asOf}) ${passedOver}. Naver's ${newest.price} of ${newest.session} is used`);
   }
 
-  log(`${def.key}: prevClose null, basis: none (no live value)`);
-  return buildIndexItem(def.key, def.symbol, null);
+  const quote = withStoredPreviousClose(newest, stored, def.hours);
+  if (quote.basis === 'conflict') {
+    warn(
+      `${def.key}: the previous close derivations disagree (${derivationsText(quote)}). ` +
+      'prevClose, change and changePct are written as null'
+    );
+  }
+  const outvoted = outvotedDerivations(quote);
+  if (outvoted.length) warn(`${def.key}: prevClose ${quote.prevClose} was used, outvoting ${outvoted.join(' and ')}`);
+  log(basisLine(def.key, quote));
+  return buildIndexItem(def.key, def.symbol, { ...quote, ...indexFigures(closes, quote) });
 }
 
 /**
- * Fetch every index from the network (no cache merge). Returns items in contract order.
- * fetchImpl and delay can be injected for tests. warn receives problems, and log
+ * Fetch every index from the network. Returns items in contract order, without the values
+ * of the cached payload: it only settles a previous close that the answers leave open.
+ * fetchImpl, delay and now can be injected for tests. warn receives problems, and log
  * receives one line per symbol that states the basis of its prevClose.
  */
 export async function collectIndexItems({
+  cached = null,
   fetchImpl = globalThis.fetch,
   delay = sleep,
   warn = console.warn,
   log = console.log,
+  now = new Date(),
 } = {}) {
-  return Promise.all(INDEX_DEFS.map(def => fetchIndexItem(def, { fetchImpl, delay, warn, log })));
+  const stored = cached?.prevCloseBasis === PREV_CLOSE_BASIS ? reusableCacheByKey(cached) : new Map();
+  return Promise.all(INDEX_DEFS.map(def => fetchIndexItem(def, {
+    fetchImpl, delay, warn, log, now: now.getTime(), stored: stored.get(def.key) ?? null,
+  })));
 }
 
 /**
- * Build the full live payload: fetch, then fill gaps from the cached payload.
+ * Build the full live payload: fetch, then keep the cached value of every index that has
+ * no live value or only an older one.
  */
 export async function buildLivePayload({
   cached = null,
@@ -632,11 +752,11 @@ export async function buildLivePayload({
   log = console.log,
   now = new Date(),
 } = {}) {
-  const items = await collectIndexItems({ fetchImpl, delay, warn, log });
+  const items = await collectIndexItems({ cached, fetchImpl, delay, warn, log, now });
   return {
     lastUpdated: formatSeoulIso(now),
     prevCloseBasis: PREV_CLOSE_BASIS,
-    items: mergeWithCache(items, cached, { warn }),
+    items: mergeWithCache(items, cached, { warn, now: now.getTime() }),
   };
 }
 
@@ -646,15 +766,7 @@ export async function buildLivePayload({
 export async function buildOfflinePayload({ samplePath = DEFAULT_SAMPLE_FILE, now = new Date() } = {}) {
   const raw = JSON.parse(await fs.readFile(samplePath, 'utf8'));
   const byKey = new Map((Array.isArray(raw?.items) ? raw.items : []).map(it => [it?.key, it]));
-  const items = INDEX_DEFS.map(def => {
-    const s = byKey.get(def.key) ?? {};
-    return buildIndexItem(def.key, def.symbol, {
-      price: s.price,
-      prevClose: s.prevClose,
-      asOf: s.asOf,
-      source: 'sample',
-    });
-  });
+  const items = INDEX_DEFS.map(def => buildIndexItem(def.key, def.symbol, { ...byKey.get(def.key), source: 'sample' }));
   return { sample: true, lastUpdated: formatSeoulIso(now), items };
 }
 
@@ -691,7 +803,8 @@ export function summaryLines(items) {
     if (it.price === null) return `${it.key} (${it.symbol}): no value, source=none`;
     const pct = it.changePct === null ? 'n/a' : `${it.changePct >= 0 ? '+' : ''}${it.changePct.toFixed(2)}%`;
     const stale = it.stale ? ', stale' : '';
-    return `${it.key} (${it.symbol}): ${it.price} (${pct}), source=${it.source}${stale}, asOf=${it.asOf ?? 'n/a'}`;
+    const figures = `ret20=${it.ret20 ?? 'n/a'}, ret60=${it.ret60 ?? 'n/a'}, high52=${it.high52 ?? 'n/a'} (${it.high52Date ?? 'n/a'}), fromHigh=${it.fromHigh ?? 'n/a'}`;
+    return `${it.key} (${it.symbol}): ${it.price} (${pct}), source=${it.source}${stale}, asOf=${it.asOf ?? 'n/a'}, ${figures}`;
   });
 }
 
