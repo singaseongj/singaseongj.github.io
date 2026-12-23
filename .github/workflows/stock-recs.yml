@@ -775,7 +775,7 @@ jobs:
               "" \
               "Run: ${RUN_URL}" \
               "" \
-              "Open the run and read the first failed step. This issue is closed automatically by the next publish that succeeds.")"
+              "Open the run and read the first failed step. The next publish that succeeds closes this issue, once its lists are new.")"
           fi
 
   # Closes the publish-failure issue once a publish succeeds again.

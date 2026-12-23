@@ -212,6 +212,9 @@ function listLimits(rows, rules) {
     hot: rules.hot,
     volMedian: quantile(vols, 0.5),
     volUpper: quantile(vols, 0.75),
+    // One session missing in the bars of a whole market leaves every distance from the high unknown. The rule
+    // about it then says nothing, and dropping it later would drop the volatility limit first.
+    highsKnown: rows.filter(row => isNumber(row.fromHigh)).length >= MIN_COVERAGE * rows.length,
     // The smallest market cap of a 안전주, with room for `widen` times as many or as small ones.
     minCap(widen) {
       if (isNumber(rules.safeMinCap)) return rules.safeMinCap / widen;
@@ -241,7 +244,7 @@ function isSafe(row, limits, step = SAFE_STEPS[0]) {
     && row.ret20 <= limits.hot
     && row.sessions >= SAFE_MIN_SESSIONS
     && (!step.calm || row.vol60 <= limits.volUpper)
-    && (!step.nearHigh || (isNumber(row.fromHigh) && row.fromHigh >= SAFE_MAX_FALL));
+    && (!step.nearHigh || !limits.highsKnown || (isNumber(row.fromHigh) && row.fromHigh >= SAFE_MAX_FALL));
 }
 
 // A 공격주 is any other member that rises and moves more than half of its market.
