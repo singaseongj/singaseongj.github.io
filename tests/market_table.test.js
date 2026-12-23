@@ -227,7 +227,7 @@ test('a loss is told apart from unknown earnings, whatever the currency or share
 });
 
 test('searches and buying by foreigners are used for Korean members only', () => {
-  const row = memberRow({ symbol: 'AAPL', name: 'Apple', sector: 'Information Technology' }, { country: 'US', bars: BARS, figures: FIGURES, attention: { naverPopularity: 0.9, googleNewsCount: 0 } });
+  const row = memberRow({ symbol: 'AAPL', name: 'Apple', sector: 'Information Technology' }, { country: 'US', bars: BARS, figures: FIGURES, attention: { naverPopularity: 0.9, googleNewsCount: 7 } });
   assert.deepEqual([row.naverPopularity, row.flow, row.googleNewsCount], [null, null, null]);
 });
 

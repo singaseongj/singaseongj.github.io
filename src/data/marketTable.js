@@ -183,7 +183,8 @@ export function memberRow(member, { country, bars, figures, industries = {}, att
     targetUpside: positive(known.target) && bars.close !== null ? (known.target / bars.close - 1) * 100 : null,
     flow: country === 'KR' ? buyingFlow(known, bars.day) : null,
     naverPopularity: country === 'KR' && isNumber(attention.naverPopularity) ? attention.naverPopularity : null,
-    googleNewsCount: positive(attention.googleNewsCount),
+    // Only for Korea too: the pools have no count for a US stock, and the page says that US stocks have none.
+    googleNewsCount: country === 'KR' ? positive(attention.googleNewsCount) : null,
   };
 }
 
