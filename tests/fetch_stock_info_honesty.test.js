@@ -39,6 +39,8 @@ test('importing fetchStockInfo.js in a fresh process runs nothing and writes no 
 });
 
 const NO_RETURNS = { ret5: null, ret20: null };
+// With a budget of its own, so that a setting of the environment does not decide the result.
+const returnsOf = (ticker, options) => mod.measuredReturns(ticker, { budgetMs: 60_000, spent: { ms: 0 }, ...options });
 
 // 25 daily bars ending on 2026-12-18 in Seoul, as getCandles returns them from Yahoo.
 const NOW_MS = Date.parse('2026-12-18T08:00:00Z');
@@ -56,7 +58,7 @@ test('measuredReturns computes a pick\'s returns from bars that it asks to be fe
     calls.push({ ticker, opts });
     return datedBars({ closes, volumes });
   };
-  const returns = await mod.measuredReturns('005930.KS', { candles, now: () => NOW_MS });
+  const returns = await returnsOf('005930.KS', { candles, now: () => NOW_MS });
   assert.deepEqual(calls, [{ ticker: '005930.KS', opts: { fresh: true } }]);
   assert.deepEqual(Object.keys(returns), ['ret5', 'ret20']);
   // The last close is 124: 119 five bars earlier and 104 twenty bars earlier.
@@ -67,32 +69,32 @@ test('measuredReturns computes a pick\'s returns from bars that it asks to be fe
 test('measuredReturns gives unknown returns, never stored or invented ones, when bars are missing', async () => {
   let asked = 0;
   // No ticker: nothing is asked.
-  assert.deepEqual(await mod.measuredReturns('', { candles: async () => { asked += 1; return null; } }), NO_RETURNS);
+  assert.deepEqual(await returnsOf('', { candles: async () => { asked += 1; return null; } }), NO_RETURNS);
   assert.equal(asked, 0);
   // No provider answered.
-  assert.deepEqual(await mod.measuredReturns('AAPL', { candles: async () => null }), NO_RETURNS);
+  assert.deepEqual(await returnsOf('AAPL', { candles: async () => null }), NO_RETURNS);
   // Too few bars for the 20-day return.
   const short = datedBars({ closes: Array.from({ length: 20 }, (_, i) => 100 + i), volumes: Array(20).fill(1000) });
-  assert.deepEqual(await mod.measuredReturns('AAPL', { candles: async () => short, now: () => NOW_MS }), NO_RETURNS);
+  assert.deepEqual(await returnsOf('AAPL', { candles: async () => short, now: () => NOW_MS }), NO_RETURNS);
   const closes = Array.from({ length: 25 }, (_, i) => 100 + i);
   const volumes = Array(25).fill(1000);
   const quiet = fn => { const original = console.warn; console.warn = () => {}; return fn().finally(() => { console.warn = original; }); };
   // Bars without dates, bars that stop ten days ago, and a stock whose last trade was last year.
   await quiet(async () => {
-    assert.deepEqual(await mod.measuredReturns('AAPL', { candles: async () => ({ c: closes, v: volumes }), now: () => NOW_MS }), NO_RETURNS);
-    assert.deepEqual(await mod.measuredReturns('AAPL', { candles: async () => datedBars({ closes, volumes, lastDay: '2026-12-08' }), now: () => NOW_MS }), NO_RETURNS);
+    assert.deepEqual(await returnsOf('AAPL', { candles: async () => ({ c: closes, v: volumes }), now: () => NOW_MS }), NO_RETURNS);
+    assert.deepEqual(await returnsOf('AAPL', { candles: async () => datedBars({ closes, volumes, lastDay: '2026-12-08' }), now: () => NOW_MS }), NO_RETURNS);
     const suspended = datedBars({ closes, volumes, lastTrade: Date.parse('2025-03-21T06:30:00Z') / 1000 });
-    assert.deepEqual(await mod.measuredReturns('001570.KS', { candles: async () => suspended, now: () => NOW_MS }), NO_RETURNS);
+    assert.deepEqual(await returnsOf('001570.KS', { candles: async () => suspended, now: () => NOW_MS }), NO_RETURNS);
     // A missing close inside the window.
     const gap = datedBars({ closes: closes.map((close, i) => (i === 23 ? null : close)), volumes });
-    assert.deepEqual(await mod.measuredReturns('005930.KS', { candles: async () => gap, now: () => NOW_MS }), NO_RETURNS);
+    assert.deepEqual(await returnsOf('005930.KS', { candles: async () => gap, now: () => NOW_MS }), NO_RETURNS);
   });
   // The reader fails.
   const warnings = [];
   const originalWarn = console.warn;
   console.warn = (...args) => warnings.push(args.join(' '));
   try {
-    assert.deepEqual(await mod.measuredReturns('AAPL', { candles: async () => { throw new Error('reader failed'); } }), NO_RETURNS);
+    assert.deepEqual(await returnsOf('AAPL', { candles: async () => { throw new Error('reader failed'); } }), NO_RETURNS);
   } finally {
     console.warn = originalWarn;
   }
