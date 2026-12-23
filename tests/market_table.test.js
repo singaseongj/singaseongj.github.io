@@ -129,12 +129,19 @@ test('bars that are not current, or miss a recent close, give no figure at all',
   check(figuresOf(gap), 'a close of the last 21 sessions is missing');
 });
 
-test('an older missing close costs only the figure that needs it', () => {
+test('an older missing close costs only the figures that need it', () => {
   const closes = flat(270);
   closes[209] = null; // the close 60 sessions ago
   closes[230] = 0;
   const figures = figuresOf(closes);
-  assert.deepEqual([figures.ret20, figures.ret60, figures.vol60, figures.fromHigh, figures.sessions], [0, null, 0, 0, 268]);
+  assert.deepEqual([figures.ret20, figures.ret60, figures.vol60, figures.sessions], [0, null, 0, 268]);
+  assert.equal(figures.fromHigh, null, 'the close that is missing could be the highest of the year');
+  // 250 sessions count for the high: the one of closes[20] is the first of them.
+  for (const [missing, fromHigh] of [[20, null], [19, 0]]) {
+    const older = flat(270);
+    older[missing] = null;
+    assert.deepEqual([figuresOf(older).fromHigh, figuresOf(older).ret60], [fromHigh, 0], `closes[${missing}]`);
+  }
 });
 
 test('the bar window starts 13 months back', () => {

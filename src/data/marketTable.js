@@ -62,7 +62,8 @@ const NO_BAR_FIGURES = Object.freeze({
  *   close, day      the last close and its session ("YYYY-MM-DD")
  *   sessions        number of bars with a close
  *   ret5/20/60      change of the last close against the close 5, 20 and 60 sessions earlier, %
- *   fromHigh        last close against the highest close of the last 250 sessions, %
+ *   fromHigh        last close against the highest close of the last 250 sessions, %. Null when one of
+ *                   them is missing, because it could be the highest
  *   vol20, vol60    standard deviation of the last 20 and 60 daily log returns, annualised, %
  *   surge           mean trading value of the last 5 completed sessions over that of the last 60
  * Every figure is null, with the reason in unknownReason, when the bars are not current or a close
@@ -90,6 +91,7 @@ export function barFigures(series, { now, country }) {
     if (isPositivePrice(c[i]) && isPositivePrice(c[i - 1])) returns.push(Math.log(c[i] / c[i - 1]));
   }
 
+  const year = c.slice(-HIGH_SESSIONS);
   const running = isToday(n - 1) && clock.minutes < clock.closeMinutes + SETTLE_MINUTES;
   const done = running ? n - 1 : n;
   const tradingValues = (from, to) => c.slice(from, to).map((price, i) => (isPositivePrice(price) && isNumber(v[from + i]) ? price * v[from + i] : null)).filter(isNumber);
@@ -104,7 +106,7 @@ export function barFigures(series, { now, country }) {
     ret5: measured.ret5,
     ret20: measured.ret20,
     ret60: isPositivePrice(before) ? (close / before - 1) * 100 : null,
-    fromHigh: (close / Math.max(...c.slice(-HIGH_SESSIONS).filter(isPositivePrice)) - 1) * 100,
+    fromHigh: year.every(isPositivePrice) ? (close / Math.max(...year) - 1) * 100 : null,
     // The last 21 closes are all there (measureSeries), so these are the returns of the last 20 sessions.
     vol20: volatility(returns.slice(-MONTH_SESSIONS)),
     vol60: returns.length >= MIN_LONG_SESSIONS ? volatility(returns) : null,
