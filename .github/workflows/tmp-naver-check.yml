@@ -24,6 +24,12 @@ jobs:
           echo "TIME recommendations $(( $(date +%s) - S )) s"
           grep -E "TABLE|WARN|warn|\\[SELECTED|fallback|stale" /tmp/recs.log | head -60
           node tools/validate-recs.js recommendations.json
+          grep -E "NAVER|PRICE|RETRY" /tmp/recs.log | sort | uniq -c | sort -rn | head -12
+          cp recommendations.json /tmp/first.json
+          S=$(date +%s)
+          timeout 420 node fetchStockInfo.js --force > /tmp/recs2.log 2>&1 || { tail -60 /tmp/recs2.log; exit 1; }
+          echo "TIME second run $(( $(date +%s) - S )) s"
+          node -e "const t=f=>Object.entries(require(f)).flatMap(([m,b])=>['safe','aggressive'].flatMap(g=>(b?.[g]??[]).map(i=>m+g+i.ticker)));const a=new Set(t('/tmp/first.json')),b=t('./recommendations.json');console.log('SECOND RUN changed',b.filter(x=>!a.has(x)).length,'of',b.length)"
       - name: Indexes and page
         run: |
           node fetchMarketIndexes.js 2>&1 | tail -20
