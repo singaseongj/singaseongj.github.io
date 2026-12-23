@@ -13,7 +13,7 @@ The site is served at singaseong.uk. The project is called `stocks`.
 - **최신 마켓 뉴스** (latest market news), from `data/market-news.json`.
 - **오늘의 키워드** (today's keywords): a Korean keyword cloud, from `keyword.json`.
 - **포트폴리오 추천** (portfolio recommendations): for each market, the picks of **안전주** (safe) and **공격주** (aggressive) by score, from `recommendations.json`. A small line under each pick gives the four parts of its score (추세, 가치, 안정성, 관심도), its 20-day change and its distance from the 52-week high.
-- **AI 선정 트렌드 추천** (AI-selected trend picks), from `aiselected.json`.
+- **AI 선정 트렌드 추천** (AI-selected trend picks), from `aiselected.json`: 10 Korean and 10 US companies that an AI model chooses from the leaders of the measured markets, with reasons that are checked against their figures.
 - **AI 도우미** (AI assistant): a chat panel that analyses the page's picks and data and answers with direct recommendations. Questions go to `POST /stocks/api/chat` on singaseong.uk, a route of the `singaseong-chat` Cloudflare Worker, which holds the OpenAI key and reads `data/chat-context.md`. Visitors need no key, 100 questions a day are allowed per internet connection (IPv4 address or IPv6 /64), and the page stores nothing. It works only at `https://singaseong.uk` and `https://www.singaseong.uk`.
 - A **환율** (FX) ticker, from `stocks/fx_rates/fx_rates.json`.
 
@@ -36,8 +36,8 @@ The table lists each data file that the build or a page reads, the script that p
 | Data file | Produced by | Workflow | Read by |
 | --- | --- | --- | --- |
 | `recommendations.json` | `node fetchStockInfo.js` | `stock-recs.yml` | `stocks.html`, `stocks/rationale.html` |
-| `data/market-trends.json` | `node fetchStockInfo.js`, in the same run | `stock-recs.yml` | `stocks.html` |
-| `aiselected.json` | `node airecommendations.js` (uses `GPT_API`) | `stock-recs.yml` | `stocks.html` |
+| `data/market-trends.json` | `node fetchStockInfo.js`, in the same run | `stock-recs.yml` | `stocks.html`, `airecommendations.js` |
+| `aiselected.json` | `node airecommendations.js` (uses `GPT_API`), from `data/market-trends.json` and `data/market-news.json` | `stock-recs.yml` | `stocks.html` |
 | `data/tags.json` | `node src/news/fetchByTicker.js --build-keywords` (uses `GPT_API`) | `stock-recs.yml` | `src/build.js` |
 | `keyword.json` | `node src/build.js`, from `data/tags.json` | `stock-recs.yml` | `stocks.html` |
 | `data/market-news.json` | `node fetchNews.js` | `stock-recs.yml` | `stocks.html` |

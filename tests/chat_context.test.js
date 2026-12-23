@@ -22,7 +22,7 @@ const CHILD_TIMEOUT_MS = 120_000;
 const MISSING = '(자료 없음)';
 const CUT_NOTE = '- (분량 제한으로 일부 생략)';
 const TOTAL_CUT_NOTE = '(분량 제한으로 뒷부분 생략)';
-const SECTION_TITLES = ['현재 데이터', '용어', '데이터 출처 주의', '갱신 주기', '사이트 구성'];
+const SECTION_TITLES = ['현재 데이터', '용어', '갱신 주기', '데이터 출처 주의', '사이트 구성'];
 const DATA_PART_TITLES = ['포트폴리오 추천', '주요 지수', '업종 흐름', '환율', 'AI 선정 트렌드 추천', '최신 마켓 뉴스', '오늘의 키워드'];
 const DATA_FILES = {
   recs: 'recommendations.json',
@@ -430,17 +430,17 @@ test('picks: every list, highest 매력점수 first, with price, date, 1-year ch
   assert.ok(lines.includes('출처: recommendations.json, 갱신 2026-12-20 12:42 KST.'), recs);
   assert.equal(lines[2], PICK_FORMAT);
   // Both prices of the list are from the same session, so its heading gives the date once.
-  const hyundai = '- 현대해상 (001450.KS) | 금융 | 매력점수 93 | 최근가격 43,700원 | 1년 전 30,300원 (1년 +44.2%) | 5일 +18.91%, 20일 +31.23%';
-  const samsung = '- 삼성전자 (005930.KS) | 정보기술 | 매력점수 91 | 최근가격 178,100원 | 1년 전 106,300원 (1년 +67.5%) | 5일 +1.25%, 20일 -2.73%';
+  const hyundai = '- 현대해상 (001450.KS) | 금융 | 매력점수 93 | 최근가격 43,700원 | 1년 전 30,300원 (1년 +44.2%) | 5일 +18.9%, 20일 +31.2%';
+  const samsung = '- 삼성전자 (005930.KS) | 정보기술 | 매력점수 91 | 최근가격 178,100원 | 1년 전 106,300원 (1년 +67.5%) | 5일 +1.3%, 20일 -2.7%';
   const heading = lines.indexOf('#### KOSPI 안전주 | 최근가격 (2026-12-18 기준)');
   assert.ok(heading > 0 && heading < lines.indexOf(hyundai), recs);
   assert.ok(lines.indexOf(hyundai) < lines.indexOf(samsung), 'sorted by score, highest first');
   assert.ok(!recs.includes('000000.KS'), 'an item without a name is left out, as on the page');
   // A missing score, sector, price or return is written as missing, never invented. A zero price is not a price.
   assert.ok(lines.includes('- 두산퓨얼셀 (336260.KS) | 섹터 정보 없음 | 점수 없음 | 최근가격 데이터 없음 | 1년 전 가격 데이터 없음 | 5일 데이터 없음, 20일 데이터 없음'), recs);
-  // USD prices keep two decimals, and a tiny fall is "0.00%", not "-0.00%". The US quote's time is the run's
+  // USD prices keep two decimals, and a tiny fall is "0.0%", not "-0.0%". The US quote's time is the run's
   // fetch time (10 seconds before lastUpdated), so it is labelled as such, not as a market date.
-  assert.ok(lines.includes('- Coca-Cola Company (The) (KO) | Consumer Staples | 매력점수 90 | 최근가격 93.38달러 (가격 받은 시각 2026-12-20 12:42 KST, 직전 거래일 가격일 수 있음) | 1년 전 70.06달러 (1년 +33.3%) | 5일 -0.85%, 20일 0.00%'), recs);
+  assert.ok(lines.includes('- Coca-Cola Company (The) (KO) | Consumer Staples | 매력점수 90 | 최근가격 93.38달러 (가격 받은 시각 2026-12-20 12:42 KST, 직전 거래일 가격일 수 있음) | 1년 전 70.06달러 (1년 +33.3%) | 5일 -0.8%, 20일 0.0%'), recs);
   const emptyList = lines.indexOf('#### S&P 500 공격주');
   assert.equal(lines[emptyList + 1], '- 추천 종목이 없습니다');
   // Markets the file does not have are named, so the bot can say there is no list.
@@ -611,19 +611,19 @@ test('picks: the four parts of 매력점수, the main figures and the labels are
   };
   const lines = partOf(await contextFor({ [DATA_FILES.recs]: JSON.stringify(recs), 'src/template.html': TEMPLATE_FIXTURE }), '포트폴리오 추천').split('\n');
   const lineOf = (name) => lines.find(line => line.startsWith(`- ${name} (`));
-  assert.equal(lineOf('전체'), '- 전체 (전체.KS) | 금융 | 매력점수 94 (추세 73, 가치 57, 안정성 78, 관심도 44) | 최근가격 597,000원 | 1년 전 498,000원 (1년 +19.9%) | 5일 +15.25%, 20일 +16.15%, 60일 +12.3%, 52주 최고가 대비 -21.1% | 변동성 40.2%, 시총 26.7조원, PER 13.77, PBR 0.8, 배당 3.35%');
-  assert.equal(lineOf('일부').split(' | ').slice(2).join(' | '), '매력점수 94 (추세 73, 안정성 78, 관심도 0) | 최근가격 597,000원 | 1년 전 498,000원 (1년 +19.9%) | 5일 +15.25%, 20일 +16.15%, 52주 최고가 대비 0.0% | 시총 8,540억원, 배당 0%');
+  assert.equal(lineOf('전체'), '- 전체 (전체.KS) | 금융 | 매력점수 94 (추세 73, 가치 57, 안정성 78, 관심도 44) | 최근가격 597,000원 | 1년 전 498,000원 (1년 +19.9%) | 5일 +15.3%, 20일 +16.2%, 60일 +12.3%, 52주 최고가 대비 -21.1% | 변동성 40.2%, 시총 26.7조원, PER 13.77, PBR 0.8, 배당 3.35%');
+  assert.equal(lineOf('일부').split(' | ').slice(2).join(' | '), '매력점수 94 (추세 73, 안정성 78, 관심도 0) | 최근가격 597,000원 | 1년 전 498,000원 (1년 +19.9%) | 5일 +15.3%, 20일 +16.2%, 52주 최고가 대비 0.0% | 시총 8,540억원, 배당 0%');
   // A PER or PBR of 0 or less is no usable multiple. The labels come last, in the page's order.
-  assert.equal(lineOf('적자').split(' | ').slice(5).join(' | '), '5일 +15.25%, 20일 +16.15% | 변동성 88.0% | 단기 급등, 신규 상장');
+  assert.equal(lineOf('적자').split(' | ').slice(5).join(' | '), '5일 +15.3%, 20일 +16.2% | 변동성 88.0% | 단기 급등, 신규 상장');
   // A market that could not be measured keeps its picks without a score and without the parts.
-  assert.equal(lineOf('못잼').split(' | ').slice(2).join(' | '), '점수 없음 | 최근가격 597,000원 | 1년 전 498,000원 (1년 +19.9%) | 5일 +15.25%, 20일 +16.15%');
+  assert.equal(lineOf('못잼').split(' | ').slice(2).join(' | '), '점수 없음 | 최근가격 597,000원 | 1년 전 498,000원 (1년 +19.9%) | 5일 +15.3%, 20일 +16.2%');
   // US market caps in dollars, and the Korean sector names of the page for the sectors it knows.
   assert.ok(lineOf('미국').startsWith('- 미국 (미국.KS) | 필수소비재 | '), lineOf('미국'));
   assert.ok(lineOf('미국').endsWith(' | 시총 2.95조달러, PER 21.57'), lineOf('미국'));
   assert.ok(lineOf('미국작음').includes(' | Unlisted Sector | '), lineOf('미국작음'));
   assert.ok(lineOf('미국작음').endsWith(' | 시총 956억달러'), lineOf('미국작음'));
   // Values of the wrong type or out of range are unknown, never printed.
-  assert.equal(lineOf('틀림').split(' | ').slice(2).join(' | '), '매력점수 94 | 최근가격 597,000원 | 1년 전 498,000원 (1년 +19.9%) | 5일 +15.25%, 20일 +16.15%');
+  assert.equal(lineOf('틀림').split(' | ').slice(2).join(' | '), '매력점수 94 | 최근가격 597,000원 | 1년 전 498,000원 (1년 +19.9%) | 5일 +15.3%, 20일 +16.2%');
   // The analysts' price targets are part of 가치 only: the bot must not quote them as expected returns.
   assert.ok(!lines.join('\n').includes('24.5'), lines.join('\n'));
 });
@@ -815,6 +815,27 @@ test('the AI list names its model only when the generator and the publish workfl
   assert.equal(await introFor({ 'airecommendations.js': 'const MODEL = process.env.GPT_MODEL;\n', [workflowFile]: workflow() }), AI_LIST_INTRO, 'no default model');
 });
 
+test('an AI list made from the market data says so, with its time, and that its figures are the site\'s', async () => {
+  const list = {
+    lastUpdated: '2026-12-20T12:45:00+09:00',
+    basis: 'market-data',
+    korean_market: [{ rank: 1, company_name: '삼성E&A', ticker: '028050', exchange: 'KOSPI', reason_trendy: '20일 +23.2%, 60일 +43.5%로 강세' }],
+    new_york_market: [{ rank: 1, company_name: 'Walt Disney Company (The)', ticker: 'DIS', exchange: 'S&P 500', reason_trendy: '52주 최고가 대비 -0.8%로 근접' }],
+  };
+  const lines = partOf(await contextFor({ [DATA_FILES.ai]: JSON.stringify(list) }), 'AI 선정 트렌드 추천').trim().split('\n');
+  assert.deepEqual(lines.slice(1), [
+    '출처: aiselected.json, 갱신 2026-12-20 12:45 KST. 사이트가 잰 추세 상위 종목 가운데 AI 모델이 고르고 이유를 쓴 목록입니다. 이유의 수치는 사이트 자료이고, ‘ ’ 안은 뉴스 제목입니다. 안전주·공격주 규칙으로 고른 것이 아니며, 단기 급등한 종목이 있을 수 있습니다.',
+    '#### 국내 증시',
+    '1. 삼성E&A (028050, KOSPI): 20일 +23.2%, 60일 +43.5%로 강세',
+    '#### 미국 증시',
+    '1. Walt Disney Company (The) (DIS, S&P 500): 52주 최고가 대비 -0.8%로 근접',
+  ]);
+  // Any other basis is not taken as measured data.
+  for (const basis of [undefined, 'memory', true]) {
+    assert.equal(partOf(await contextFor({ [DATA_FILES.ai]: JSON.stringify({ ...list, basis }) }), 'AI 선정 트렌드 추천').split('\n')[1], AI_LIST_INTRO, String(basis));
+  }
+});
+
 test("with this repository's generator and workflow, the AI list line keeps the same wording", async () => {
   const files = { [DATA_FILES.ai]: JSON.stringify(AI_FIXTURE) };
   for (const rel of ['airecommendations.js', '.github/workflows/stock-recs.yml']) {
@@ -947,8 +968,8 @@ function fullRecommendations(krLength, usLength, fields = {}) {
 }
 
 test('40 picks with long names, every figure and labels fit with all the rest: nothing is cut under 19000 characters', async () => {
-  // The longest names of the index lists today are 14 characters (Korea) and 38 characters (US).
-  const recs = fullRecommendations(20, 40);
+  // The longest names of the index lists today are 14 characters (Korea) and 38 characters (US). Every pick has one.
+  const recs = fullRecommendations(14, 38);
   const sector = (name, i) => ({ name, members: 12, ret20: 40.1 - i * 10, ret60: 1 });
   const trends = {
     lastUpdated: '2026-12-20T12:42:15+09:00',
@@ -959,7 +980,7 @@ test('40 picks with long names, every figure and labels fit with all the rest: n
   };
   const indexes = { ...INDEXES_FIXTURE, items: INDEXES_FIXTURE.items.map(item => ({ ...item, price: 27528.26, changePct: -1.33, asOf: '2026-12-18T20:05:40+09:00', stale: false, source: 'yahoo', ...INDEX_TRENDS, high52: 31224.69 })) };
   const news = { lastUpdated: '2026-12-20T12:42:27+09:00', items: Array.from({ length: 12 }, (_, i) => ({ title: `${'미국 증시 반도체 급락에 하락 마감, 코스피 영향은 '.repeat(2)}${i}`, link: `https://n.news.naver.com/${i}` })) };
-  const aiItem = (i) => ({ rank: (i % 10) + 1, company_name: 'Salesforce, Inc.', ticker: 'CRM', exchange: 'NYSE', reason_trendy: '클라우드 컴퓨팅 및 AI 솔루션의 성장' });
+  const aiItem = (i) => ({ rank: (i % 10) + 1, company_name: 'Salesforce, Inc.', ticker: 'CRM', exchange: 'NASDAQ 100', reason_trendy: '20일 +12.3%, 60일 +30.1%로 강세, 정보기술 업종도 20일 +8.8%' });
   const fx = { lastUpdated: '2026-12-20T12:42:38+09:00', items: Array.from({ length: 10 }, () => ({ label: 'Gold (1 g)', from: 'XAU', to: 'KRW', krw: 155034.45 })) };
   const keywords = { generatedAt: '2026-12-20T03:43:56.953Z', language: 'ko', keywords: Array.from({ length: 30 }, (_, i) => ({ term: `k${i}`, term_ko: `코스피 외국인 매도 압력 ${i}`, weight: 30 - i })) };
   const text = await referenceContext({
@@ -968,7 +989,7 @@ test('40 picks with long names, every figure and labels fit with all the rest: n
     [DATA_FILES.trends]: JSON.stringify(trends),
     [DATA_FILES.indexes]: JSON.stringify(indexes),
     [DATA_FILES.news]: JSON.stringify(news),
-    [DATA_FILES.ai]: JSON.stringify({ korean_market: Array.from({ length: 10 }, (_, i) => aiItem(i)), new_york_market: Array.from({ length: 10 }, (_, i) => aiItem(i)) }),
+    [DATA_FILES.ai]: JSON.stringify({ lastUpdated: '2026-12-20T12:45:00+09:00', basis: 'market-data', korean_market: Array.from({ length: 10 }, (_, i) => aiItem(i)), new_york_market: Array.from({ length: 10 }, (_, i) => aiItem(i)) }),
     [DATA_FILES.fx]: JSON.stringify(fx),
     [DATA_FILES.keywords]: JSON.stringify(keywords),
   });
@@ -977,7 +998,8 @@ test('40 picks with long names, every figure and labels fit with all the rest: n
   assert.deepEqual(text.split('\n').filter(line => line.startsWith('## ')), SECTION_TITLES.map(title => `## ${title}`));
   const lines = partOf(text, '포트폴리오 추천').split('\n').filter(line => line.startsWith('- 종목 '));
   assert.equal(lines.length, 40);
-  for (const line of lines) assert.match(line, / \| 매력점수 100 \(추세 73, 가치 57, 안정성 78, 관심도 44\) \| .* \| 변동성 45\.2%, 시총 [\d,]+억(원|달러), PER 123\.45, PBR 12\.34, 배당 3\.45%( \| 단기 급등)?$/);
+  // To make room, the marks between the parts of a line may have lost their spaces, and nothing else.
+  for (const line of lines) assert.match(line.replace(/ ?\| ?/g, ' | '), / \| 매력점수 100 \(추세 73, 가치 57, 안정성 78, 관심도 44\) \| .* \| 변동성 45\.2%, 시총 [\d,]+억(원|달러), PER 123\.45, PBR 12\.34, 배당 3\.45%( \| 단기 급등)?$/);
 });
 
 test("the words that the bot's prompt refers to are the words of this file", async () => {
@@ -1037,7 +1059,14 @@ test('when the file must be cut, the current data and 용어 stay complete and t
   const uncut = await contextFor(reference);
   assert.ok(!uncut.includes(TOTAL_CUT_NOTE), 'without the data nothing is cut');
   assert.equal(sectionOf(text, '용어').trim(), sectionOf(uncut, '용어').trim(), '용어 is complete');
-  assert.equal(sectionOf(text, '사이트 구성'), null, 'the last section is cut first');
+  // The cut comes from the end: the last section loses lines, and one before it only when all after it are gone.
+  const state = SECTION_TITLES.slice(1).map((title) => {
+    const section = sectionOf(text, title);
+    if (section === null) return 'gone';
+    return section.replace(TOTAL_CUT_NOTE, '').trim() === sectionOf(uncut, title).trim() ? 'complete' : 'cut';
+  });
+  assert.match(state.join(' '), /^complete( complete)*( cut)?( gone)*$/, 'the last sections are cut first');
+  assert.notEqual(state.at(-1), 'complete', 'the last section is not complete');
   // Whole lines only: each kept reference line is a full line of the same sections built without the data.
   const fullLines = new Set(withoutCurrentData(uncut).split('\n'));
   const kept = withoutCurrentData(text).split('\n').filter(line => line && line !== TOTAL_CUT_NOTE);
@@ -1130,7 +1159,7 @@ test('without fetchStockInfo.js the formula and the rules say (자료 없음), a
 test('데이터 출처 주의 says where the figures of the score come from and how old a valuation figure can be', async () => {
   const caveats = sectionOf(await contextFor({ 'fetchStockInfo.js': '// stub\n', 'fetchFxRates.js': '// stub\n' }), '데이터 출처 주의').trim().split('\n');
   assert.deepEqual(caveats.slice(1).map(line => line.split(':')[0]), ['- 매력점수의 자료', '- BTC 시세', '- 환율']);
-  for (const part of ['네이버 증권', '종가는 실행마다', '길게는 14일 전에 받은 값', '비워 두며 만들지 않습니다']) assert.ok(caveats[1].includes(part), part);
+  for (const part of ['네이버 증권', '종가는 실행마다', '길게는 14일 전에 받은 값', '비워 두며 만들지 않습니다', '국내 종가에는 시간 외 거래가 들어 있어']) assert.ok(caveats[1].includes(part), part);
   assert.ok(!caveats.join('\n').includes('Finnhub'), 'market caps no longer come from Finnhub');
   const missing = sectionOf(await contextFor({}), '데이터 출처 주의');
   assert.ok(missing.includes(`- 매력점수의 자료: ${MISSING}`), missing);

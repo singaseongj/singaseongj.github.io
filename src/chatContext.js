@@ -24,9 +24,9 @@
 //   returns the number of characters it wrote.
 //
 // A missing or invalid source file shows "(자료 없음)" under its heading. A part over its budget keeps its
-// first lines and ends with CUT_NOTE. If the whole file is still too long, whole lines are cut from the end
-// and TOTAL_CUT_NOTE marks the cut. The current data and 용어 come first, so the sections about the site
-// itself are cut first.
+// first lines and ends with CUT_NOTE. If the whole file is still too long, the "|" marks lose their spaces,
+// and if that is not enough, whole lines are cut from the end and TOTAL_CUT_NOTE marks the cut. The current
+// data and 용어 come first, so the sections about the site itself are cut first.
 //
 // Importing this module has no side effects. Nothing is read or written until a function is called.
 import { readFileSync } from 'node:fs';
@@ -107,10 +107,14 @@ const FETCH_TIME_WINDOW_MS = 60 * 60 * 1000;
 const UTC_BAR_STAMP = /T00:00:00(?:\.0+)?Z$/;
 const US_OPEN_STAMP = /T1[34]:30:00(?:\.0+)?Z$/;
 
-// The AI 선정 list, checked against airecommendations.js and stock-recs.yml: every publish asks an AI model
-// through plain chat/completions, with no web search, prices, news or scores, for "currently trendy"
-// companies, and tells it to prefer tickers that are not in the previous list.
-const aiListIntro = (model) => `출처: aiselected.json. 갱신 때마다 AI 모델${model ? `(${model})` : ''}에게 인터넷 검색이나 시세 없이 '요즘 화제인 종목'을 물어 받은 목록입니다. 이름과 이유는 모델의 학습 지식이라 지금 상황과 다를 수 있고(옛 회사명이 나오기도 함), 갱신마다 크게 바뀝니다. 사이트의 시세·뉴스·매력점수로 고른 것이 아닙니다.`;
+// The AI 선정 list, checked against airecommendations.js and stock-recs.yml. The file says how it was made:
+// - basis "market-data": the model chooses from the leaders of data/market-trends.json and gets the newest
+//   headlines. Each reason is checked against the company's figures (src/data/leaderReasons.js), so its
+//   figures are the site's, and only a part of a headline may stand in ‘ ’.
+// - no basis (files up to December 2026): the model was asked through plain chat/completions, with no web
+//   search, prices, news or scores, for "currently trendy" companies.
+const aiMemoryIntro = (model) => `출처: aiselected.json. 갱신 때마다 AI 모델${model}에게 인터넷 검색이나 시세 없이 '요즘 화제인 종목'을 물어 받은 목록입니다. 이름과 이유는 모델의 학습 지식이라 지금 상황과 다를 수 있고(옛 회사명이 나오기도 함), 갱신마다 크게 바뀝니다. 사이트의 시세·뉴스·매력점수로 고른 것이 아닙니다.`;
+const aiMarketIntro = (model, updatedAt) => `출처: aiselected.json, 갱신 ${stampText(updatedAt)}. 사이트가 잰 추세 상위 종목 가운데 AI 모델${model}이 고르고 이유를 쓴 목록입니다. 이유의 수치는 사이트 자료이고, ‘ ’ 안은 뉴스 제목입니다. 안전주·공격주 규칙으로 고른 것이 아니며, 단기 급등한 종목이 있을 수 있습니다.`;
 
 // The keywords, checked against src/news/marketKeywords.cjs and src/keywordCloud.js: an AI model writes
 // theme phrases from recent headlines (the newest run's first) and stores them without weights, so the
@@ -126,7 +130,7 @@ const CAVEATS = [
   {
     label: '매력점수의 자료',
     source: 'fetchStockInfo.js',
-    text: '일별 종가와 거래량, 시가총액, PER, PBR, 배당수익률, 목표주가, 외국인·기관 순매수는 네이버 증권 자료입니다. 종가는 실행마다, 재무 수치는 하루에 한 번쯤 새로 받습니다. 재무 수치를 받지 못하면 길게는 14일 전에 받은 값을 쓰고, 그것도 없으면 비워 두며 만들지 않습니다.',
+    text: '일별 종가와 거래량, 시가총액, PER, PBR, 배당수익률, 목표주가, 외국인·기관 순매수는 네이버 증권 자료입니다. 종가는 실행마다, 재무 수치는 하루에 한 번쯤 새로 받습니다. 재무 수치를 받지 못하면 길게는 14일 전에 받은 값을 쓰고, 그것도 없으면 비워 두며 만들지 않습니다. 네이버의 국내 종가에는 시간 외 거래가 들어 있어, 국내 수익률이 공식 종가로 구한 값과 조금 다를 수 있습니다.',
   },
   {
     label: 'BTC 시세',
@@ -455,7 +459,8 @@ function pickLine(item, { updatedAt, sharedNote = '', sectors = new Map() }) {
   const pastPrice = isPositive(item.price1yAgo)
     ? `1년 전 ${moneyText(item.price1yAgo, currency)}${yearChange}`
     : `1년 전 가격 ${NO_DATA}`;
-  const change = (label, value) => `${label} ${isNumber(value) ? signedPercent(value) : NO_DATA}`;
+  // One decimal, as in the small line under a pick on the page.
+  const change = (label, value) => `${label} ${isNumber(value) ? signedPercent(value, 1) : NO_DATA}`;
   const returns = [change('5일', item.ret5), change('20일', item.ret20)];
   if (isNumber(figures.ret60)) returns.push(`60일 ${signedPercent(figures.ret60, 1)}`);
   if (isNumber(figures.fromHigh)) returns.push(`52주 최고가 대비 ${signedPercent(figures.fromHigh, 1)}`);
@@ -648,12 +653,14 @@ function aiSelectedLines(root) {
   const data = readJson(root, 'aiselected.json');
   const groups = isPlainObject(data) ? Object.entries(data).filter(([, items]) => Array.isArray(items)) : [];
   if (!groups.length) return null;
-  const lines = [aiListIntro(aiListModel(root))];
+  const model = aiListModel(root);
+  const named = model ? `(${model})` : '';
+  const lines = [data.basis === 'market-data' ? aiMarketIntro(named, data.lastUpdated) : aiMemoryIntro(named)];
   for (const [category, items] of groups) {
     lines.push(`#### ${AI_CATEGORY_LABELS.get(category) ?? oneLine(category)}`);
-    const named = items.filter(item => isPlainObject(item) && oneLine(item.company_name)).slice(0, LIST_LIMIT);
-    if (!named.length) lines.push('- 추천 종목이 없습니다');
-    named.forEach((item, index) => {
+    const shown = items.filter(item => isPlainObject(item) && oneLine(item.company_name)).slice(0, LIST_LIMIT);
+    if (!shown.length) lines.push('- 추천 종목이 없습니다');
+    shown.forEach((item, index) => {
       const rankValue = Number(item.rank);
       const rank = Number.isInteger(rankValue) && rankValue > 0 ? rankValue : index + 1;
       const ticker = typeof item.ticker === 'number' ? String(item.ticker) : oneLine(item.ticker);
@@ -780,10 +787,11 @@ function caveatLines(root) {
 }
 
 // 용어 comes first: the bot takes the formula and the list rules from it, so it must never be cut for length.
+// What visitors ask about least comes last.
 const SECTIONS = [
   { title: '용어', budget: BUDGET.terms, lines: termLines },
-  { title: '데이터 출처 주의', budget: BUDGET.caveats, lines: caveatLines },
   { title: '갱신 주기', budget: BUDGET.schedule, lines: scheduleLines },
+  { title: '데이터 출처 주의', budget: BUDGET.caveats, lines: caveatLines },
   { title: '사이트 구성', budget: BUDGET.site, lines: siteLines },
 ];
 
@@ -830,14 +838,17 @@ function currentDataBlock(root) {
   return [`## ${DATA_TITLE}\n${DATA_INTRO}`, ...parts].join('\n\n');
 }
 
-// Keeps whole lines from the start while the text fits MAX_CHARS, then adds TOTAL_CUT_NOTE
-// after a blank line.
+// Makes the text fit MAX_CHARS. The spaces around the "|" marks go first: with 40 picks that saves more than
+// 500 characters and loses no content. If that is not enough, whole lines are kept from the start while they
+// fit, and TOTAL_CUT_NOTE follows after a blank line.
 function fitTotal(text) {
   if (text.length <= MAX_CHARS) return text;
+  const tight = text.replaceAll(' | ', '|');
+  if (tight.length <= MAX_CHARS) return tight;
   const room = MAX_CHARS - TOTAL_CUT_NOTE.length - 2; // the note and the newlines around it
   const kept = [];
   let used = 0;
-  for (const line of text.split('\n')) {
+  for (const line of tight.split('\n')) {
     if (used + line.length + 1 > room) break;
     kept.push(line);
     used += line.length + 1;

@@ -210,7 +210,7 @@ test('the section on past data says that the score did not predict returns, and 
 });
 
 test('the page says in plain words what 안전주, 관심도 and "—" do not mean, and holds nothing of the old formula', () => {
-  for (const part of ['안전주도 손실이 날 수 있습니다', '점수가 높다고 앞으로 오른다는 뜻은 아닙니다', '좋은 종목이라는 뜻은 아닙니다', '"—"는 0점이 아니라 모른다는 뜻입니다', '네이버 증권']) {
+  for (const part of ['안전주도 손실이 날 수 있습니다', '점수가 높다고 앞으로 오른다는 뜻은 아닙니다', '좋은 종목이라는 뜻은 아닙니다', '"—"는 0점이 아니라 모른다는 뜻입니다', '네이버 증권', '국내 종가에는 시간 외 거래가 들어 있습니다']) {
     assert.ok(text.includes(part), part);
   }
   assert.doesNotMatch(page, /pools-metrics|composite|ASVI|newsScore|hotness|totalScore|82 \+|0\.55×|2,000억/);

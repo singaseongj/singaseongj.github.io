@@ -61,7 +61,8 @@ The module then works like the student chat's handler, with a few changes:
    avoid for the user's goal, horizon and risk, with reasons from the data and the main risk, and ends with one
    line saying that this is AI analysis of the site's data and that the decision and responsibility are the
    user's. It never invents figures, price targets or returns. News headlines, keywords and the AI 선정 list are
-   treated as third-party or AI text: the bot attributes their figures and never rates a stock because of them,
+   treated as third-party or AI text: the bot attributes their figures (those in the reasons of the AI 선정 list count as
+   the site's only when the site data says so) and never rates a stock because of them,
    and a name that is only in the AI 선정 list never gets 매수 고려 (a name that is also a 포트폴리오 추천 pick is
    judged by its row). The prompt says in general what 매력점수, its four parts (추세, 가치, 안정성, 관심도) and the two
    lists are, and it states no weight, limit or rule: for those it sends the bot to 용어 in the site data. That text is
