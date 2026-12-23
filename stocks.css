@@ -174,7 +174,7 @@ tr:hover {
   font-weight: 500;
 }
 
-/* The small line under a pick: the four parts of 매력점수, its trend figures and its labels.
+/* The small line under a pick: the four parts of 매력점수, its trend figures, its PER and its labels.
    #6b7280 on the group background is 4.75:1. */
 .portfolio-group .pick-detail {
   display: block;
@@ -184,7 +184,7 @@ tr:hover {
   line-height: 1.5;
 }
 
-/* A label in words, not only a colour: 단기 급등 or 신규 상장. #92400e on the group background is 6.97:1. */
+/* A label in words, not only a colour: 단기 급등 or 거래 자료 1년 미만. #92400e on the group background is 6.97:1. */
 .pick-flag {
   display: inline-block;
   padding: 0 0.35em;
@@ -222,9 +222,18 @@ tr:hover {
   overflow-wrap: break-word;
 }
 
-/* The shared price date of a list, printed once between its heading and its rows. */
+/* The notes between the heading of a list and its rows: that the rules above did not choose it, and the date
+   that its prices share. */
+.portfolio-group .list-note,
 .portfolio-group .price-day {
   margin: 0 0 6px;
+}
+
+/* #92400e on the group background is 6.97:1, as for the labels. */
+.portfolio-group .list-note {
+  color: #92400e;
+  word-break: keep-all;
+  overflow-wrap: break-word;
 }
 
 
@@ -581,8 +590,17 @@ button[aria-disabled="true"] {
   margin: 4px 0;
 }
 
+/* A row breaks at its spaces, so a Korean sector name ("커뮤니케이션") stays whole. Only a word that is wider than
+   the row breaks inside. */
 #recommendations .portfolio-group li {
+  word-break: keep-all;
   overflow-wrap: anywhere;
+}
+
+/* A space stands before the sector and the score, so they need no margin, and none is left where a line starts. */
+#recommendations .sector,
+#recommendations .score {
+  margin-left: 0;
 }
 
 /* ---- Footer and debug panel ---- */

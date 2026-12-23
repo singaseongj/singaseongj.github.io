@@ -1,5 +1,7 @@
 // Tests for the trend figures of stocks.html: the small line under each index of 주요 지수
 // (data/market-indexes.json) and 업종 흐름, the block under that table (data/market-trends.json).
+// Two other parts of the page read these files: the notes of the pick lists give the date of the
+// returns, and the FX ticker shows the index values. They are here with both orders of arrival.
 //
 // The page's main inline script is evaluated in a node:vm context with a small stand-in for
 // document and fetch. No browser and no network, and nothing depends on the clock or the time zone.
@@ -11,11 +13,39 @@ import vm from 'node:vm';
 const template = readFileSync(new URL('../src/template.html', import.meta.url), 'utf8');
 const mainScript = template.match(/<script>\s*(const translations[\s\S]*?)<\/script>/)[1];
 
+// The few parts of a DOM element that the page's loaders use. `writes` counts how often its HTML was set.
+class FakeElement {
+  constructor(id) {
+    Object.assign(this, { id, hidden: true, own: '', children: [], html: '', writes: 0 });
+  }
+  get textContent() {
+    return this.own + this.children.map(child => (typeof child === 'string' ? child : child.textContent)).join('');
+  }
+  set textContent(value) {
+    this.own = String(value);
+    this.children = [];
+  }
+  get innerHTML() {
+    return this.html;
+  }
+  set innerHTML(value) {
+    this.html = value;
+    this.writes += 1;
+  }
+  append(...nodes) {
+    this.children.push(...nodes);
+  }
+  replaceChildren(...nodes) {
+    this.own = '';
+    this.children = nodes;
+  }
+}
+
 // respond(url) gives the body of a data file, or throws or returns null for a failed request.
 function loadPage(respond = () => null) {
   const elements = new Map();
   const getElementById = id => {
-    if (!elements.has(id)) elements.set(id, { id, innerHTML: '', textContent: '', hidden: true });
+    if (!elements.has(id)) elements.set(id, new FakeElement(id));
     return elements.get(id);
   };
   const requests = [];
@@ -25,7 +55,7 @@ function loadPage(respond = () => null) {
     return { ok: body !== null, status: body === null ? 404 : 200, json: async () => JSON.parse(body) };
   };
   const quiet = { ...console, warn() {}, error() {} };
-  const context = vm.createContext({ URL, console: quiet, fetch, document: { addEventListener() {}, getElementById } });
+  const context = vm.createContext({ URL, console: quiet, fetch, document: { addEventListener() {}, getElementById, createElement: () => new FakeElement() } });
   vm.runInContext(mainScript, context);
   const run = (code, values = {}) => {
     context.args = values;
@@ -144,4 +174,123 @@ test('업종 흐름 is hidden until a valid file is loaded, lists the markets in
     assert.equal(other.element('sectorTrends').hidden, true, String(body));
     assert.equal(other.element('sectorTrendsList').innerHTML, '', String(body));
   }
+});
+
+// ---------------------------------------------------------------------------
+// The date of the returns in the notes of the pick lists
+// ---------------------------------------------------------------------------
+
+const STAMP = '2026-12-23T21:01:05+09:00';
+const NOW = Date.parse('2026-12-23T12:30:00Z');
+const usPick = (name, priceAsOf = '2026-12-21T14:30:00.000Z') => ({ name, ticker: name, score: 95, currentPrice: 100, priceAsOf, price1yAgo: 90 });
+const RECS = { scoreVersion: 2, lastUpdated: STAMP, 'S&P 500': { safe: [usPick('A'), usPick('B')], aggressive: [usPick('C'), usPick('D', '2026-12-23T12:00:00.000Z')] } };
+const TRENDS = { lastUpdated: STAMP, markets: { 'S&P 500': market(sectorList(['Energy', 1]), { session: '2026-12-22' }) } };
+const filesOf = files => url => {
+  const body = files[url.split('?')[0]];
+  return body === undefined ? null : JSON.stringify(body);
+};
+const dayNotes = page => [...page.element('recommendations').innerHTML.matchAll(/<p class="bucket-note price-day">([\s\S]*?)<\/p>/g)].map(match => textOf(match[1]));
+
+test('the note of a list gives the date of the returns whichever file arrives first', async () => {
+  const both = ['최근가격 기준일: 2026. 12. 21. · 등락률 기준일: 2026. 12. 22.'];
+  for (const order of [['fetchRecs()', 'loadSectorTrends()'], ['loadSectorTrends()', 'fetchRecs()']]) {
+    const page = loadPage(filesOf({ 'recommendations.json': RECS, 'data/market-trends.json': TRENDS }));
+    page.run('Date.now = (value => () => value)(args.now)', { now: NOW });
+    await page.run(order[0]);
+    // The lists never wait for the other file.
+    if (order[0] === 'fetchRecs()') assert.deepEqual(dayNotes(page), ['최근가격 기준일: 2026. 12. 21.']);
+    await page.run(order[1]);
+    assert.deepEqual(dayNotes(page), both, order.join(', '));
+  }
+});
+
+test('the lists are written again only when the trends file changes one of their notes', async () => {
+  for (const [trends, writes] of [[TRENDS, 2], [{ ...TRENDS, lastUpdated: '2026-12-23T15:01:05+09:00' }, 1], [undefined, 1]]) {
+    const page = loadPage(filesOf({ 'recommendations.json': RECS, 'data/market-trends.json': trends }));
+    page.run('Date.now = (value => () => value)(args.now)', { now: NOW });
+    await page.run('fetchRecs()');
+    await page.run('loadSectorTrends()');
+    assert.equal(page.element('recommendations').writes, writes);
+    assert.equal(dayNotes(page).length, 1);
+  }
+  // Nothing on screen, nothing to write.
+  const page = loadPage(filesOf({ 'data/market-trends.json': TRENDS }));
+  await page.run('loadSectorTrends()');
+  assert.equal(page.element('recommendations').writes, 0);
+});
+
+test('after a failed load the lists are gone, and a later load shows the same lists again', async () => {
+  const files = { 'recommendations.json': RECS };
+  const page = loadPage(url => filesOf(files)(url));
+  await page.run('fetchRecs()');
+  const html = page.element('recommendations').innerHTML;
+  assert.match(html, /S&amp;P 500 안전주/);
+  delete files['recommendations.json'];
+  await page.run('fetchRecs()');
+  assert.equal(page.element('recommendations').innerHTML, '');
+  files['recommendations.json'] = RECS;
+  await page.run('fetchRecs()');
+  assert.equal(page.element('recommendations').innerHTML, html);
+});
+
+// ---------------------------------------------------------------------------
+// The FX ticker
+// ---------------------------------------------------------------------------
+
+const FX = {
+  lastUpdated: '2026-12-23T13:50:42+09:00',
+  items: [
+    { label: '1 USD', from: 'USD', krw: 1338.88 },
+    { label: 'S&P 500 (USD index)', from: 'SP500', krw: 7349.16 },
+    { label: 'KOSPI (KR index)', from: 'kospi', krw: 5201.3 },
+    { label: '1 GBP', from: 'GBP', krw: null },
+  ],
+};
+const INDEXES = { lastUpdated: STAMP, items: [{ ...KOSPI, price: 5223.44 }, { key: 'S&P 500', label: 'S&P 500', price: 7318.07, stale: true }] };
+const TIME = ' • 업데이트 2026-12-23 13:50:42 KST';
+const ticker = page => page.element('fx-line').textContent;
+
+test('the ticker shows the values of the index table, never the ones of the FX file, whichever file arrives first', async () => {
+  const files = { 'stocks/fx_rates/fx_rates.json': FX, 'data/market-indexes.json': INDEXES };
+  const full = `1 USD = 1,339원 • S&P 500 (USD index) = 7,318pt (이전 값) • KOSPI (KR index) = 5,223pt • 1 GBP = —${TIME}`;
+  const page = loadPage(filesOf(files));
+  await page.run('loadFxTicker()');
+  assert.equal(ticker(page), `1 USD = 1,339원 • 1 GBP = —${TIME}`, 'without the table the indexes are left out');
+  await page.run('loadMarketIndexes()');
+  assert.equal(ticker(page), full);
+  const other = loadPage(filesOf(files));
+  await other.run('loadMarketIndexes()');
+  assert.equal(ticker(other), '', 'the ticker waits for its own file');
+  await other.run('loadFxTicker()');
+  assert.equal(ticker(other), full);
+  for (const value of ['7,349', '5,201']) assert.ok(!ticker(page).includes(value));
+});
+
+test('an index that the table does not have, or has without a value, is left out of the ticker', async () => {
+  for (const items of [[], [{ ...KOSPI, price: null }], [{ key: 'KOSDAQ', price: 740 }, null, 'x']]) {
+    const page = loadPage(filesOf({ 'stocks/fx_rates/fx_rates.json': FX, 'data/market-indexes.json': { items } }));
+    await page.run('loadMarketIndexes()');
+    await page.run('loadFxTicker()');
+    assert.equal(ticker(page), `1 USD = 1,339원 • 1 GBP = —${TIME}`, JSON.stringify(items));
+  }
+  // The table fails on a refresh: its values leave the ticker too.
+  const files = { 'stocks/fx_rates/fx_rates.json': FX, 'data/market-indexes.json': INDEXES };
+  const page = loadPage(url => filesOf(files)(url));
+  await page.run('loadMarketIndexes()');
+  await page.run('loadFxTicker()');
+  assert.match(ticker(page), /5,223pt/);
+  delete files['data/market-indexes.json'];
+  await page.run('loadMarketIndexes()');
+  assert.equal(ticker(page), `1 USD = 1,339원 • 1 GBP = —${TIME}`);
+});
+
+test('the ticker says so when its file fails or has nothing to show', async () => {
+  const page = loadPage(filesOf({ 'data/market-indexes.json': INDEXES }));
+  await page.run('loadFxTicker()');
+  assert.equal(ticker(page), '환율 데이터를 불러오지 못했습니다.');
+  await page.run('loadMarketIndexes()');
+  assert.equal(ticker(page), '환율 데이터를 불러오지 못했습니다.');
+  const empty = loadPage(filesOf({ 'stocks/fx_rates/fx_rates.json': { items: FX.items.slice(1, 3) } }));
+  await empty.run('loadFxTicker()');
+  assert.equal(ticker(empty), '환율 데이터가 없습니다.');
 });

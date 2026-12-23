@@ -129,7 +129,7 @@
     <h2 id="marketIndexesTitle" data-i18n="marketIndexes">주요 지수</h2>
     <div class="table-wrap">
       <table>
-        <caption class="visually-hidden">주요 지수의 현재 값, 전일 대비 등락률, 20일 등락률과 52주 최고가 대비 위치</caption>
+        <caption class="visually-hidden">주요 지수의 현재 값, 전일 대비 등락률, 20일 등락률과 52주 최고가(종가 기준) 대비 위치</caption>
         <thead>
           <tr>
             <th scope="col">지수</th>
@@ -168,8 +168,8 @@
 
   <section id="portfolioRecommendations" aria-labelledby="portfolioRecsTitle">
     <h2 id="portfolioRecsTitle" data-i18n="portfolioRecs">포트폴리오 추천</h2>
-    <p class="score-scale"><span data-i18n="scoreNote">종목 옆 숫자는 매력점수(80~100점) / 최근가격 / 1년 전 가격이고, 그 아래 작은 줄은 매력점수를 이루는 네 항목(각 0~100)과 최근 흐름입니다. 매력점수는 같은 시장의 종목끼리 지금 상태를 비교한 점수이며, 앞으로의 수익을 예측하지 않습니다.</span> <a href="stocks/rationale.html" data-i18n="formulaLink">계산식 보기</a></p>
-    <p class="pick-note" data-i18n="pickNote">안전주는 큰 회사 가운데 최근 급등한 종목, 상장한 지 얼마 안 된 종목, 가격이 크게 출렁이는 종목, 52주 최고가보다 60% 넘게 떨어진 종목을 빼고 고릅니다. 공격주는 상승 추세가 강하고 가격 움직임이 큰 종목입니다. 안전주도 손실이 날 수 있습니다.</p>
+    <p class="score-scale"><span data-i18n="scoreNote">종목 옆 숫자는 매력점수(80~100점, 중간은 90점쯤) / 최근가격 / 1년 전 가격입니다. 작은 줄의 추세(최근 오른 정도), 가치(이익·자산에 비해 싼 정도), 안정성(덜 출렁이는 정도와 회사 크기), 관심도(평소보다 늘어난 거래)는 같은 지수 안에서 비교한 0~100점입니다. 20일은 최근 20거래일 등락률이고, 52주 최고가는 종가 기준입니다. 점수는 앞으로의 수익을 예측하지 않습니다.</span> <a href="stocks/rationale.html" data-i18n="formulaLink">계산식 보기</a></p>
+    <p class="pick-note" data-i18n="pickNote">안전주는 큰 회사 가운데 최근 급등한 종목, 거래 자료가 1년이 안 되는 종목, 그 시장에서 가장 크게 출렁이는 4분의 1, 52주 최고가(종가 기준)보다 60% 넘게 떨어진 종목을 빼고 고릅니다. 공격주는 나머지 종목 중 추세가 50 이상이고 시장 중간보다 크게 움직이는 종목부터 고릅니다. 안전주도 손실이 날 수 있고, 특히 KOSDAQ 안전주는 크게 출렁일 수 있습니다.</p>
     <div id="loading" class="loading" role="status" hidden>
       <span class="visually-hidden" data-i18n="recsLoading">추천 종목을 불러오는 중입니다.</span>
       <ul class="skeleton" aria-hidden="true"><li></li><li></li><li></li></ul>
@@ -178,6 +178,7 @@
     <div id="recommendations"></div>
     <section id="aiSelectedRecommendations" class="ai-selected" aria-labelledby="aiSelectedTitle">
       <h2 id="aiSelectedTitle" data-i18n="aiSelectedTitle">AI 선정 트렌드 추천</h2>
+      <p id="aiSelectedUpdated" class="last-updated" aria-live="polite" hidden></p>
       <div id="aiSelectedList"></div>
       <p id="aiSelectedError" class="error" role="alert" hidden></p>
     </section>
@@ -299,19 +300,22 @@
         cachedData: '(저장된 데이터)',
         safe: '안전주',
         aggressive: '공격주',
-        scoreNote: '종목 옆 숫자는 매력점수(80~100점) / 최근가격 / 1년 전 가격이고, 그 아래 작은 줄은 매력점수를 이루는 네 항목(각 0~100)과 최근 흐름입니다. 매력점수는 같은 시장의 종목끼리 지금 상태를 비교한 점수이며, 앞으로의 수익을 예측하지 않습니다.',
+        scoreNote: '종목 옆 숫자는 매력점수(80~100점, 중간은 90점쯤) / 최근가격 / 1년 전 가격입니다. 작은 줄의 추세(최근 오른 정도), 가치(이익·자산에 비해 싼 정도), 안정성(덜 출렁이는 정도와 회사 크기), 관심도(평소보다 늘어난 거래)는 같은 지수 안에서 비교한 0~100점입니다. 20일은 최근 20거래일 등락률이고, 52주 최고가는 종가 기준입니다. 점수는 앞으로의 수익을 예측하지 않습니다.',
         formulaLink: '계산식 보기',
-        pickNote: '안전주는 큰 회사 가운데 최근 급등한 종목, 상장한 지 얼마 안 된 종목, 가격이 크게 출렁이는 종목, 52주 최고가보다 60% 넘게 떨어진 종목을 빼고 고릅니다. 공격주는 상승 추세가 강하고 가격 움직임이 큰 종목입니다. 안전주도 손실이 날 수 있습니다.',
+        pickNote: '안전주는 큰 회사 가운데 최근 급등한 종목, 거래 자료가 1년이 안 되는 종목, 그 시장에서 가장 크게 출렁이는 4분의 1, 52주 최고가(종가 기준)보다 60% 넘게 떨어진 종목을 빼고 고릅니다. 공격주는 나머지 종목 중 추세가 50 이상이고 시장 중간보다 크게 움직이는 종목부터 고릅니다. 안전주도 손실이 날 수 있고, 특히 KOSDAQ 안전주는 크게 출렁일 수 있습니다.',
         priceDayNote: '최근가격 기준일: {day}',
+        returnsDayNote: '등락률 기준일: {day}',
+        notByRules: '위 기준으로 새로 고르고 점수를 매긴 목록이 아니라, 이전 목록이나 임시 목록입니다.',
         factorTrend: '추세 {value}',
         factorValue: '가치 {value}',
         factorStability: '안정성 {value}',
         factorAttention: '관심도 {value}',
         flagHot: '단기 급등',
-        flagNew: '신규 상장',
+        flagNew: '거래 자료 1년 미만',
         return5d: '5일 {value}',
         return20d: '20일 {value}',
         per: 'PER {value}배',
+        loss: '적자',
         pbr: 'PBR {value}배',
         dividendYield: '배당수익률 {value}%',
         volatility: '연환산 변동성 {value}%',
@@ -319,6 +323,7 @@
         topNote: '전체 {total}개 중 상위 {shown}개',
         aiSelectedTitle: 'AI 선정 트렌드 추천',
         aiSelectedError: 'AI 선정 추천을 불러오지 못했습니다.',
+        aiSelectedUpdated: 'AI 목록 업데이트: ',
         reasonToggle: '{name} 선정 이유 보기',
         dashboardLink: '👉 주식 시장 요약 대시보드',
         refreshing: '새로고침 중...',
@@ -341,6 +346,8 @@
     const KR_INDEX_KEYS = ['KOSPI', 'KOSDAQ'];
     const MARKET_ORDER = ['KOSPI', 'KOSDAQ', 'S&P 500', 'NASDAQ 100'];
     const TOP_LIMIT = 10;
+    // The version of recommendations.json that the notes above the lists describe (scoreVersion in the file).
+    const SCORE_VERSION = 2;
     const SECTOR_LIMIT = 3; // sectors on each side of a 업종 흐름 line
     // Keys of an item's factors (the four parts of 매력점수) and flags, with their texts, in display order.
     const FACTOR_TEXTS = [
@@ -350,8 +357,9 @@
       ['attention', 'factorAttention']
     ];
     const FLAG_TEXTS = [['hot', 'flagHot'], ['new', 'flagNew']];
-    // Korean names of the US sectors (GICS), so that a 업종 흐름 line stays short. A name that is not listed is
-    // shown as the file has it. src/chatContext.js reads this list too.
+    // Korean names of the US sectors (GICS), for 업종 흐름 and the pick rows. The last three are other names of
+    // the same sectors, from files of before December 2026. A name that is not listed (a Korean industry, for
+    // example) is shown as the file has it. src/chatContext.js reads this list too.
     const SECTOR_NAMES = new Map([
       ['Information Technology', '정보기술'],
       ['Health Care', '헬스케어'],
@@ -363,7 +371,10 @@
       ['Energy', '에너지'],
       ['Materials', '소재'],
       ['Real Estate', '부동산'],
-      ['Utilities', '유틸리티']
+      ['Utilities', '유틸리티'],
+      ['Technology', '정보기술'],
+      ['Telecommunications', '커뮤니케이션'],
+      ['Basic Materials', '소재']
     ]);
     const RECS_CACHE_KEY = 'recommendations';
     const AI_CATEGORY_LABELS = new Map([
@@ -373,19 +384,22 @@
     const FULL_NAME_MAP = {
       'AMD': 'Advanced Micro Devices',
       'Meta': 'Meta Platforms',
-      'Block': 'Block, Inc.',
-      'HMM': 'Hyundai Merchant Marine'
+      'Block': 'Block, Inc.'
     };
     const VISIT_COUNT_URL = 'https://script.google.com/macros/s/AKfycbxBiwioYKbne1bcGebEvflVvgBAVvAt7DwkCrTGDXBUti9NNd6kVF3kS-pst_uMlQObzA/exec?page=stocks';
     const FX_URL = 'stocks/fx_rates/fx_rates.json';
-    const FX_POINT_CODES = new Set(['SP500', 'KOSPI', 'KOSDAQ', 'NASDAQ100']);
+    // Entries of the FX file that are indexes, with their keys in data/market-indexes.json. Their values in the FX
+    // file are fetched on their own and can be of another session, so the ticker takes them from the index table.
+    const FX_INDEX_KEYS = new Map([['SP500', 'S&P 500'], ['KOSPI', 'KOSPI'], ['KOSDAQ', 'KOSDAQ'], ['NASDAQ100', 'NASDAQ 100']]);
 
     let keywordSnapshot = null;
     let keywordLoadFailed = false;
     let isRefreshing = false;
     let aiReasonPopoverSeq = 0;
-    // Data the page has loaded and shown, or null when nothing valid is on screen. The data-time header reads it.
-    const loadedPageData = { recommendations: null, indexes: null, news: null };
+    let shownPickLists = ''; // HTML of the pick lists on screen
+    // Data the page has loaded and shown, or null when nothing valid is on screen. The data-time header reads the
+    // first three. The notes of the pick lists read trends, and the ticker reads indexes and fx.
+    const loadedPageData = { recommendations: null, indexes: null, news: null, trends: null, fx: null };
 
     // ---------- Helpers: escaping, validation, formatting ----------
 
@@ -721,6 +735,7 @@
       setMessage(document.getElementById('marketError'), '');
       const stamp = formatDateTime(data.lastUpdated, 'ko-KR');
       if (updatedEl) updatedEl.textContent = stamp ? copy.updated + stamp : '';
+      renderFxTicker();
     }
 
     async function loadMarketIndexes() {
@@ -738,6 +753,7 @@
         const updatedEl = document.getElementById('marketUpdated');
         if (updatedEl) updatedEl.textContent = '';
         setMessage(document.getElementById('marketError'), copy.marketDataError);
+        renderFxTicker();
       }
     }
 
@@ -795,7 +811,10 @@
       } catch (err) {
         console.warn('Unable to load market-trends.json', err);
       }
+      loadedPageData.trends = data;
       renderSectorTrends(data);
+      // Lists that were on screen first get the date of their returns now.
+      if (loadedPageData.recommendations) renderPickLists(loadedPageData.recommendations.data);
     }
 
     // ---------- Market news ----------
@@ -976,7 +995,9 @@
     function renderAiSelected(data) {
       const listEl = document.getElementById('aiSelectedList');
       const errorEl = document.getElementById('aiSelectedError');
+      const updatedEl = document.getElementById('aiSelectedUpdated');
       if (!listEl || !errorEl) return;
+      setMessage(updatedEl, '');
 
       const groups = isPlainObject(data)
         ? Object.entries(data).filter(([, items]) => Array.isArray(items))
@@ -997,6 +1018,9 @@
         return `<div class="portfolio-group ai-selected-group"><h3>${escapeHtml(label)}</h3>${rows}</div>`;
       }).join('');
       setMessage(errorEl, '');
+      // The list has a time of its own: a publish that could not make a new one keeps the last one.
+      const stamp = formatDateTime(data.lastUpdated, 'ko-KR');
+      setMessage(updatedEl, stamp ? copy.aiSelectedUpdated + stamp : '');
     }
 
     async function loadAiSelectedRecommendations() {
@@ -1009,6 +1033,7 @@
       } catch (err) {
         console.error('Failed to load AI selected recommendations:', err);
         listEl.innerHTML = '';
+        setMessage(document.getElementById('aiSelectedUpdated'), '');
         setMessage(errorEl, copy.aiSelectedError);
       }
     }
@@ -1079,16 +1104,23 @@
       return parts.join(' · ');
     }
 
-    // Hover text of a pick: its returns, then PER, PBR, 배당수익률 and 연환산 변동성 from its figures.
-    // A missing figure is left out. A PER or PBR of 0 or less (a loss) is not a usable multiple, so it is left out too.
+    // "PER 10.0배", or "적자" for a company that makes a loss and so has no PER, or '' when neither is known.
+    function formatPer(figures, minDigits, maxDigits) {
+      if (figures.loss === true) return copy.loss;
+      const per = figures.per;
+      if (typeof per !== 'number' || !Number.isFinite(per) || per <= 0) return '';
+      return formatTemplate(copy.per, { value: per.toLocaleString('ko-KR', { minimumFractionDigits: minDigits, maximumFractionDigits: maxDigits }) });
+    }
+
+    // Hover text of a pick: its returns, then PER (or 적자), PBR, 배당수익률 and 연환산 변동성 from its figures.
+    // A missing figure is left out, and so is a PER or PBR of 0 or less, which is not a usable multiple.
     function formatPickTitle(item) {
       const figures = isPlainObject(item.figures) ? item.figures : {};
-      const parts = [formatReturnsTitle(item)];
+      const parts = [formatReturnsTitle(item), formatPer(figures, 0, 2)];
       const add = (text, value, usable) => {
         if (typeof value !== 'number' || !Number.isFinite(value) || !usable(value)) return;
         parts.push(formatTemplate(text, { value: value.toLocaleString('ko-KR', { maximumFractionDigits: 2 }) }));
       };
-      add(copy.per, figures.per, value => value > 0);
       add(copy.pbr, figures.pbr, value => value > 0);
       add(copy.dividendYield, figures.dividendYield, value => value >= 0);
       add(copy.volatility, figures.vol60, value => value >= 0);
@@ -1096,10 +1128,11 @@
     }
 
     // The small muted line under a pick: the four parts of 매력점수, its 20-day change, its distance from the
-    // 52-week high and its labels (단기 급등, 신규 상장). What is unknown is left out. An item without factors
-    // (an older or cached file, or a market that could not be measured) has no line.
+    // 52-week high, its PER (or 적자) and its labels (단기 급등, 거래 자료 1년 미만). What is unknown is left out.
+    // An item without factors (an older or cached file, or a market that could not be measured) has no line.
     function buildPickDetailHtml(item) {
       if (!isPlainObject(item.factors)) return '';
+      const figures = isPlainObject(item.figures) ? item.figures : {};
       const texts = [];
       FACTOR_TEXTS.forEach(([key, text]) => {
         const value = item.factors[key];
@@ -1107,9 +1140,11 @@
         texts.push(formatTemplate(copy[text], { value: Math.round(value) }));
       });
       const change = formatShortPercent(item.ret20);
-      const fromHigh = formatShortPercent(isPlainObject(item.figures) ? item.figures.fromHigh : null);
+      const fromHigh = formatShortPercent(figures.fromHigh);
+      const per = formatPer(figures, 1, 1);
       if (change !== null) texts.push(formatTemplate(copy.return20d, { value: change }));
       if (fromHigh !== null) texts.push(formatTemplate(copy.fromHigh, { value: fromHigh }));
+      if (per) texts.push(per);
       const flags = Array.isArray(item.flags) ? item.flags : [];
       const labels = FLAG_TEXTS
         .filter(([flag]) => flags.includes(flag))
@@ -1125,42 +1160,74 @@
       const nameHtml = url
         ? `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(name)}</a>`
         : escapeHtml(name);
-      const sector = cleanText(item.sector);
-      const sectorHtml = sector ? `<span class="sector">${escapeHtml(sector)}</span>` : '';
+      const sectorName = cleanText(item.sector);
+      const sector = SECTOR_NAMES.get(sectorName) ?? sectorName;
+      const sectorHtml = sector ? ` <span class="sector">${escapeHtml(sector)}</span>` : '';
       const scoreParts = [];
       // An item with no real score shows a dash instead of an invented or empty value.
       scoreParts.push(typeof item.score === 'number' && Number.isFinite(item.score) ? escapeHtml(String(item.score)) : '—');
       scoreParts.push(`<span class="price">${escapeHtml(buildPriceText(item, withDate))}</span>`);
       const titleText = formatPickTitle(item);
       const titleAttr = titleText ? ` title="${escapeHtml(titleText)}"` : '';
-      return `<li${titleAttr}>${nameHtml}${sectorHtml}<span class="score">${scoreParts.join(' / ')}</span>${buildPickDetailHtml(item)}</li>`;
+      // The spaces are where a narrow screen may break the row.
+      return `<li${titleAttr}>${nameHtml}${sectorHtml} <span class="score">${scoreParts.join(' / ')}</span>${buildPickDetailHtml(item)}</li>`;
     }
 
-    function buildBucketHtml(market, bucket, items) {
+    // The session of the returns of a market's picks ("2026. 12. 22."), or '' when it is not known.
+    // recommendations.json does not give it, but data/market-trends.json does: one run measures both and writes the
+    // same time into them. A market that it could not measure (stale) has the session of an earlier run.
+    function returnsDay(data, market) {
+      const trends = loadedPageData.trends;
+      if (!isPlainObject(trends) || !isPlainObject(trends.markets)) return '';
+      if (!cleanText(data.lastUpdated) || trends.lastUpdated !== data.lastUpdated) return '';
+      const entry = trends.markets[market];
+      if (!isPlainObject(entry) || entry.stale === true) return '';
+      const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(cleanText(entry.session));
+      return match ? `${match[1]}. ${match[2]}. ${match[3]}.` : '';
+    }
+
+    // One list with its notes: that the rules above the lists did not choose it, and the date that its prices share,
+    // with the date of its returns when that is another one.
+    // currentRules says whether the file is of the version whose rules are described there. A market that could not
+    // be ranked keeps its earlier picks, all without a score.
+    function buildBucketHtml(market, bucket, items, { currentRules = true, returnsDate = '' } = {}) {
       const { total, shown } = rankBucket(items);
       const label = bucket === 'safe' ? copy.safe : copy.aggressive;
       const sharedDay = sharedPriceDay(shown);
       const list = shown.length
         ? shown.map(item => buildRecItemHtml(item, !sharedDay)).join('')
         : `<li class="empty">${escapeHtml(copy.noPicks)}</li>`;
-      const dayNote = sharedDay
-        ? `<p class="bucket-note price-day">${escapeHtml(formatTemplate(copy.priceDayNote, { day: sharedDay }))}</p>`
+      const byRules = currentRules && shown.some(item => scoreOf(item) !== Number.NEGATIVE_INFINITY);
+      const rulesNote = shown.length && !byRules
+        ? `<p class="bucket-note list-note">${escapeHtml(copy.notByRules)}</p>`
         : '';
+      const days = sharedDay ? [formatTemplate(copy.priceDayNote, { day: sharedDay })] : [];
+      if (sharedDay && returnsDate && returnsDate !== sharedDay) days.push(formatTemplate(copy.returnsDayNote, { day: returnsDate }));
+      const dayNote = days.length ? `<p class="bucket-note price-day">${buildSmallLine(days)}</p>` : '';
       const note = total > shown.length
         ? `<p class="bucket-note">${escapeHtml(formatTemplate(copy.topNote, { total, shown: shown.length }))}</p>`
         : '';
-      return `<div class="portfolio-group"><h3>${escapeHtml(market)} ${escapeHtml(label)}</h3>${dayNote}<ul>${list}</ul>${note}</div>`;
+      return `<div class="portfolio-group"><h3>${escapeHtml(market)} ${escapeHtml(label)}</h3>${rulesNote}${dayNote}<ul>${list}</ul>${note}</div>`;
+    }
+
+    // Writes the lists, unless the same ones are on screen already.
+    function renderPickLists(data) {
+      const container = document.getElementById('recommendations');
+      if (!container) return;
+      const html = orderedMarketKeys(data).map(market => {
+        const info = data[market];
+        const options = { currentRules: data.scoreVersion === SCORE_VERSION, returnsDate: returnsDay(data, market) };
+        return buildBucketHtml(market, 'safe', info.safe, options)
+          + buildBucketHtml(market, 'aggressive', info.aggressive, options);
+      }).join('');
+      if (html === shownPickLists) return;
+      container.innerHTML = html;
+      shownPickLists = html;
     }
 
     function renderRecommendations(data, { fromCache = false } = {}) {
       loadedPageData.recommendations = { data, fromCache };
-      const container = document.getElementById('recommendations');
-      if (!container) return;
-      container.innerHTML = orderedMarketKeys(data).map(market => {
-        const info = data[market];
-        return buildBucketHtml(market, 'safe', info.safe)
-          + buildBucketHtml(market, 'aggressive', info.aggressive);
-      }).join('');
+      renderPickLists(data);
       setMessage(document.getElementById('recommendationsError'), '');
 
       const updatedEl = document.getElementById('portfolioUpdated');
@@ -1213,6 +1280,7 @@
         } else {
           loadedPageData.recommendations = null;
           if (container) container.innerHTML = '';
+          shownPickLists = '';
           const updatedEl = document.getElementById('portfolioUpdated');
           if (updatedEl) updatedEl.textContent = '';
           setMessage(errorEl, copy.recsError);
@@ -1224,23 +1292,35 @@
 
     // ---------- FX ticker (stocks/fx_rates/fx_rates.json) ----------
 
-    function renderFxLine(line, items, lastUpdated) {
+    // One entry of the FX file as text, "1 USD = 1,339원". An index has the value of the index table ("7,318pt"),
+    // and '' when that table is not on screen or has no value for it.
+    function formatFxItem(item, indexes) {
+      const formatter = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 0 });
+      const known = value => typeof value === 'number' && Number.isFinite(value);
+      const indexKey = FX_INDEX_KEYS.get(String(item.from ?? '').toUpperCase());
+      if (!indexKey) return `${item.label ?? ''} = ${known(item.krw) ? `${formatter.format(item.krw)}원` : '—'}`;
+      const index = indexes.find(entry => isPlainObject(entry) && entry.key === indexKey);
+      if (!index || !known(index.price)) return '';
+      return `${item.label ?? ''} = ${formatter.format(index.price)}pt${index.stale === true ? ` ${copy.staleValue}` : ''}`;
+    }
+
+    // Writes the ticker from the FX file and the index table. It is written again when either of them arrives.
+    function renderFxTicker() {
+      const line = document.getElementById('fx-line');
+      if (!line || !loadedPageData.fx) return;
+      const { items, lastUpdated } = loadedPageData.fx;
+      const indexes = loadedPageData.indexes ? loadedPageData.indexes.items : [];
+      const texts = items.map(item => formatFxItem(item, indexes)).filter(Boolean);
       line.replaceChildren();
-      if (!items.length) {
+      if (!texts.length) {
         line.textContent = copy.fxEmpty;
         return;
       }
-      const formatter = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 0 });
-      items.forEach((item, index) => {
+      texts.forEach((text, index) => {
         if (index > 0) line.append(' • ');
         const span = document.createElement('span');
         span.className = 'fx-item';
-        // Index entries carry index points in the krw field, so they are shown in pt, not won.
-        const unit = FX_POINT_CODES.has(String(item.from ?? '').toUpperCase()) ? 'pt' : '원';
-        const value = typeof item.krw === 'number' && Number.isFinite(item.krw)
-          ? `${formatter.format(item.krw)}${unit}`
-          : '—';
-        span.textContent = `${item.label ?? ''} = ${value}`;
+        span.textContent = text;
         line.append(span);
       });
       if (typeof lastUpdated === 'string' && lastUpdated) {
@@ -1258,10 +1338,12 @@
       try {
         const data = await fetchJson(`${FX_URL}?_=${Date.now()}`);
         const items = Array.isArray(data?.items) ? data.items.filter(isPlainObject) : [];
-        renderFxLine(line, items, data?.lastUpdated);
+        loadedPageData.fx = { items, lastUpdated: data?.lastUpdated };
+        renderFxTicker();
         if (wrap) wrap.scrollLeft = 0;
       } catch (err) {
         console.warn('Unable to load fx_rates.json', err);
+        loadedPageData.fx = null;
         line.textContent = copy.fxError;
       }
     }

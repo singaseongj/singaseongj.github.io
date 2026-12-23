@@ -168,3 +168,28 @@ test('updateDataAsOf with nothing loaded says the time is unknown', () => {
   assert.equal(element('currentDateValue').textContent, '확인할 수 없음');
   assert.equal(element('staleNotice').hidden, true);
 });
+
+// The AI list can be older than the rest of the page: a publish that could not make a new one keeps the last one.
+test('the AI list shows its own update time under its heading, and nothing when its file has none', () => {
+  assert.match(template, /<h2 id="aiSelectedTitle"[^>]*>[^<]*<\/h2>\s*<p id="aiSelectedUpdated" class="last-updated" aria-live="polite" hidden><\/p>\s*<div id="aiSelectedList">/);
+  const { run, element } = loadPage();
+  const list = { korean_market: [{ rank: 1, company_name: '삼성E&A', ticker: '028050', exchange: 'KOSPI', reason_trendy: '20일 +23.2%' }], new_york_market: [] };
+  const show = data => run('renderAiSelected(args.data)', { data });
+  const expected = `AI 목록 업데이트: ${new Date('2026-12-17T09:12:00+09:00').toLocaleString('ko-KR')}`;
+  show({ lastUpdated: '2026-12-17T09:12:00+09:00', basis: 'market-data', ...list });
+  assert.equal(element('aiSelectedUpdated').textContent, expected);
+  assert.equal(element('aiSelectedUpdated').hidden, false);
+  // The time is no group of picks.
+  assert.equal((element('aiSelectedList').innerHTML.match(/<h3>/g) || []).length, 2);
+  for (const lastUpdated of [undefined, null, '', 'yesterday']) {
+    show({ lastUpdated: '2026-12-17T09:12:00+09:00', ...list });
+    show({ lastUpdated, ...list });
+    assert.equal(element('aiSelectedUpdated').textContent, '', String(lastUpdated));
+    assert.equal(element('aiSelectedUpdated').hidden, true, String(lastUpdated));
+  }
+  // An unusable file shows the error, not a time.
+  show({ lastUpdated: '2026-12-17T09:12:00+09:00', ...list });
+  show({ lastUpdated: '2026-12-17T09:12:00+09:00' });
+  assert.equal(element('aiSelectedUpdated').hidden, true);
+  assert.equal(element('aiSelectedError').hidden, false);
+});
