@@ -188,7 +188,7 @@ test("loadStocksConfig gives the owner's choices with the deployed Worker's vars
     dailyLimit: 100,
     maxChars: 500,
     maxHistory: 8,
-    maxReplyTokens: 2000,
+    maxReplyTokens: 4000,
     contextUrl: CONTEXT_URL,
     allowedOrigins: ['https://singaseong.uk', 'https://www.singaseong.uk'],
   };
@@ -1289,7 +1289,7 @@ test("the OpenAI requests match the student chat's, with the stocks settings and
   const body = completionCall.body;
   assert.equal(body.model, 'gpt-6-luna');
   assert.equal(body.reasoning_effort, 'low');
-  assert.equal(body.max_completion_tokens, 2000);
+  assert.equal(body.max_completion_tokens, 4000);
   assert.equal(body.store, false);
   assert.equal(PROMPT_CACHE_KEY, 'stocks-chat');
   assert.equal(body.prompt_cache_key, 'stocks-chat');

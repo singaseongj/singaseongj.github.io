@@ -31,9 +31,9 @@ export const STOCKS_DEFAULTS = {
   DAILY_LIMIT_PER_IP: 100,        // STOCKS_DAILY_LIMIT_PER_IP
   MAX_MESSAGE_CHARS: 500,         // STOCKS_MAX_MESSAGE_CHARS
   MAX_HISTORY: 8,                 // STOCKS_MAX_HISTORY
-  // Reasoning tokens count. With 900, a question that compares many picks could use them all up for
-  // reasoning and leave no answer. About 100 tokens a second, so 2000 stay under CHAT_TIMEOUT_MS.
-  MAX_REPLY_TOKENS: 2000,         // STOCKS_MAX_REPLY_TOKENS
+  // Reasoning tokens count. A question that compares many picks used up 900 of them, and a harder one
+  // 2000, before the answer began. 2000 took under 10 seconds, so 4000 stay under CHAT_TIMEOUT_MS.
+  MAX_REPLY_TOKENS: 4000,         // STOCKS_MAX_REPLY_TOKENS
   // GitHub Pages, not https://singaseong.uk/data/chat-context.md: singaseong.uk is served by the
   // httphandler Worker through a zone route, and a fetch() from this Worker to its own zone goes
   // straight to the zone's origin and skips Worker routes (the Worker has no
