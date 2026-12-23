@@ -129,7 +129,7 @@
     <h2 id="marketIndexesTitle" data-i18n="marketIndexes">주요 지수</h2>
     <div class="table-wrap">
       <table>
-        <caption class="visually-hidden">주요 지수의 현재 값과 전일 대비 등락률</caption>
+        <caption class="visually-hidden">주요 지수의 현재 값, 전일 대비 등락률, 20일 등락률과 52주 최고가 대비 위치</caption>
         <thead>
           <tr>
             <th scope="col">지수</th>
@@ -142,6 +142,11 @@
     </div>
     <noscript><p class="empty">자바스크립트를 활성화하면 지수 정보가 표시됩니다.</p></noscript>
     <p id="marketError" class="error" role="alert" hidden></p>
+    <div id="sectorTrends" class="sector-trends" hidden>
+      <h3 id="sectorTrendsTitle" data-i18n="sectorTrends">업종 흐름 (최근 20일)</h3>
+      <ul id="sectorTrendsList" aria-labelledby="sectorTrendsTitle"></ul>
+      <p class="sector-note" data-i18n="sectorTrendsNote">숫자는 업종에 속한 지수 종목들의 20거래일 등락률 중간값입니다.</p>
+    </div>
     <div id="marketUpdated" class="last-updated" aria-live="polite"></div>
   </section>
 
@@ -163,8 +168,8 @@
 
   <section id="portfolioRecommendations" aria-labelledby="portfolioRecsTitle">
     <h2 id="portfolioRecsTitle" data-i18n="portfolioRecs">포트폴리오 추천</h2>
-    <p class="score-scale">종목 옆 숫자는 매력점수(80~100점) / 최근가격 / 1년 전 가격 순서입니다. <a href="stocks/rationale.html">계산식 보기</a></p>
-    <p class="pick-note" data-i18n="pickNote">종목은 검색 인기도, 뉴스 반응, 거래량과 20일 수익률로 고릅니다. 미국 시장에서는 시가총액이 클수록 안전주에 유리하고, 공격주는 최근 상승세를 더 반영하며 시가총액 2,000억 달러 이상인 종목은 제외합니다.</p>
+    <p class="score-scale"><span data-i18n="scoreNote">종목 옆 숫자는 매력점수(80~100점) / 최근가격 / 1년 전 가격이고, 그 아래 작은 줄은 매력점수를 이루는 네 항목(각 0~100)과 최근 흐름입니다. 매력점수는 같은 시장의 종목끼리 지금 상태를 비교한 점수이며, 앞으로의 수익을 예측하지 않습니다.</span> <a href="stocks/rationale.html" data-i18n="formulaLink">계산식 보기</a></p>
+    <p class="pick-note" data-i18n="pickNote">안전주는 큰 회사 가운데 최근 급등한 종목, 상장한 지 얼마 안 된 종목, 가격이 크게 출렁이는 종목, 52주 최고가보다 60% 넘게 떨어진 종목을 빼고 고릅니다. 공격주는 상승 추세가 강하고 가격 움직임이 큰 종목입니다. 안전주도 손실이 날 수 있습니다.</p>
     <div id="loading" class="loading" role="status" hidden>
       <span class="visually-hidden" data-i18n="recsLoading">추천 종목을 불러오는 중입니다.</span>
       <ul class="skeleton" aria-hidden="true"><li></li><li></li><li></li></ul>
@@ -273,6 +278,14 @@
         noIndexData: '지수 데이터가 없습니다.',
         staleValue: '(이전 값)',
         priceUnavailable: '데이터 없음',
+        fromHigh: '52주 최고가 대비 {value}',
+        sectorTrends: '업종 흐름 (최근 20일)',
+        sectorTrendsNote: '숫자는 업종에 속한 지수 종목들의 20거래일 등락률 중간값입니다.',
+        sectorTop: '상위',
+        sectorBottom: '하위',
+        sectorDay: '({day})',
+        sectorDayStale: '({day}, 이전 값)',
+        monthDay: '{month}월 {day}일',
         marketNews: '최신 마켓 뉴스',
         newsError: '뉴스를 불러오지 못했습니다.',
         newsEmpty: '표시할 뉴스가 없습니다.',
@@ -286,10 +299,22 @@
         cachedData: '(저장된 데이터)',
         safe: '안전주',
         aggressive: '공격주',
-        pickNote: '종목은 검색 인기도, 뉴스 반응, 거래량과 20일 수익률로 고릅니다. 미국 시장에서는 시가총액이 클수록 안전주에 유리하고, 공격주는 최근 상승세를 더 반영하며 시가총액 2,000억 달러 이상인 종목은 제외합니다.',
+        scoreNote: '종목 옆 숫자는 매력점수(80~100점) / 최근가격 / 1년 전 가격이고, 그 아래 작은 줄은 매력점수를 이루는 네 항목(각 0~100)과 최근 흐름입니다. 매력점수는 같은 시장의 종목끼리 지금 상태를 비교한 점수이며, 앞으로의 수익을 예측하지 않습니다.',
+        formulaLink: '계산식 보기',
+        pickNote: '안전주는 큰 회사 가운데 최근 급등한 종목, 상장한 지 얼마 안 된 종목, 가격이 크게 출렁이는 종목, 52주 최고가보다 60% 넘게 떨어진 종목을 빼고 고릅니다. 공격주는 상승 추세가 강하고 가격 움직임이 큰 종목입니다. 안전주도 손실이 날 수 있습니다.',
         priceDayNote: '최근가격 기준일: {day}',
+        factorTrend: '추세 {value}',
+        factorValue: '가치 {value}',
+        factorStability: '안정성 {value}',
+        factorAttention: '관심도 {value}',
+        flagHot: '단기 급등',
+        flagNew: '신규 상장',
         return5d: '5일 {value}',
         return20d: '20일 {value}',
+        per: 'PER {value}배',
+        pbr: 'PBR {value}배',
+        dividendYield: '배당수익률 {value}%',
+        volatility: '연환산 변동성 {value}%',
         noPicks: '추천 종목이 없습니다',
         topNote: '전체 {total}개 중 상위 {shown}개',
         aiSelectedTitle: 'AI 선정 트렌드 추천',
@@ -316,6 +341,30 @@
     const KR_INDEX_KEYS = ['KOSPI', 'KOSDAQ'];
     const MARKET_ORDER = ['KOSPI', 'KOSDAQ', 'S&P 500', 'NASDAQ 100'];
     const TOP_LIMIT = 10;
+    const SECTOR_LIMIT = 3; // sectors on each side of a 업종 흐름 line
+    // Keys of an item's factors (the four parts of 매력점수) and flags, with their texts, in display order.
+    const FACTOR_TEXTS = [
+      ['trend', 'factorTrend'],
+      ['value', 'factorValue'],
+      ['stability', 'factorStability'],
+      ['attention', 'factorAttention']
+    ];
+    const FLAG_TEXTS = [['hot', 'flagHot'], ['new', 'flagNew']];
+    // Korean names of the US sectors (GICS), so that a 업종 흐름 line stays short. A name that is not listed is
+    // shown as the file has it. src/chatContext.js reads this list too.
+    const SECTOR_NAMES = new Map([
+      ['Information Technology', '정보기술'],
+      ['Health Care', '헬스케어'],
+      ['Financials', '금융'],
+      ['Consumer Discretionary', '경기소비재'],
+      ['Consumer Staples', '필수소비재'],
+      ['Communication Services', '커뮤니케이션'],
+      ['Industrials', '산업재'],
+      ['Energy', '에너지'],
+      ['Materials', '소재'],
+      ['Real Estate', '부동산'],
+      ['Utilities', '유틸리티']
+    ]);
     const RECS_CACHE_KEY = 'recommendations';
     const AI_CATEGORY_LABELS = new Map([
       ['korean_market', '국내 증시'],
@@ -387,6 +436,20 @@
       const rounded = Math.round(value * 100) / 100 || 0;
       const text = formatFixed(rounded, locale, 2);
       return rounded > 0 ? `+${text}%` : `${text}%`;
+    }
+
+    // Signed percentage with one decimal for the small lines, e.g. "+10.1%" or "−3.1%". Input is a percent value.
+    function formatShortPercent(value) {
+      if (typeof value !== 'number' || !Number.isFinite(value)) return null;
+      const rounded = Math.round(value * 10) / 10;
+      const text = `${formatFixed(Math.abs(rounded), 'ko-KR', 1)}%`;
+      if (rounded > 0) return `+${text}`;
+      return rounded < 0 ? `−${text}` : text;
+    }
+
+    // A small line from its texts, as HTML. Each text stays whole, so the line can only break after a mark.
+    function buildSmallLine(texts, mark = ' ·') {
+      return texts.map((text, i) => `<span class="nowrap">${escapeHtml(text)}${i < texts.length - 1 ? mark : ''}</span>`).join(' ');
     }
 
     function formatDateTime(value, locale) {
@@ -606,6 +669,17 @@
       return KR_INDEX_KEYS.includes(key) ? 'ko-KR' : 'en-US';
     }
 
+    // The small line under an index: its 20-day change and its distance from the 52-week high.
+    // A missing figure is left out, and with neither the line is ''.
+    function buildIndexTrendHtml(item) {
+      const texts = [];
+      const change = formatShortPercent(item.ret20);
+      const fromHigh = formatShortPercent(item.fromHigh);
+      if (change !== null) texts.push(formatTemplate(copy.return20d, { value: change }));
+      if (fromHigh !== null) texts.push(formatTemplate(copy.fromHigh, { value: fromHigh }));
+      return buildSmallLine(texts);
+    }
+
     function buildMarketIndexRow(item) {
       const locale = indexLocale(item.key);
       const label = escapeHtml(item.label || item.key || '');
@@ -626,7 +700,12 @@
       const changeHtml = changeText !== null
         ? `<span class="${changeClass}">${escapeHtml(changeText)}</span>`
         : escapeHtml(copy.priceUnavailable);
-      return `<tr><th scope="row">${label}</th><td class="num">${priceHtml}</td><td class="num">${changeHtml}</td></tr>`;
+      const cells = `<td class="num">${priceHtml}</td><td class="num">${changeHtml}</td>`;
+      const trendHtml = buildIndexTrendHtml(item);
+      if (!trendHtml) return `<tr><th scope="row">${label}</th>${cells}</tr>`;
+      // The name spans both rows, so it is the header of the small line too.
+      return `<tr class="has-trend"><th scope="row" rowspan="2">${label}</th>${cells}</tr>`
+        + `<tr class="index-trend"><td colspan="2">${trendHtml}</td></tr>`;
     }
 
     function renderMarketIndexes(data) {
@@ -660,6 +739,63 @@
         if (updatedEl) updatedEl.textContent = '';
         setMessage(document.getElementById('marketError'), copy.marketDataError);
       }
+    }
+
+    // ---------- 업종 흐름 (data/market-trends.json) ----------
+
+    // "12월 23일" for the session date "2026-12-23", or '' for anything else.
+    function formatSessionDay(value) {
+      const match = /^\d{4}-(\d{2})-(\d{2})$/.exec(cleanText(value));
+      return match ? formatTemplate(copy.monthDay, { month: Number(match[1]), day: Number(match[2]) }) : '';
+    }
+
+    // One market: its session date, then the sectors with the highest and the lowest median 20-day change,
+    // SECTOR_LIMIT on each side and none twice. '' without a usable sector. A market that the last update
+    // could not measure (stale) says that its figures are earlier ones.
+    function buildSectorLineHtml(market, entry) {
+      const sectors = (isPlainObject(entry) && Array.isArray(entry.sectors) ? entry.sectors : [])
+        .filter(sector => isPlainObject(sector) && cleanText(sector.name) && formatShortPercent(sector.ret20) !== null)
+        .sort((a, b) => b.ret20 - a.ret20);
+      if (!sectors.length) return '';
+      const top = sectors.slice(0, SECTOR_LIMIT);
+      const bottom = sectors.slice(top.length).slice(-SECTOR_LIMIT).reverse();
+      const side = (label, list) => {
+        const texts = list.map(sector => {
+          const name = cleanText(sector.name);
+          return `${SECTOR_NAMES.get(name) ?? name} ${formatShortPercent(sector.ret20)}`;
+        });
+        return `<span class="sector-side"><span class="sector-label">${escapeHtml(label)}</span> ${buildSmallLine(texts, ',')}</span>`;
+      };
+      const day = formatSessionDay(entry.session);
+      let dayText = day ? formatTemplate(copy.sectorDay, { day }) : '';
+      if (entry.stale === true) dayText = day ? formatTemplate(copy.sectorDayStale, { day }) : copy.staleValue;
+      const dayHtml = dayText ? ` <span class="sector-day">${escapeHtml(dayText)}</span>` : '';
+      return `<li><span class="sector-market"><strong>${escapeHtml(market)}</strong>${dayHtml}</span> `
+        + side(copy.sectorTop, top)
+        + (bottom.length ? ` ${side(copy.sectorBottom, bottom)}` : '')
+        + '</li>';
+    }
+
+    // Shows the block when at least one market has sectors, and hides it otherwise.
+    function renderSectorTrends(data) {
+      const box = document.getElementById('sectorTrends');
+      const list = document.getElementById('sectorTrendsList');
+      if (!box || !list) return;
+      const markets = isPlainObject(data) && isPlainObject(data.markets) ? data.markets : {};
+      const lines = MARKET_ORDER.map(market => buildSectorLineHtml(market, markets[market])).filter(Boolean);
+      list.innerHTML = lines.join('');
+      box.hidden = !lines.length;
+    }
+
+    // The file is optional: when it is missing or invalid, the block stays hidden and no error is shown.
+    async function loadSectorTrends() {
+      let data = null;
+      try {
+        data = await fetchJson(`data/market-trends.json?_=${Date.now()}`);
+      } catch (err) {
+        console.warn('Unable to load market-trends.json', err);
+      }
+      renderSectorTrends(data);
     }
 
     // ---------- Market news ----------
@@ -932,7 +1068,7 @@
       return { total: named.length, shown: sorted.slice(0, TOP_LIMIT) };
     }
 
-    // Hover text of a pick: its 5-day and 20-day change, from the item's own ret5 and ret20
+    // The 5-day and 20-day change of a pick, from the item's own ret5 and ret20
     // ("5일 +1.94% · 20일 +3.53%"). A missing figure is left out, and with neither there is no text.
     function formatReturnsTitle(item) {
       const parts = [];
@@ -941,6 +1077,45 @@
       if (ret5 !== null) parts.push(formatTemplate(copy.return5d, { value: ret5 }));
       if (ret20 !== null) parts.push(formatTemplate(copy.return20d, { value: ret20 }));
       return parts.join(' · ');
+    }
+
+    // Hover text of a pick: its returns, then PER, PBR, 배당수익률 and 연환산 변동성 from its figures.
+    // A missing figure is left out. A PER or PBR of 0 or less (a loss) is not a usable multiple, so it is left out too.
+    function formatPickTitle(item) {
+      const figures = isPlainObject(item.figures) ? item.figures : {};
+      const parts = [formatReturnsTitle(item)];
+      const add = (text, value, usable) => {
+        if (typeof value !== 'number' || !Number.isFinite(value) || !usable(value)) return;
+        parts.push(formatTemplate(text, { value: value.toLocaleString('ko-KR', { maximumFractionDigits: 2 }) }));
+      };
+      add(copy.per, figures.per, value => value > 0);
+      add(copy.pbr, figures.pbr, value => value > 0);
+      add(copy.dividendYield, figures.dividendYield, value => value >= 0);
+      add(copy.volatility, figures.vol60, value => value >= 0);
+      return parts.filter(Boolean).join(' · ');
+    }
+
+    // The small muted line under a pick: the four parts of 매력점수, its 20-day change, its distance from the
+    // 52-week high and its labels (단기 급등, 신규 상장). What is unknown is left out. An item without factors
+    // (an older or cached file, or a market that could not be measured) has no line.
+    function buildPickDetailHtml(item) {
+      if (!isPlainObject(item.factors)) return '';
+      const texts = [];
+      FACTOR_TEXTS.forEach(([key, text]) => {
+        const value = item.factors[key];
+        if (typeof value !== 'number' || !(value >= 0 && value <= 100)) return;
+        texts.push(formatTemplate(copy[text], { value: Math.round(value) }));
+      });
+      const change = formatShortPercent(item.ret20);
+      const fromHigh = formatShortPercent(isPlainObject(item.figures) ? item.figures.fromHigh : null);
+      if (change !== null) texts.push(formatTemplate(copy.return20d, { value: change }));
+      if (fromHigh !== null) texts.push(formatTemplate(copy.fromHigh, { value: fromHigh }));
+      const flags = Array.isArray(item.flags) ? item.flags : [];
+      const labels = FLAG_TEXTS
+        .filter(([flag]) => flags.includes(flag))
+        .map(([, text]) => `<span class="pick-flag">${escapeHtml(copy[text])}</span>`);
+      const line = [buildSmallLine(texts), ...labels].filter(Boolean).join(' ');
+      return line ? `<span class="pick-detail">${line}</span>` : '';
     }
 
     function buildRecItemHtml(item, withDate = true) {
@@ -956,9 +1131,9 @@
       // An item with no real score shows a dash instead of an invented or empty value.
       scoreParts.push(typeof item.score === 'number' && Number.isFinite(item.score) ? escapeHtml(String(item.score)) : '—');
       scoreParts.push(`<span class="price">${escapeHtml(buildPriceText(item, withDate))}</span>`);
-      const returnsText = formatReturnsTitle(item);
-      const titleAttr = returnsText ? ` title="${escapeHtml(returnsText)}"` : '';
-      return `<li${titleAttr}>${nameHtml}${sectorHtml}<span class="score">${scoreParts.join(' / ')}</span></li>`;
+      const titleText = formatPickTitle(item);
+      const titleAttr = titleText ? ` title="${escapeHtml(titleText)}"` : '';
+      return `<li${titleAttr}>${nameHtml}${sectorHtml}<span class="score">${scoreParts.join(' / ')}</span>${buildPickDetailHtml(item)}</li>`;
     }
 
     function buildBucketHtml(market, bucket, items) {
@@ -1176,6 +1351,7 @@
         // allSettled: one failing source never blocks the others.
         const results = await Promise.allSettled([
           loadMarketIndexes(),
+          loadSectorTrends(),
           fetchRecs(),
           loadMarketNews(),
           loadKeywordHighlights(),

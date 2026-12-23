@@ -159,6 +159,25 @@ function marketIndexesFixture() {
   return { lastUpdated: '2026-12-10T12:04:40+09:00', items };
 }
 
+// The fields that an index item may also have, as fetchMarketIndexes.js writes them from daily closes.
+const INDEX_TREND_FIELDS = { ret20: 11.2, ret60: -24.19, high52: 9114.55, high52Date: '2026-06-22', fromHigh: -42.69 };
+
+// A market-trends.json that satisfies the contract: two markets, the second one kept from an earlier run.
+function marketTrendsFixture() {
+  const market = (session, sectors) => ({
+    session, members: 199, measured: 198, up20: 132, medianRet20: 4.2,
+    sectors: sectors.map(([name, ret20]) => ({ name, members: 12, ret20, ret60: -3.1 })),
+    leaders: [{ name: '삼성전자', ticker: '005930.KS', sector: '정보기술', score: 92, trend: 88, ret5: 1.2, ret20: 5.6, ret60: null, fromHigh: -50, per: 5.7, flags: [] }],
+  });
+  return {
+    lastUpdated: '2026-12-23T20:05:12+09:00',
+    markets: {
+      KOSPI: market('2026-12-23', [['중공업', 18.2], ['금융', 4], ['화학', -2.5]]),
+      'S&P 500': { ...market('2026-12-21', [['Energy', 3.2]]), stale: true },
+    },
+  };
+}
+
 // Populate a temporary project with the build inputs, run fn(root), then remove it.
 // The copy holds src/ (with a stub template), tools/ and package.json (ESM needs "type": "module").
 // `files` maps a path under the root to its contents.
@@ -287,6 +306,64 @@ test('build exits 0 and warns when recommendations.json or market-indexes.json b
     assert.match(run.stderr, /\[build\] warning: data\/market-indexes\.json: invalid - items\[0\]\.key must be "KOSPI"/);
     assert.match(run.stdout, /Build complete/);
   });
+});
+
+// The build log line of one data file, from a build whose only other input is data/tags.json.
+// data is the file's contents (text, or a value written as JSON), or null for no file.
+async function sourceLine(rel, data) {
+  let result = '';
+  const files = { 'data/tags.json': TAGS_FIXTURE };
+  if (data !== null) files[rel] = typeof data === 'string' ? data : JSON.stringify(data);
+  await withSandbox(files, async root => {
+    const run = runBuild(root);
+    assert.equal(run.status, 0, run.stderr);
+    assert.match(run.stdout, /Build complete/);
+    result = `${run.stdout}${run.stderr}`.split('\n').find(line => line.includes(`${rel}: `)) ?? '';
+  });
+  return result;
+}
+
+test('market-indexes.json may carry the 20-day, 60-day and 52-week-high fields, each with its type, and no other field', async () => {
+  const withFields = (fields, count = 4) => {
+    const indexes = marketIndexesFixture();
+    indexes.items.slice(0, count).forEach(item => Object.assign(item, fields));
+    return indexes;
+  };
+  const rel = 'data/market-indexes.json';
+  assert.equal(await sourceLine(rel, withFields(INDEX_TREND_FIELDS)), '[build] data/market-indexes.json: ok - 4 items');
+  // Unknown values are null, a file can hold them for some items only, and the older file has none of them.
+  const unknown = Object.fromEntries(Object.keys(INDEX_TREND_FIELDS).map(field => [field, null]));
+  assert.equal(await sourceLine(rel, withFields(unknown, 2)), '[build] data/market-indexes.json: ok - 4 items');
+  const bad = await sourceLine(rel, withFields({ ret20: '11.2', high52Date: 'last June', fromHigh: '-3.5' }, 1));
+  assert.ok(bad.startsWith('[build] warning: data/market-indexes.json: invalid - '), bad);
+  assert.match(bad, /items\[0\]\.ret20 must be a finite number or null, got "11\.2"/);
+  assert.match(bad, /items\[0\]\.high52Date must be a date string or null/);
+  assert.match(bad, /items\[0\]\.fromHigh must be a finite number or null, got "-3\.5"/);
+  assert.match(await sourceLine(rel, withFields({ ret120: 1 }, 1)), /items\[0\]\.ret120 is not a contract field/);
+});
+
+test('market-trends.json is optional: the build reports it when it is valid, and only warns when it is missing or breaks its contract', async () => {
+  const rel = 'data/market-trends.json';
+  assert.equal(await sourceLine(rel, marketTrendsFixture()), '[build] data/market-trends.json: ok - 2 market(s), 4 sector(s); stale: S&P 500');
+  assert.equal(await sourceLine(rel, null), '[build] warning: data/market-trends.json: missing - file not found');
+  const line = async (change) => {
+    const trends = marketTrendsFixture();
+    change(trends);
+    return sourceLine(rel, trends);
+  };
+  const invalid = [
+    ['{ not json', /invalid - not valid JSON/],
+    [[], /invalid - expected a JSON object/],
+    [{ lastUpdated: '2026-12-23T20:05:12+09:00', markets: {} }, /invalid - markets must be an object with at least one market/],
+  ];
+  for (const [data, expected] of invalid) assert.match(await sourceLine(rel, data), expected);
+  assert.match(await line(trends => { delete trends.lastUpdated; }), /invalid - lastUpdated must parse as a date/);
+  assert.match(await line(trends => { trends.markets.NIKKEI = {}; }), /invalid - markets\["NIKKEI"\] is not a market of the page/);
+  assert.match(await line(trends => { trends.markets.KOSPI.session = '20261223'; }), /invalid - markets\["KOSPI"\]\.session must be a YYYY-MM-DD date/);
+  assert.match(await line(trends => { trends.markets.KOSPI.sectors = {}; }), /invalid - markets\["KOSPI"\]\.sectors must be an array/);
+  assert.match(await line(trends => { trends.markets.KOSPI.sectors[1].ret20 = '4.0'; }), /invalid - markets\["KOSPI"\]\.sectors\[1\]\.ret20 must be a finite number or null/);
+  assert.match(await line(trends => { trends.markets.KOSPI.sectors[2].name = ' '; }), /invalid - markets\["KOSPI"\]\.sectors\[2\]\.name must be a non-empty string/);
+  assert.match(await line(trends => { trends.markets.KOSPI.stale = 'yes'; }), /invalid - markets\["KOSPI"\]\.stale must be true or false/);
 });
 
 async function sha256OrNull(file) {

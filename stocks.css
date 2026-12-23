@@ -174,22 +174,52 @@ tr:hover {
   font-weight: 500;
 }
 
-/* One line under the 포트폴리오 추천 heading that states the 매력점수 scale. */
+/* The small line under a pick: the four parts of 매력점수, its trend figures and its labels.
+   #6b7280 on the group background is 4.75:1. */
+.portfolio-group .pick-detail {
+  display: block;
+  margin: 0 0 6px;
+  color: #6b7280;
+  font-size: 0.8em;
+  line-height: 1.5;
+}
+
+/* A label in words, not only a colour: 단기 급등 or 신규 상장. #92400e on the group background is 6.97:1. */
+.pick-flag {
+  display: inline-block;
+  padding: 0 0.35em;
+  border: 1px solid #d97706;
+  border-radius: 4px;
+  color: #92400e;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+
+/* One figure of a small line. It never breaks inside, so a narrow screen wraps between figures. */
+.nowrap {
+  white-space: nowrap;
+}
+
+/* What the number next to a pick and the small line under it mean. */
 .score-scale {
   margin: 0 0 12px;
   color: #4b5563;
   font-size: 0.9em;
+  word-break: keep-all;
+  overflow-wrap: break-word;
 }
 
 .score-scale a {
   color: #1d4ed8;
 }
 
-/* What 안전주 and 공격주 mean, printed once above the lists. */
+/* How 안전주 and 공격주 are picked, printed once above the lists. */
 .pick-note {
   margin: 0 0 12px;
   color: #4b5563;
   font-size: 0.9em;
+  word-break: keep-all;
+  overflow-wrap: break-word;
 }
 
 /* The shared price date of a list, printed once between its heading and its rows. */
@@ -225,6 +255,20 @@ tr:hover {
   margin: 0;
   padding-left: 0;
   list-style: none;
+}
+
+/* The number stands in the left padding of its row, so what does not fit on the first line starts under the
+   name, and a long name wraps beside its number (1px less than the row, so rounding never moves it down). */
+.ai-selected-columns li {
+  padding-left: 2.15rem;
+}
+
+.ai-selected-columns .ai-rank {
+  margin-left: -2.15rem;
+}
+
+.ai-selected-columns .ai-company {
+  max-width: calc(100% - 1px);
 }
 
 .ai-rank {
@@ -276,7 +320,8 @@ tr:hover {
   z-index: 20;
   /* Let clicks pass through to the "?" toggle underneath, so the next toggle can be clicked. */
   pointer-events: none;
-  width: min(28rem, calc(100vw - 4rem));
+  /* Its padding and border come on top of this width, and it must end inside the screen on a phone. */
+  width: min(28rem, calc(100vw - 6rem));
   padding: 0.75rem 0.85rem;
   border: 1px solid #f59e0b;
   border-radius: 8px;
@@ -468,6 +513,61 @@ button[aria-disabled="true"] {
   margin-left: 0.25rem;
 }
 
+/* The small line under an index: the index name spans both rows, and the line sits under the numbers. */
+#marketIndexes .has-trend td {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+#marketIndexes .index-trend td {
+  padding-top: 0;
+  color: #6b7280;
+  font-size: 0.8rem;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 업종 흐름 under the index table: one line per market, with its strongest and weakest sectors. The heading has
+   the h2 colour: at this size the lighter h3 blue would be 4.30:1 on white, this is 9.29:1. */
+.sector-trends h3 {
+  margin: 20px 0 8px;
+  color: #34495e;
+  font-size: 1rem;
+}
+
+.sector-trends ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sector-trends li {
+  display: grid;
+  grid-template-columns: 11.5rem minmax(0, 1fr) minmax(0, 1fr);
+  gap: 0 1rem;
+  padding: 3px 0;
+  color: #4b5563;
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.sector-market {
+  color: #2c3e50;
+}
+
+.sector-day,
+.sector-label,
+.sector-note {
+  color: #6b7280;
+}
+
+.sector-note {
+  margin: 6px 0 0;
+  font-size: 0.8rem;
+  word-break: keep-all;
+  overflow-wrap: break-word;
+}
+
 /* ---- Recommendation notes and long text ---- */
 
 .bucket-note {
@@ -541,6 +641,27 @@ button[aria-disabled="true"] {
 
   #marketIndexes, #portfolioRecommendations, #marketNews {
     padding: 15px;
+  }
+
+  /* Phones: the index names and the small line under the numbers each keep to one line. */
+  #marketIndexes th {
+    white-space: nowrap;
+  }
+
+  #marketIndexes th,
+  #marketIndexes td {
+    padding-right: 6px;
+    padding-left: 6px;
+  }
+
+  #marketIndexes .index-trend td {
+    font-size: 0.75rem;
+  }
+
+  /* The market name, then its strongest and its weakest sectors, each from the left edge. */
+  .sector-trends li {
+    grid-template-columns: minmax(0, 1fr);
+    font-size: 0.8rem;
   }
 
   .ai-selected-columns {

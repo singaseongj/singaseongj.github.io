@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>매력점수 계산식 | 데일리 주식 리포트</title>
-  <meta name="description" content="데일리 주식 리포트의 매력점수(80~100점)가 어떤 자료와 가중치로 계산되는지 설명하는 페이지입니다. 투자 참고용입니다.">
+  <meta name="description" content="데일리 주식 리포트의 매력점수(80~100점)를 어떤 자료와 비중으로 계산하는지, 안전주와 공격주를 어떻게 고르는지 설명하는 페이지입니다. 투자 참고용입니다.">
   <link rel="icon" type="image/png" sizes="32x32" href="../src/favicon-32x32.png">
   <link rel="icon" type="image/png" sizes="16x16" href="../src/favicon-16x16.png">
   <link rel="apple-touch-icon" sizes="180x180" href="../src/apple-touch-icon.png">
@@ -72,12 +72,7 @@
     /* ─────────────────────────────── */
     /* Comparison Chart Styles */
     /* ─────────────────────────────── */
-    .comparison-container {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 20px;
-      margin: 20px 0;
-    }
+    .comparison-container { margin: 20px 0; }
 
     .comparison-card {
       background: white;
@@ -96,29 +91,10 @@
       text-align: center;
     }
 
-    .comparison-card:nth-child(2) .comparison-header {
-      background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);
-    }
-
-    .pie-grid {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 16px;
-      padding: 16px;
-    }
-
-    .pie-box {
-      background: #f9fafb;
-      border: 1px solid #e5e7eb;
-      border-radius: 10px;
-      padding: 12px;
-    }
-
-    .pie-title { font-size: 13px; font-weight: 700; margin-bottom: 10px; }
-    .pie-wrap { display:flex; gap:12px; align-items:center; }
+    .pie-wrap { display:flex; gap:20px; align-items:center; padding: 20px 16px; }
     .pie { width:96px; height:96px; flex-shrink: 0; border-radius:50%; border:1px solid #e5e7eb; background: #e5e7eb; }
-    .legend { list-style:none; font-size:12px; color:#374151; }
-    .legend li{ margin:4px 0; }
+    .legend { list-style:none; font-size:14px; color:#374151; }
+    .legend li{ margin:6px 0; padding-left:16px; text-indent:-16px; }
     .dot{ display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:6px; }
 
     .comparison-details {
@@ -129,10 +105,28 @@
       line-height: 1.6;
     }
 
+    /* ─────────────────────────────── */
+    /* Text of the explanation */
+    /* ─────────────────────────────── */
+    .container p, .card li, .comparison-details, .formula { word-break: keep-all; overflow-wrap: break-word; }
+    .card p { margin: 8px 0; }
+    .card ul, .card ol { margin: 8px 0; padding-left: 22px; }
+    .card .legend { margin: 0; padding-left: 0; }
+    .card li { margin: 4px 0; }
+    .card h3 { margin-top: 18px; }
+    .table-wrap th, .table-wrap td { word-break: keep-all; }
+    .num { text-align: right; font-variant-numeric: tabular-nums; }
+    td.num { white-space: nowrap; }
+    td .small { font-size: 12px; }
+    /* The name of one of the four parts, above the rows of its ingredients. */
+    .part-row th { background: #eef2ff; color: #312e81; }
+    .honest { border-left: 4px solid #d97706; }
+
     @media (max-width: 768px) {
-      .comparison-container { grid-template-columns: 1fr; }
-      .pie-grid { grid-template-columns: 1fr; }
       .container { padding: 16px; }
+      .card { padding: 16px; }
+      .pie-wrap { padding: 16px 12px; gap: 14px; }
+      th, td { padding: 8px 5px; font-size: 13px; }
     }
 
     .back-link {
@@ -149,134 +143,191 @@
       background: #e5e7eb;
       text-decoration: none;
     }
-
-    .section-list {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-      gap: 12px;
-      margin-top: 8px;
-    }
-
-    .section-item {
-      padding: 12px;
-      background: #f3f4f6;
-      border-radius: 8px;
-      text-align: center;
-      font-size: 14px;
-      font-weight: 500;
-    }
   </style>
 </head>
 <body>
   <div class="container">
     <a href="../stocks.html" class="back-link">← 주식 리포트 메인</a>
     <h1>매력점수 계산식 안내</h1>
-    <p class="small">화면에 표시되는 매력점수는 <strong>80~100점</strong> 범위의 점수입니다. 아래 0번 공식으로 구한 종합점수(0~1)를 80~100점 구간으로 옮긴 값이며, 종목 이름이나 난수에 따른 가감은 없습니다. 계산할 자료가 없는 종목은 점수를 비워 둡니다.</p>
+    <p class="small">매력점수는 같은 지수에 속한 종목끼리 <strong>지금 상태</strong>를 비교해 80~100점으로 나타낸 점수입니다. 추세, 가치, 안정성, 관심도 네 항목으로 계산하며, 종목 이름이나 난수에 따른 가감은 없습니다. 점수가 높다고 앞으로 오른다는 뜻은 아닙니다. 그렇게 말하는 까닭은 아래 5번에 적었습니다.</p>
 
-    <!-- Comparison charts. The slices are generated from the PIES table in the script below. -->
+    <!-- Weights of the four parts. The slices are generated from the PIES table in the script below. -->
     <div class="card">
-      <h2>📊 점수 계산 방식 비교</h2>
-
+      <h2>📊 네 항목과 비중</h2>
       <div class="comparison-container">
         <div class="comparison-card">
-          <div class="comparison-header">한국주식 (KOSPI, KOSDAQ)</div>
-          <div class="pie-grid" style="grid-template-columns: 1fr;">
-            <div class="pie-box">
-              <div class="pie-title">매력점수 가중치</div>
-              <div class="pie-wrap">
-                <div class="pie" id="pie-kr-market"></div>
-                <ul class="legend" id="legend-kr-market"></ul>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div class="comparison-card">
-          <div class="comparison-header">미국주식 (S&amp;P 500, NASDAQ 100)</div>
-          <div class="pie-grid" style="grid-template-columns: 1fr;">
-            <div class="pie-box">
-              <div class="pie-title">매력점수 가중치</div>
-              <div class="pie-wrap">
-                <div class="pie" id="pie-us-market"></div>
-                <ul class="legend" id="legend-us-market"></ul>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div class="comparison-card" style="grid-column: 1 / -1;">
-          <div class="comparison-header">후보 선정 (모든 시장 공통)</div>
-          <div class="pie-grid" style="grid-template-columns: 1fr;">
-            <div class="pie-box">
-              <div class="pie-title">화제성 가산 비중 (hotness)</div>
-              <div class="pie-wrap">
-                <div class="pie" id="pie-pool-hot"></div>
-                <ul class="legend" id="legend-pool-hot"></ul>
-              </div>
-            </div>
+          <div class="comparison-header">매력점수의 비중 (네 시장 공통)</div>
+          <div class="pie-wrap">
+            <div class="pie" id="pie-parts" role="img" aria-label="추세 45%, 가치 15%, 안정성 20%, 관심도 20%"></div>
+            <ul class="legend" id="legend-parts"></ul>
           </div>
           <div class="comparison-details">
-            추천 후보군을 고를 때 쓰는 가산 항목입니다. 화면에 표시되는 매력점수에는 들어가지 않습니다.
+            관심도가 높다는 것은 평소보다 거래와 검색이 늘었다는 뜻일 뿐, 좋은 종목이라는 뜻은 아닙니다.
           </div>
         </div>
       </div>
     </div>
 
-    <!-- Formula reference -->
     <div class="card">
-      <h2>0️⃣ 화면에 표시되는 매력점수 (80~100점)</h2>
-      <div class="formula">
-KR 금융 = 0.30×ret5 + 0.30×ret20 + 0.15×저변동성 + 0.15×turnover + 0.10×ADV
-US 금융 = 0.35×ret5 + 0.35×ret20 + 0.20×저변동성 + 0.10×ADV
+      <h2>1️⃣ 네 항목의 재료</h2>
+      <p>재료마다 단위가 달라서(%, 배, 원) 먼저 순위로 바꿉니다. 같은 지수의 종목을 그 재료로 줄 세워 가장 낮으면 0, 가장 높으면 100으로 두고, 아래 비중으로 평균하면 항목 점수(0~100)가 됩니다. 비교하는 지수는 KOSPI 200, KOSDAQ 시가총액 상위 100종목, S&amp;P 500, NASDAQ 100입니다.</p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th scope="col">재료</th><th scope="col" class="num">국내</th><th scope="col" class="num">미국</th><th scope="col">높은 점수</th></tr>
+          </thead>
+          <tbody>
+            <tr class="part-row"><th scope="rowgroup" colspan="4">추세 (45%)</th></tr>
+            <tr><td>60거래일 수익률</td><td class="num">30%</td><td class="num">33%</td><td>많이 오를수록</td></tr>
+            <tr><td>20거래일 수익률</td><td class="num">20%</td><td class="num">22%</td><td>많이 오를수록 (급등 기준까지만)</td></tr>
+            <tr><td>52주 최고가 대비</td><td class="num">20%</td><td class="num">22%</td><td>최고가에 가까울수록</td></tr>
+            <tr><td>같은 업종의 20거래일 수익률 중간값</td><td class="num">20%</td><td class="num">22%</td><td>업종이 강할수록</td></tr>
+            <tr><td>외국인·기관의 최근 5일 순매수 (시가총액 대비)</td><td class="num">10%</td><td class="num">없음</td><td>많이 살수록</td></tr>
+          </tbody>
+          <tbody>
+            <tr class="part-row"><th scope="rowgroup" colspan="4">가치 (15%)</th></tr>
+            <tr><td>주가 대비 이익 (PER)</td><td class="num">35%</td><td class="num">50%</td><td>이익에 비해 쌀수록 (적자는 낮음)</td></tr>
+            <tr><td>주가 대비 예상 이익</td><td class="num">15%</td><td class="num">없음</td><td>쌀수록</td></tr>
+            <tr><td>주가 대비 자산 (PBR)</td><td class="num">25%</td><td class="num">36%</td><td>쌀수록</td></tr>
+            <tr><td>배당수익률</td><td class="num">10%</td><td class="num">14%</td><td>높을수록</td></tr>
+            <tr><td>증권사 평균 목표주가와의 차이</td><td class="num">15%</td><td class="num">없음</td><td>목표주가가 높을수록</td></tr>
+          </tbody>
+          <tbody>
+            <tr class="part-row"><th scope="rowgroup" colspan="4">안정성 (20%)</th></tr>
+            <tr><td>60거래일 변동성</td><td class="num">65%</td><td class="num">65%</td><td>덜 출렁일수록</td></tr>
+            <tr><td>시가총액</td><td class="num">35%</td><td class="num">35%</td><td>클수록</td></tr>
+          </tbody>
+          <tbody>
+            <tr class="part-row"><th scope="rowgroup" colspan="4">관심도 (20%)</th></tr>
+            <tr><td>최근 5일 거래대금 (60일 평균 대비)</td><td class="num">60%</td><td class="num">80%</td><td>평소보다 늘수록</td></tr>
+            <tr><td>네이버 검색 관심도</td><td class="num">25%</td><td class="num">없음</td><td>평소보다 많이 찾을수록</td></tr>
+            <tr><td>구글 뉴스 기사 수 (확인된 종목만)</td><td class="num">15%</td><td class="num">20%</td><td>많을수록</td></tr>
+          </tbody>
+        </table>
       </div>
-      <div class="formula">
-KR 뉴스 = 0.40×뉴스량 + 0.40×newsScore + 0.20×sentiment
-US 뉴스 = 0.30×뉴스량 + 0.35×newsScore + 0.20×sentiment + 0.15×reputation
-      </div>
-      <div class="formula">
-KR 네이버 = 0.40×인기도 + 0.30×ASVI + 0.15×네이버뉴스량 + 0.10×(스파이크/지속) + 0.05×데이터품질
-US 네이버 = 0.50×인기도 + 0.35×ASVI + 0.15×네이버뉴스량
-      </div>
-      <div class="formula">
-KR composite = 0.55×네이버 + 0.35×금융 + 0.10×뉴스
-US composite = 0.50×네이버 + 0.35×금융 + 0.15×뉴스
-      </div>
-      <div class="formula">
-KR 매력점수 = 반올림(82 + composite^0.85 × 17)
-US 매력점수 = 반올림(82 + composite^0.80 × 17)
-      </div>
-      <p class="small">composite는 0~1 사이 값이므로 매력점수는 82~99점이 되고, 표시 범위는 80~100점으로 고정되어 있습니다. 같은 자료에서는 항상 같은 점수가 나옵니다.</p>
-    </div>
-
-    <div class="card">
-      <h2>1️⃣ 후보 선정용 점수 (0~100점)</h2>
-      <p class="small">아래는 추천 후보군을 고를 때 쓰는 별도의 점수입니다. 화면에 표시되는 매력점수(80~100점)와는 다른 점수입니다.</p>
-      <div class="formula">
-인기도(pop01) = (뉴스 + 네이버인기 + 네이버금융 + 모멘텀 + 블로그 + 위키 + 긍정키워드 - 부정키워드) / 가중치합
-      </div>
-      <div class="formula">
-기본점수(base01) = 안전주: size 가중치 × 시가총액점수(size01) + (1-size 가중치) × 인기도(pop01) / 공격주: 인기도(pop01) 중심(시가총액 제외)
-      </div>
-      <div class="formula">
-후보 점수 totalScore(0~100) = 보정(피드백/신뢰도/누락데이터/국내시장 패널티 등) 후 0~100 구간으로 변환
-      </div>
-    </div>
-
-    <div class="card">
-      <h2>2️⃣ 각 항목 의미</h2>
-      <ul style="margin-left: 16px; line-height: 1.8;">
-        <li><strong>Financial</strong>: ret5/ret20(모멘텀), vol20(리스크), turnover/adv20(유동성)</li>
-        <li><strong>News &amp; Sentiment</strong>: 뉴스량 최적 구간, newsScore 품질, 감정도/긍부정 단어</li>
-        <li><strong>Naver Ecosystem</strong>: naverPopularity, naverAsvi, naverSpike/naverPersist, naverCount</li>
-        <li><strong>Blog &amp; Wiki</strong>: 후보 선정용 점수에만 작은 가중치(블로그 0.05, 위키 0.02)로 반영</li>
-        <li><strong>Reputation</strong>: reputationScore. 미국 종목의 뉴스 항목에 0.15 가중치로 반영하며, 값이 없으면 중간값 0.5를 씁니다</li>
-        <li><strong>Unified Score</strong>: 후보 선정용 점수에 50% 비중으로 섞는 통합 점수</li>
+      <ul>
+        <li><strong>모르는 재료는 0점으로 보지 않습니다.</strong> 빼고, 남은 재료의 비중이 100%가 되게 다시 나눕니다. 미국 종목에 없는 재료도 이렇게 처리해서 비중이 국내와 다릅니다.</li>
+        <li><strong>급등은 깎습니다.</strong> 20거래일 수익률이 급등 기준(국내 30%, 미국 20%)을 넘으면 추세 점수를 넘은 만큼 줄이고, 기준의 두 배가 되면 절반만 남깁니다.</li>
+        <li>항목 하나를 계산하려면 최소한의 재료가 필요합니다. 추세는 20일과 60일 수익률이 모두, 가치는 재료 2개 이상, 안정성은 변동성이 있어야 합니다.</li>
       </ul>
     </div>
 
     <div class="card">
-      <h2>3️⃣ 섹션별 상위 5개 종목</h2>
-      <p class="small">recommendations.json의 안전주·공격주를 합쳐 매력점수 순으로 정렬한 결과입니다. 데이터 출처: <code>recommendations.json</code>, <code>pools-metrics.json</code>.</p>
+      <h2>2️⃣ 정확한 계산식</h2>
+      <p class="small">순위(x)는 같은 지수 안에서 x 값의 순위로, 가장 낮으면 0, 가장 높으면 1입니다. 값이 같으면 순위의 평균을 씁니다. 화면에는 네 항목에 100을 곱해 0~100으로 표시합니다.</p>
+      <div class="formula">추세 = 0.30×순위(60일 수익률)
++ 0.20×순위(20일 수익률, 급등 기준까지만)
++ 0.20×순위(52주 최고가 대비)
++ 0.20×순위(업종 20일 수익률 중간값)
++ 0.10×순위(외국인·기관 5일 순매수 ÷ 시가총액)
+
+급등한 종목은 추세 × (1 - 0.5 × 초과분)
+초과분 = (20일 수익률 - 급등 기준) ÷ 급등 기준, 최대 1</div>
+      <div class="formula">가치 = 0.35×순위(주당순이익 ÷ 주가)
++ 0.15×순위(1 ÷ 예상 PER)
++ 0.25×순위(1 ÷ PBR)
++ 0.10×순위(배당수익률)
++ 0.15×순위(목표주가 ÷ 주가 - 1)</div>
+      <div class="formula">안정성 = 0.65×(1 - 순위(60일 변동성))
++ 0.35×순위(시가총액)</div>
+      <div class="formula">관심도 = 0.60×순위(최근 5일 거래대금 ÷ 60일 평균)
++ 0.25×네이버 검색 관심도(0~1)
++ 0.15×순위(구글 뉴스 기사 수)</div>
+      <div class="formula">종합점수 = 0.45×추세 + 0.15×가치 + 0.20×안정성 + 0.20×관심도
+매력점수 = 반올림(80 + 20 × (종합점수 - 0.2) ÷ 0.6)</div>
+      <p class="small">종합점수가 0.2 이하이면 80점, 0.8 이상이면 100점입니다. 추세나 안정성을 계산할 수 없으면 매력점수도 없습니다. 네이버 검색 관심도는 그 종목의 오늘 검색량을 평소 검색량과 비교한 값이라, 종목끼리의 인기 순위가 아닙니다.</p>
+    </div>
+
+    <div class="card" id="example">
+      <h2>3️⃣ 계산해 보기</h2>
+      <p>2026년 12월 23일 KOSPI 안전주 <strong>현대글로비스</strong>는 60거래일 동안 16.1%, 20거래일 동안 13.9% 올랐고 52주 최고가보다 20.8% 낮았습니다. PER은 10.01배, PBR은 1.57배, 배당수익률은 2.54%, 연환산 변동성은 45.2%였습니다. 이런 수치를 KOSPI 200 종목 안의 순위로 바꿔 평균하면 추세 74, 가치 50, 안정성 69, 관심도 72가 됩니다.</p>
+      <div class="formula">종합점수 = 0.45×0.74 + 0.15×0.50 + 0.20×0.69 + 0.20×0.72 = 0.69
+매력점수 = 80 + 20 × (0.69 - 0.2) ÷ 0.6 = 96.33 → 96점</div>
+      <p>같은 날 목록에 있던 S&amp;P 500 안전주 <strong>버크셔 해서웨이</strong>는 가치를 계산할 재료가 없었습니다(추세 64, 안정성 99, 관심도 97). 이럴 때는 가치의 비중 0.15를 빼고, 남은 비중의 합 0.85로 나눕니다.</p>
+      <div class="formula">종합점수 = (0.45×0.64 + 0.20×0.99 + 0.20×0.97) ÷ 0.85 = 0.80
+매력점수 = 80 + 20 × (0.80 - 0.2) ÷ 0.6 = 100점</div>
+    </div>
+
+    <div class="card">
+      <h2>4️⃣ 안전주와 공격주를 고르는 방법</h2>
+      <h3>안전주 후보: 다섯 조건을 모두 만족하는 종목</h3>
+      <ul>
+        <li>큰 회사: KOSPI는 시가총액 40위, KOSDAQ은 45위 이내, 미국은 1,000억 달러 이상</li>
+        <li>최근 급등하지 않음: 20거래일 수익률이 국내 30%, 미국 20% 이하</li>
+        <li>상장한 지 약 1년 이상: 최근 13개월 동안 240거래일 이상 거래</li>
+        <li>덜 출렁임: 60거래일 변동성이 그 시장에서 큰 쪽 25%에 들지 않음</li>
+        <li>크게 무너지지 않음: 52주 최고가보다 60% 넘게 떨어지지 않음</li>
+      </ul>
+      <p>후보를 종합점수 + 0.25×안정성(둘 다 0~1로 계산)이 높은 순서로 세웁니다.</p>
+      <h3>공격주 후보: 안전주 후보가 아닌 종목 가운데</h3>
+      <ul>
+        <li>가격 움직임이 큼: 60거래일 변동성이 그 시장의 중간값 이상</li>
+        <li>추세가 강함: 추세 50 이상</li>
+      </ul>
+      <p>후보를 종합점수 + 0.25×추세(둘 다 0~1로 계산)가 높은 순서로 세웁니다. 최근 급등했거나 새로 상장한 큰 회사는 안전주가 될 수 없고, 조건이 맞으면 공격주가 될 수 있습니다.</p>
+      <h3>두 목록에 함께 적용하는 규칙</h3>
+      <ul>
+        <li>목록마다 5개를 고르며, 같은 업종은 2개, 같은 회사는 1개까지입니다.</li>
+        <li><strong>목록이 자주 바뀌지 않게</strong> 직전 목록에 있던 종목은 후보 순위 12위 안에 있는 동안 남겨 둡니다.</li>
+        <li>5개가 안 되면 조건을 하나씩 풉니다. 안전주는 변동성, 하락 폭, 규모(1.5배로 넓힘) 순서이고, 공격주는 추세, 변동성 순서입니다. 안전주의 급등과 상장 기간 조건은 풀지 않습니다.</li>
+        <li><strong>단기 급등</strong> 표시는 20거래일 수익률이 급등 기준을 넘은 종목에, <strong>신규 상장</strong> 표시는 최근 13개월 동안 거래일이 240일보다 적은 종목에 붙습니다.</li>
+      </ul>
+      <p>안전주는 후보를 고르는 기준에 붙인 이름입니다. <strong>원금이 안전하다는 뜻이 아니며, 안전주도 손실이 날 수 있습니다.</strong></p>
+    </div>
+
+    <!-- The figures come from tools/backtestAttractiveness.mjs, run on 2026-12-23 for the days from 2026-02-02 on.
+         After a change to the rules, run it again and update this section. -->
+    <div class="card honest" id="checked">
+      <h2>5️⃣ 과거 데이터로 확인한 것</h2>
+      <p>2026년 2월부터 11월까지 약 200거래일 동안, 사이트가 그날 실제로 올린 추천과 지금 규칙으로 골랐을 종목을 비교했습니다. 고른 다음 거래일 종가에 사서 20거래일을 지켜봤다고 보고 계산했습니다.</p>
+      <h3>점수는 이후 수익률을 예측하지 못했습니다</h3>
+      <p>이전 매력점수의 순위는 그 뒤 20거래일 수익률의 순위와 거의 관계가 없었습니다(상관 0.01~0.07. 1이면 완전히 같고 0이면 관계가 없습니다). 지금 점수의 중심인 추세도 마찬가지였습니다(약 0). 지금 규칙으로 고른 종목이 지수보다 더 오른 비율은 37~54%였고, 여덟 목록 가운데 이전보다 높아진 것이 셋, 낮아진 것이 넷, 같은 것이 하나입니다. <strong>그래서 이 점수로 더 벌 수 있다고 말하지 않습니다.</strong></p>
+      <h3>나아진 것은 두 가지입니다</h3>
+      <ul>
+        <li><strong>안전주가 덜 출렁입니다.</strong> KOSPI, S&amp;P&nbsp;500, NASDAQ&nbsp;100 안전주의 변동성이 약 3분의 1 줄었습니다. 다만 KOSDAQ 안전주는 줄지 않았습니다.</li>
+        <li><strong>목록이 덜 바뀝니다.</strong> 다음 날 새 종목으로 바뀌는 비율이 안전주는 31~62%에서 6~12%로, 공격주는 44~72%에서 15~27%로 줄었습니다.</li>
+      </ul>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th scope="col">이전 → 지금 (%)</th><th scope="col" class="num">변동성</th><th scope="col" class="num">하루에 바뀐 비율</th><th scope="col" class="num">지수보다 더 오른 비율</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>KOSPI 안전주</td><td class="num">69 → 48</td><td class="num">48 → 8</td><td class="num">48 → 48</td></tr>
+            <tr><td>KOSDAQ 안전주</td><td class="num">82 → 85</td><td class="num">62 → 12</td><td class="num">44 → 39</td></tr>
+            <tr><td>S&amp;P 500 안전주</td><td class="num">36 → 23</td><td class="num">46 → 10</td><td class="num">57 → 46</td></tr>
+            <tr><td>NASDAQ 100 안전주</td><td class="num">43 → 26</td><td class="num">31 → 6</td><td class="num">52 → 47</td></tr>
+            <tr><td>KOSPI 공격주</td><td class="num">56 → 78</td><td class="num">58 → 17</td><td class="num">48 → 37</td></tr>
+            <tr><td>KOSDAQ 공격주</td><td class="num">80 → 113</td><td class="num">65 → 15</td><td class="num">41 → 53</td></tr>
+            <tr><td>S&amp;P 500 공격주</td><td class="num">33 → 43</td><td class="num">72 → 27</td><td class="num">48 → 54</td></tr>
+            <tr><td>NASDAQ 100 공격주</td><td class="num">46 → 63</td><td class="num">44 → 16</td><td class="num">42 → 45</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="small">변동성은 산 뒤 20거래일 동안의 하루 등락을 1년 기준으로 바꾼 값입니다. 공격주는 움직임이 큰 종목을 고르는 목록이라 변동성이 커졌습니다.</p>
+      <h3>이 확인의 한계</h3>
+      <ul>
+        <li>가치, 네이버 검색, 뉴스, 외국인·기관 매매는 과거 값을 구할 수 없어 빼고 계산했습니다. 가치를 넣은 것이 도움이 되는지는 확인하지 못했습니다.</li>
+        <li>지금 지수에 속한 종목을 과거에도 그대로 썼습니다. 그사이 지수에서 빠진 종목이 들어 있지 않아, 지금 규칙의 결과가 실제보다 좋게 나왔을 수 있습니다.</li>
+        <li>열 달 남짓한 기간이고, KOSPI가 크게 오르고 내린 때였습니다. 다른 시기에는 결과가 다를 수 있습니다.</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <h2>6️⃣ 자료 출처와 "—"의 뜻</h2>
+      <ul>
+        <li>일별 종가와 거래량, 시가총액, PER, PBR, 배당수익률, 목표주가, 외국인·기관 매매, 국내 업종: 네이버 증권</li>
+        <li>지수에 속한 종목: S&amp;P 500과 NASDAQ 100은 영문 위키백과, KOSPI 200과 KOSDAQ 상위 100종목은 네이버 증권</li>
+        <li>검색 관심도는 네이버 데이터랩, 기사 수는 구글 뉴스</li>
+      </ul>
+      <p>종가는 갱신할 때마다, PER 같은 재무 수치는 하루에 한 번쯤 새로 받습니다. 재무 수치를 받지 못하면 길게는 14일 전에 받은 값을 씁니다. 값을 만들어 넣지는 않습니다.</p>
+      <p>네이버의 국내 종가에는 시간 외 거래가 들어 있습니다. 그래서 국내 종목의 수익률이 공식 종가로 구한 값과 조금 다를 수 있습니다.</p>
+      <p><strong>"—"는 0점이 아니라 모른다는 뜻입니다.</strong> 상장한 지 얼마 안 된 종목처럼 자료가 모자라거나, 자료를 받지 못한 경우에 나옵니다. 가격이나 시가총액을 확인한 종목이 지수의 60%보다 적은 날에는 그 시장의 점수를 매기지 않고, 직전 종목을 점수 없이("—") 보여 줍니다.</p>
+    </div>
+
+    <div class="card">
+      <h2>7️⃣ 지금 목록의 상위 5개 종목</h2>
+      <p class="small">recommendations.json의 안전주와 공격주를 합쳐 매력점수 순으로 정렬한 결과입니다.</p>
       <div id="tables"><p class="muted">불러오는 중…</p></div>
     </div>
 
@@ -286,29 +337,15 @@ US 매력점수 = 반올림(82 + composite^0.80 × 17)
 
         /* ---------- Chart data (display only) ----------
          * Each slice is drawn from its value, so the ring always matches the legend.
-         * unit '%' means the value is a percentage weight; '' means a raw count or weight.
+         * unit '%' means the value is a percentage weight.
          */
         const PIES = [
           {
-            id: 'kr-market', unit: '%', items: [
-              { label: 'Naver', value: 55, color: '#10b981' },
-              { label: 'Financial', value: 35, color: '#3b82f6' },
-              { label: 'News', value: 10, color: '#f59e0b' },
-            ],
-          },
-          {
-            id: 'pool-hot', unit: '%', items: [
-              { label: 'News', value: 40, color: '#f59e0b' },
-              { label: 'Trend', value: 30, color: '#8b5cf6' },
-              { label: 'Turnover', value: 20, color: '#3b82f6' },
-              { label: 'Wiki', value: 10, color: '#14b8a6' },
-            ],
-          },
-          {
-            id: 'us-market', unit: '%', items: [
-              { label: 'Naver', value: 50, color: '#10b981' },
-              { label: 'Financial', value: 35, color: '#3b82f6' },
-              { label: 'News & Rep', value: 15, color: '#f59e0b' },
+            id: 'parts', unit: '%', items: [
+              { label: '추세', value: 45, color: '#3b82f6', note: '요즘 얼마나 꾸준히 올랐나' },
+              { label: '가치', value: 15, color: '#f59e0b', note: '이익과 자산에 비해 싼가' },
+              { label: '안정성', value: 20, color: '#10b981', note: '덜 출렁이고 큰 회사인가' },
+              { label: '관심도', value: 20, color: '#8b5cf6', note: '평소보다 거래와 검색이 늘었나' },
             ],
           },
         ];
@@ -338,22 +375,17 @@ US 매력점수 = 반올림(82 + composite^0.80 × 17)
             const dot = document.createElement('span');
             dot.className = 'dot';
             dot.style.background = it.color;
-            li.append(dot, document.createTextNode(`${it.label} ${it.value}${unit}`));
+            const name = document.createElement('strong');
+            name.textContent = `${it.label} ${it.value}${unit}`;
+            li.append(dot, name, document.createTextNode(it.note ? `: ${it.note}` : ''));
             legendEl.append(li);
           }
         }
 
-        /** Short reason text based on fields that the pool metrics record. */
-        function explain(v) {
-          const parts = [];
-          if ((num(v.newsScore) ?? 0) > 0.5) parts.push('뉴스 강도 높음');
-          if ((num(v.naverPopularity) ?? 0) > 0.4) parts.push('검색/관심도 높음');
-          // components.size01 is the market-cap score. The metrics record has no marketCap field.
-          if ((num(v.components?.size01) ?? 0) > 0) parts.push('시총 점수 반영');
-          if ((num(v.posHits) ?? 0) > (num(v.negHits) ?? 0)) parts.push('긍정 키워드 우세');
-          if (!parts.length) parts.push('복합 지표 보정으로 상위권');
-          return parts.join(', ');
-        }
+        // The four parts of a pick as { trend, value, stability, attention }, or {} for a pick without them.
+        const FACTORS = ['trend', 'value', 'stability', 'attention'];
+        const FLAG_NAMES = { hot: '단기 급등', new: '신규 상장' };
+        const factorsOf = (item) => (item.factors && typeof item.factors === 'object' ? item.factors : {});
 
         function cell(text, cls) {
           const td = document.createElement('td');
@@ -371,7 +403,7 @@ US 매력점수 = 반올림(82 + composite^0.80 × 17)
         /* ---------- Ranking tables ---------- */
         const SECTIONS = ['KOSPI', 'KOSDAQ', 'S&P 500', 'NASDAQ 100'];
 
-        function buildSection(sec, recs, metrics) {
+        function buildSection(sec, recs) {
           const wrap = document.createElement('div');
           const heading = document.createElement('h3');
           heading.textContent = sec;
@@ -382,8 +414,10 @@ US 매력점수 = 반올림(82 + composite^0.80 × 17)
           const table = document.createElement('table');
           const thead = document.createElement('thead');
           const headRow = document.createElement('tr');
-          ['순위', '종목', '구분', '점수', '왜 점수가 높은가?'].forEach((label) => {
+          ['순위·종목', '점수', '추세', '가치', '안정성', '관심도'].forEach((label, i) => {
             const th = document.createElement('th');
+            th.scope = 'col';
+            if (i > 0) th.className = 'num';
             th.textContent = label;
             headRow.append(th);
           });
@@ -401,32 +435,36 @@ US 매력점수 = 반올림(82 + composite^0.80 × 17)
           if (!rows.length) {
             const tr = document.createElement('tr');
             tr.append(cell('데이터 없음', 'small'));
-            tr.firstChild.colSpan = 5;
+            tr.firstChild.colSpan = 2 + FACTORS.length;
             tbody.append(tr);
           }
 
           rows.forEach((r, i) => {
-            const v = (metrics?.[sec] || {})[r.name] || {};
             const tr = document.createElement('tr');
-            tr.append(cell(String(i + 1)));
-
-            const nameTd = document.createElement('td');
-            nameTd.textContent = r.name;
-            if (typeof r.ticker === 'string' && r.ticker) {
-              const tk = document.createElement('span');
-              tk.className = 'muted';
-              tk.textContent = ` (${r.ticker})`;
-              nameTd.append(tk);
-            }
+            // Rank and name, then the ticker, the list and the labels in a small line under it.
+            const nameTd = cell(`${i + 1}. ${r.name}`);
+            const about = document.createElement('div');
+            about.className = 'small';
+            const flags = (Array.isArray(r.flags) ? r.flags : []).filter((flag) => Object.hasOwn(FLAG_NAMES, flag));
+            about.textContent = [
+              typeof r.ticker === 'string' ? r.ticker : '',
+              r.bucket === 'safe' ? '안전주' : '공격주',
+              ...flags.map((flag) => FLAG_NAMES[flag]),
+            ].filter(Boolean).join(' · ');
+            nameTd.append(about);
             tr.append(nameTd);
 
-            tr.append(cell(r.bucket === 'safe' ? '안전주' : '공격주'));
             const scoreTd = document.createElement('td');
+            scoreTd.className = 'num';
             const strong = document.createElement('strong');
-            strong.textContent = r.score.toFixed(1);
+            strong.textContent = String(r.score);
             scoreTd.append(strong);
             tr.append(scoreTd);
-            tr.append(cell(explain(v), 'small'));
+            const factors = factorsOf(r);
+            FACTORS.forEach((key) => {
+              const value = num(factors[key]);
+              tr.append(cell(value === null ? '—' : String(Math.round(value)), 'num'));
+            });
             tbody.append(tr);
           });
 
@@ -439,13 +477,10 @@ US 매력점수 = 반올림(82 + composite^0.80 × 17)
         /* ---------- Start ---------- */
         PIES.forEach((p) => renderPie(p.id, p.unit, p.items));
 
-        Promise.all([
-          fetchJson('../recommendations.json'),
-          fetchJson('../pools-metrics.json'),
-        ])
-          .then(([recs, metrics]) => {
+        fetchJson('../recommendations.json')
+          .then((recs) => {
             const host = $('tables');
-            host.replaceChildren(...SECTIONS.map((sec) => buildSection(sec, recs, metrics)));
+            host.replaceChildren(...SECTIONS.map((sec) => buildSection(sec, recs)));
           })
           .catch((err) => {
             console.error('[rationale] data load failed:', err);
@@ -453,7 +488,7 @@ US 매력점수 = 반올림(82 + composite^0.80 × 17)
             host.replaceChildren();
             const p = document.createElement('p');
             p.className = 'error';
-            p.textContent = '데이터를 불러오지 못했습니다. (recommendations.json, pools-metrics.json이 필요합니다)';
+            p.textContent = '데이터를 불러오지 못했습니다. (recommendations.json이 필요합니다)';
             host.append(p);
           });
       })();

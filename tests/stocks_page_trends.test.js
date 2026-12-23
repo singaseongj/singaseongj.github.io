@@ -1,0 +1,147 @@
+// Tests for the trend figures of stocks.html: the small line under each index of 주요 지수
+// (data/market-indexes.json) and 업종 흐름, the block under that table (data/market-trends.json).
+//
+// The page's main inline script is evaluated in a node:vm context with a small stand-in for
+// document and fetch. No browser and no network, and nothing depends on the clock or the time zone.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+
+const template = readFileSync(new URL('../src/template.html', import.meta.url), 'utf8');
+const mainScript = template.match(/<script>\s*(const translations[\s\S]*?)<\/script>/)[1];
+
+// respond(url) gives the body of a data file, or throws or returns null for a failed request.
+function loadPage(respond = () => null) {
+  const elements = new Map();
+  const getElementById = id => {
+    if (!elements.has(id)) elements.set(id, { id, innerHTML: '', textContent: '', hidden: true });
+    return elements.get(id);
+  };
+  const requests = [];
+  const fetch = async url => {
+    requests.push(url);
+    const body = respond(url);
+    return { ok: body !== null, status: body === null ? 404 : 200, json: async () => JSON.parse(body) };
+  };
+  const quiet = { ...console, warn() {}, error() {} };
+  const context = vm.createContext({ URL, console: quiet, fetch, document: { addEventListener() {}, getElementById } });
+  vm.runInContext(mainScript, context);
+  const run = (code, values = {}) => {
+    context.args = values;
+    return vm.runInContext(code, context);
+  };
+  return { run, element: getElementById, requests };
+}
+
+const textOf = html => html.replace(/<[^>]*>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&');
+
+// ---------------------------------------------------------------------------
+// 주요 지수
+// ---------------------------------------------------------------------------
+
+const KOSPI = { key: 'KOSPI', label: 'KOSPI', price: 5223.44, changePct: 0.97, unit: 'pt', stale: false };
+
+test('an index with trend figures gets a small line: its 20-day change and its distance from the 52-week high', () => {
+  const { run } = loadPage();
+  const html = run('buildMarketIndexRow(args.item)', { item: { ...KOSPI, ret20: 10.94, fromHigh: -42.69 } });
+  const rows = html.match(/<tr[\s\S]*?<\/tr>/g);
+  assert.equal(rows.length, 2);
+  // The index name is the header of both rows.
+  assert.match(rows[0], /^<tr class="has-trend"><th scope="row" rowspan="2">KOSPI<\/th><td class="num">5,223\.44 <span class="index-unit">pt<\/span><\/td><td class="num"><span class="positive">\+0\.97%<\/span><\/td><\/tr>$/);
+  assert.match(rows[1], /^<tr class="index-trend"><td colspan="2">/);
+  assert.equal(textOf(rows[1]), '20일 +10.9% · 52주 최고가 대비 −42.7%');
+});
+
+test('an absent or unknown index figure is left out, and without both the row is the row of before', () => {
+  const { run } = loadPage();
+  const row = item => run('buildMarketIndexRow(args.item)', { item });
+  const line = item => textOf(row(item).match(/<tr class="index-trend">[\s\S]*?<\/tr>/)?.[0] ?? '');
+  assert.equal(line({ ...KOSPI, ret20: -1.12 }), '20일 −1.1%');
+  assert.equal(line({ ...KOSPI, ret20: null, fromHigh: 0 }), '52주 최고가 대비 0.0%');
+  const before = '<tr><th scope="row">KOSPI</th><td class="num">5,223.44 <span class="index-unit">pt</span></td><td class="num"><span class="positive">+0.97%</span></td></tr>';
+  for (const fields of [{}, { ret20: null, fromHigh: null, high52: null, high52Date: null }, { ret20: '10.9', fromHigh: NaN }]) {
+    assert.equal(row({ ...KOSPI, ...fields }), before);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// 업종 흐름
+// ---------------------------------------------------------------------------
+
+const sectorList = (...pairs) => pairs.map(([name, ret20]) => ({ name, members: 5, ret20, ret60: 1 }));
+const KOSPI_SECTORS = sectorList(['중공업', 27.6], ['복합기업', 24], ['건설', 22.7], ['금융', 8.6], ['커뮤니케이션서비스', 1.1], ['생활소비재', 0.6], ['헬스케어', -0.2]);
+const trendsFile = markets => ({ lastUpdated: '2026-12-23T20:05:12+09:00', markets });
+const market = (sectors, fields = {}) => ({ session: '2026-12-23', members: 199, measured: 198, up20: 132, medianRet20: 4.2, sectors, leaders: [], ...fields });
+
+test('each market with data has one line: its session date, its 3 strongest and its 3 weakest sectors', () => {
+  const { run } = loadPage();
+  const line = (name, entry) => textOf(run('buildSectorLineHtml(args.name, args.entry)', { name, entry }));
+  assert.equal(line('KOSPI', market(KOSPI_SECTORS)), 'KOSPI (12월 23일) 상위 중공업 +27.6%, 복합기업 +24.0%, 건설 +22.7% 하위 헬스케어 −0.2%, 생활소비재 +0.6%, 커뮤니케이션서비스 +1.1%');
+  // The order comes from the figures, whatever the order of the file.
+  assert.equal(line('KOSPI', market([...KOSPI_SECTORS].reverse())), line('KOSPI', market(KOSPI_SECTORS)));
+  // Few sectors: none is listed twice.
+  assert.equal(line('KOSPI', market(KOSPI_SECTORS.slice(0, 4))), 'KOSPI (12월 23일) 상위 중공업 +27.6%, 복합기업 +24.0%, 건설 +22.7% 하위 금융 +8.6%');
+  assert.equal(line('KOSPI', market(KOSPI_SECTORS.slice(0, 2))), 'KOSPI (12월 23일) 상위 중공업 +27.6%, 복합기업 +24.0%');
+});
+
+test('US sector names are shown in Korean, and a name the page does not know stays as it is', () => {
+  const { run } = loadPage();
+  const entry = market(sectorList(['Communication Services', 8.9], ['Information Technology', 3.3], ['Space Mining', 3.2], ['Consumer Staples', -2.7]), { session: '2026-12-22' });
+  assert.equal(textOf(run('buildSectorLineHtml(args.name, args.entry)', { name: 'S&P 500', entry })),
+    'S&P 500 (12월 22일) 상위 커뮤니케이션 +8.9%, 정보기술 +3.3%, Space Mining +3.2% 하위 필수소비재 −2.7%');
+});
+
+test('a market that the last update could not measure says that its figures are earlier ones', () => {
+  const { run } = loadPage();
+  const line = fields => textOf(run('buildSectorLineHtml(args.name, args.entry)', { name: 'KOSPI', entry: market(KOSPI_SECTORS.slice(0, 1), fields) }));
+  assert.equal(line({ stale: true, session: '2026-12-22' }), 'KOSPI (12월 22일, 이전 값) 상위 중공업 +27.6%');
+  assert.equal(line({ stale: true, session: null }), 'KOSPI (이전 값) 상위 중공업 +27.6%');
+  assert.equal(line({ stale: false }), 'KOSPI (12월 23일) 상위 중공업 +27.6%');
+  // A date that is not a session date is left out, never guessed.
+  for (const session of [undefined, 20261223, '20261223', '12/23']) assert.equal(line({ session }), 'KOSPI 상위 중공업 +27.6%');
+});
+
+test('sectors without a name or a figure are left out, and text from the file is escaped', () => {
+  const { run } = loadPage();
+  const build = entry => run('buildSectorLineHtml(args.name, args.entry)', { name: 'KOSPI', entry });
+  const html = build(market([...sectorList(['<img src=x onerror=alert(1)>', 5], ['', 9], ['값 없음', null], ['글자', '7']), null, 'x', { ret20: 3 }]));
+  assert.equal(textOf(html), 'KOSPI (12월 23일) 상위 <img src=x onerror=alert(1)> +5.0%');
+  assert.doesNotMatch(html, /<img/);
+  for (const entry of [null, undefined, 'x', [], {}, market([]), market('x'), market(sectorList(['금융', null]))]) assert.equal(build(entry), '', JSON.stringify(entry));
+});
+
+test('업종 흐름 is hidden until a valid file is loaded, lists the markets in page order, and is hidden again without data', async () => {
+  // In the markup it is hidden, below the index table, with its Korean title.
+  assert.match(template, /<\/table>[\s\S]*?<div id="sectorTrends" class="sector-trends" hidden>\s*<h3 id="sectorTrendsTitle" data-i18n="sectorTrends">업종 흐름 \(최근 20일\)<\/h3>[\s\S]*?<div id="marketUpdated"/);
+
+  const file = trendsFile({
+    'NASDAQ 100': market(sectorList(['Energy', 1])),
+    KOSPI: market(KOSPI_SECTORS),
+    KOSDAQ: market([]),
+    NIKKEI: market(sectorList(['A', 1])),
+  });
+  const page = loadPage(url => (url.startsWith('data/market-trends.json?') ? JSON.stringify(file) : null));
+  await page.run('loadSectorTrends()');
+  assert.deepEqual(page.requests.map(url => url.split('?')[0]), ['data/market-trends.json']);
+  assert.equal(page.element('sectorTrends').hidden, false);
+  const items = page.element('sectorTrendsList').innerHTML.match(/<li>[\s\S]*?<\/li>/g).map(textOf);
+  assert.deepEqual(items.map(text => text.split(' (')[0]), ['KOSPI', 'NASDAQ 100'], 'only markets with sectors, in page order');
+
+  const bad = [
+    null, // no file
+    '{ not json',
+    'null',
+    '[]',
+    JSON.stringify({ lastUpdated: 'x' }),
+    JSON.stringify(trendsFile([])),
+    JSON.stringify(trendsFile({ KOSPI: { sectors: 'x' } })),
+  ];
+  for (const body of bad) {
+    const other = loadPage(() => body);
+    other.element('sectorTrends').hidden = false;
+    await other.run('loadSectorTrends()');
+    assert.equal(other.element('sectorTrends').hidden, true, String(body));
+    assert.equal(other.element('sectorTrendsList').innerHTML, '', String(body));
+  }
+});
