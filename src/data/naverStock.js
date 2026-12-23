@@ -16,6 +16,10 @@
 //   when the budget is used up counts as unknown.
 // - Figures and codes are kept in data/cache/fundamentals.json, which the publish job stores with
 //   actions/cache and never commits. Bars are not kept: a price must come from this run.
+// - The Korean closes are not the official ones of 15:30: they include the trading after hours.
+//   For 20 stocks over the last 62 sessions of 2026 they differed from Yahoo's by 0.5 % in the
+//   median, by more than 4 % on one day in a hundred, and once by 21 % (456160 on 10-19). Returns
+//   are computed within this series only, so they never mix the two. US closes agree with Yahoo's.
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
