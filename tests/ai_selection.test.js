@@ -163,7 +163,7 @@ test('leadersOf leaves out an entry without a name, a ticker or a 20-day return'
 });
 
 test('factsOf writes every known figure with its period and sign', () => {
-  assert.deepEqual(factsOf(company('028050')), ['5일 +10.0%', '20일 +23.2%', '60일 +43.5%', '52주 최고가 대비 -1.2%', 'PER 19.0배', '건설 업종 강세(20일 +22.6%)']);
+  assert.deepEqual(factsOf(company('028050')), ['5일 +10.0%', '20일 +23.2%', '60일 +43.5%', '52주 최고가 대비 -1.2%', 'PER 19.0배', '건설 업종 20일 +22.6%']);
   // No PER, and a sector that the file has no figures for.
   assert.deepEqual(factsOf(company('437730')), ['5일 -4.3%', '20일 +30.7%', '60일 +51.4%', '52주 최고가 대비 -12.3%', '단기 급등']);
   // The last close is the highest of the year: a distance like any other, not "52주 신고가", which readers take for the
@@ -174,21 +174,17 @@ test('factsOf writes every known figure with its period and sign', () => {
 });
 
 test('the reason is a short line of measured figures: 20 and 60 days, the sector, and a surge', () => {
-  assert.equal(reasonOf(company('028050')), '20일 +23.2%, 60일 +43.5%, 건설 업종 강세(20일 +22.6%)');
+  assert.equal(reasonOf(company('028050')), '20일 +23.2%, 60일 +43.5%, 건설 업종 20일 +22.6%');
   assert.equal(reasonOf(company('437730')), '20일 +30.7%, 60일 +51.4%, 단기 급등');
   assert.equal(reasonOf(company('SAQ')), '20일 +4.3%, 60일 +8.5%, 금융 업종 20일 -3.0%');
   const longest = leadersOf({ KOSDAQ: { medianRet20: 4, sectors: [{ name: '디스플레이장비 및 부품', members: 5, ret20: 109.4, ret60: 1 }], leaders: [leader('회사', '1.KQ', '디스플레이장비 및 부품', 1, 328.2, 411.8, -7, 12, ['hot', 'new'])] } }, ['KOSDAQ'])[0];
-  assert.equal(reasonOf(longest), '20일 +328.2%, 60일 +411.8%, 디스플레이장비 및 부품 업종 강세(20일 +109.4%), 단기 급등');
+  assert.equal(reasonOf(longest), '20일 +328.2%, 60일 +411.8%, 디스플레이장비 및 부품 업종 20일 +109.4%, 단기 급등');
 });
 
-test('a sector is called strong only when it rose at least as much as the middle of its market', () => {
-  for (const [ret20, medianRet20, fact] of [
-    [0.6, 12.4, '생활소비재 업종 20일 +0.6%'], // the page lists it among the weakest
-    [12.4, 12.4, '생활소비재 업종 강세(20일 +12.4%)'],
-    [-1, -4, '생활소비재 업종 20일 -1.0%'], // it fell less than the others, but it fell
-    [5, undefined, '생활소비재 업종 20일 +5.0%'], // the middle of the market is unknown
-  ]) {
-    const [entry] = leadersOf({ KOSPI: { medianRet20, sectors: [{ name: '생활소비재', members: 9, ret20, ret60: 3 }], leaders: [leader('회사', '1.KS', '생활소비재', 1, 28.2, 11.8, -7, 12)] } }, ['KOSPI']);
+test('the move of a sector is a figure without a judgement, however large or small it is', () => {
+  // 업종 흐름 ranks the sectors, and +3.6 % was among the weakest of its market on one day and among the strongest on another.
+  for (const [ret20, fact] of [[36, '생활소비재 업종 20일 +36.0%'], [0.02, '생활소비재 업종 20일 0.0%'], [-1, '생활소비재 업종 20일 -1.0%']]) {
+    const [entry] = leadersOf({ KOSPI: { medianRet20: 0, sectors: [{ name: '생활소비재', members: 9, ret20, ret60: 3 }], leaders: [leader('회사', '1.KS', '생활소비재', 1, 28.2, 11.8, -7, 12)] } }, ['KOSPI']);
     assert.equal(factsOf(entry).at(-1), fact);
     assert.equal(reasonOf(entry), `20일 +28.2%, 60일 +11.8%, ${fact}`);
   }
@@ -257,7 +253,7 @@ test('the prompt holds the rules, then the sessions, sectors, companies and head
   assert.equal(rows.find(row => row.market === 'NASDAQ 100').session, '2026-12-22');
   assert.deepEqual(rows.find(row => row.ticker === '028050'), {
     ticker: '028050', name: '삼성E&A', markets: ['KOSPI'],
-    facts: ['5일 +10.0%', '20일 +23.2%', '60일 +43.5%', '52주 최고가 대비 -1.2%', 'PER 19.0배', '건설 업종 강세(20일 +22.6%)'],
+    facts: ['5일 +10.0%', '20일 +23.2%', '60일 +43.5%', '52주 최고가 대비 -1.2%', 'PER 19.0배', '건설 업종 20일 +22.6%'],
   });
   // Every company that may be chosen is there once, and no share class twice.
   assert.deepEqual(rows.filter(row => row.ticker).map(row => row.ticker), Object.values(sides).flat().map(entry => entry.ticker));
@@ -302,7 +298,7 @@ test('a good answer is published as the model ordered it, with names, tickers, m
   assert.deepEqual(written.korean_market.map(item => item.company_name), expected.map(entry => entry.name));
   assert.deepEqual(written.korean_market.map(item => item.reason_trendy), expected.map(entry => reasonOf(entry)));
   assert.deepEqual(written.korean_market.at(-1), {
-    rank: 10, company_name: '삼성E&A', ticker: '028050', exchange: 'KOSPI', reason_trendy: '20일 +23.2%, 60일 +43.5%, 건설 업종 강세(20일 +22.6%)',
+    rank: 10, company_name: '삼성E&A', ticker: '028050', exchange: 'KOSPI', reason_trendy: '20일 +23.2%, 60일 +43.5%, 건설 업종 20일 +22.6%',
   });
   assert.deepEqual([...new Set(written.new_york_market.map(item => item.exchange))].sort(), ['NASDAQ 100', 'S&P 500']);
   assert.deepEqual(logs.slice(0, 2), [

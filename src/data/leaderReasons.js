@@ -47,8 +47,7 @@ function shortName(name) {
 }
 
 // One leader with what can be said about it, or null when it has no name, ticker or 20-day return.
-// market is the name of its market, and median the 20-day return in the middle of that market.
-function companyFrom(leader, market, sectors, median) {
+function companyFrom(leader, market, sectors) {
   const name = text(leader?.name);
   const ticker = plainTicker(leader?.ticker);
   const ret20 = numberOrNull(leader?.ret20);
@@ -64,12 +63,7 @@ function companyFrom(leader, market, sectors, median) {
     fromHigh: numberOrNull(leader.fromHigh),
     per: per !== null && per > 0 ? per : null,
     // The move of the company's sector in the same market. Null when the file has none for it.
-    // A sector is strong when it rose at least as much as the middle of its market.
-    sector: sector ? {
-      name: sectorName(sector.name),
-      returns: { 20: sector.ret20, 60: numberOrNull(sector.ret60) },
-      strong: median !== null && sector.ret20 > 0 && sector.ret20 >= median,
-    } : null,
+    sector: sector ? { name: sectorName(sector.name), ret20: sector.ret20 } : null,
     flags: Array.isArray(leader.flags) ? leader.flags : [],
   };
 }
@@ -82,8 +76,8 @@ function companyFrom(leader, market, sectors, median) {
  */
 export function leadersOf(markets, marketNames) {
   const lists = marketNames.map(market => {
-    const { leaders, sectors, medianRet20 } = markets[market];
-    return leaders.map(leader => companyFrom(leader, market, Array.isArray(sectors) ? sectors : [], numberOrNull(medianRet20))).filter(Boolean);
+    const { leaders, sectors } = markets[market];
+    return leaders.map(leader => companyFrom(leader, market, Array.isArray(sectors) ? sectors : [])).filter(Boolean);
   });
   const companies = [];
   for (let place = 0; place < Math.max(...lists.map(list => list.length)); place += 1) {
@@ -106,15 +100,14 @@ function percent(value) {
   return `${rounded > 0 ? '+' : ''}${rounded.toFixed(1)}%`;
 }
 
-/** "조선 업종 20일 +8.8%", or "조선 업종 강세(20일 +8.8%)" for a strong sector. */
-export const sectorFact = ({ name, returns, strong }) => (
-  strong ? `${name} 업종 강세(20일 ${percent(returns[20])})` : `${name} 업종 20일 ${percent(returns[20])}`
-);
+// "조선 업종 20일 +8.8%". No word says whether that is strong: 업종 흐름 on the page ranks the sectors of each
+// market, and a rise can be among the weakest there.
+const sectorFact = ({ name, ret20 }) => `${name} 업종 20일 ${percent(ret20)}`;
 
 /** A sector of data/market-trends.json as a fact, or null without a name or a 20-day return. */
 export function sectorEntryFact(entry) {
   const name = text(entry?.name);
-  return name && numberOrNull(entry.ret20) !== null ? sectorFact({ name: sectorName(name), returns: { 20: entry.ret20 } }) : null;
+  return name && numberOrNull(entry.ret20) !== null ? sectorFact({ name: sectorName(name), ret20: entry.ret20 }) : null;
 }
 
 // The page's label of a stock that rose very fast (flag "hot").
@@ -134,7 +127,7 @@ export function factsOf({ returns, fromHigh, per, sector, flags }) {
   return facts;
 }
 
-/** The reason in the file: "20일 +12.3%, 60일 +30.1%, 조선 업종 강세(20일 +8.8%)". */
+/** The reason in the file: "20일 +12.3%, 60일 +30.1%, 조선 업종 20일 +8.8%". */
 export function reasonOf({ returns, sector, flags }) {
   const parts = [20, 60].filter(days => returns[days] !== null).map(days => `${days}일 ${percent(returns[days])}`);
   if (sector) parts.push(sectorFact(sector));
