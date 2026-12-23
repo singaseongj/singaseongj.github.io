@@ -177,6 +177,15 @@ const MARKET_INDEX_FIELDS = {
   stale: [value => typeof value === 'boolean', 'true or false'],
   source: [value => MARKET_INDEX_SOURCES.includes(value), `one of ${MARKET_INDEX_SOURCES.join(', ')}`],
 };
+// Figures from daily closes, as in src/build.js. A file written before 2026-12-23 has none of
+// them, so an item has either all of them or none.
+const MARKET_INDEX_FIGURES = {
+  ret20: [isNumberOrNull, 'a number or null'],
+  ret60: [isNumberOrNull, 'a number or null'],
+  high52: [value => value === null || (typeof value === 'number' && value > 0), 'a number above 0 or null'],
+  high52Date: [value => value === null || /^\d{4}-\d{2}-\d{2}$/.test(value), 'a YYYY-MM-DD date or null'],
+  fromHigh: [value => value === null || (typeof value === 'number' && value <= 0), 'a number of 0 or less, or null'],
+};
 
 test('data/market-indexes.json: lastUpdated parses, items are the four keys in order, each with the contract fields and types', () => {
   const mi = readJson('data/market-indexes.json');
@@ -198,7 +207,9 @@ test('data/market-indexes.json: lastUpdated parses, items are the four keys in o
       v.push(`${where} must be an object`);
       return;
     }
-    for (const [field, [check, expected]] of Object.entries(MARKET_INDEX_FIELDS)) {
+    const hasFigures = Object.keys(MARKET_INDEX_FIGURES).some(field => Object.hasOwn(item, field));
+    const contract = hasFigures ? { ...MARKET_INDEX_FIELDS, ...MARKET_INDEX_FIGURES } : MARKET_INDEX_FIELDS;
+    for (const [field, [check, expected]] of Object.entries(contract)) {
       if (!Object.hasOwn(item, field)) {
         v.push(`${where}.${field} is missing`);
       } else if (!check(item[field])) {
@@ -206,7 +217,7 @@ test('data/market-indexes.json: lastUpdated parses, items are the four keys in o
       }
     }
     for (const field of Object.keys(item)) {
-      if (!Object.hasOwn(MARKET_INDEX_FIELDS, field)) v.push(`${where}.${field} is not a contract field`);
+      if (!Object.hasOwn(contract, field)) v.push(`${where}.${field} is not a contract field`);
     }
   });
   assertNoViolations('data/market-indexes.json', v);

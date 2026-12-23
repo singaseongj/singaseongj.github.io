@@ -141,7 +141,7 @@ function validateItemsFile(data) {
 }
 
 // Contract for data/market-indexes.json (see buildIndexItem in fetchMarketIndexes.js).
-// Each item must have exactly these fields, with these types.
+// Each item must have these fields, with these types, and no field that is not listed here.
 const MARKET_INDEX_FIELDS = {
   key: [isString, 'a string'],
   label: [isString, 'a string'],
@@ -154,6 +154,15 @@ const MARKET_INDEX_FIELDS = {
   asOf: [value => value === null || isParsableDate(value), 'a date string or null'],
   stale: [value => typeof value === 'boolean', 'true or false'],
   source: [isString, 'a string'],
+};
+// Figures from daily closes. They are checked when present: a file written before they
+// were added (2026-12-23) has none.
+const MARKET_INDEX_FIGURES = {
+  ret20: [isNumberOrNull, 'a finite number or null'],
+  ret60: [isNumberOrNull, 'a finite number or null'],
+  high52: [isNumberOrNull, 'a finite number or null'],
+  high52Date: [value => value === null || isParsableDate(value), 'a date string or null'],
+  fromHigh: [isNumberOrNull, 'a finite number or null'],
 };
 
 // lastUpdated must parse as a date. items must hold exactly MARKET_KEYS, in that order.
@@ -180,15 +189,16 @@ function validateMarketIndexes(data) {
     if (Object.hasOwn(item, 'key') && item.key !== key) {
       problems.push(`${where}.key must be "${key}", got ${JSON.stringify(item.key)}`);
     }
-    for (const [field, [check, expected]] of Object.entries(MARKET_INDEX_FIELDS)) {
+    const known = { ...MARKET_INDEX_FIELDS, ...MARKET_INDEX_FIGURES };
+    for (const [field, [check, expected]] of Object.entries(known)) {
       if (!Object.hasOwn(item, field)) {
-        problems.push(`${where}.${field} is missing`);
+        if (Object.hasOwn(MARKET_INDEX_FIELDS, field)) problems.push(`${where}.${field} is missing`);
       } else if (!check(item[field])) {
         problems.push(`${where}.${field} must be ${expected}, got ${JSON.stringify(item[field])}`);
       }
     }
     for (const field of Object.keys(item)) {
-      if (!Object.hasOwn(MARKET_INDEX_FIELDS, field)) problems.push(`${where}.${field} is not a contract field`);
+      if (!Object.hasOwn(known, field)) problems.push(`${where}.${field} is not a contract field`);
     }
   });
   if (problems.length) return { error: summarizeProblems(problems) };
