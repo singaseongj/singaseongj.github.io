@@ -121,6 +121,9 @@
     /* The name of one of the four parts, above the rows of its ingredients. */
     .part-row th { background: #eef2ff; color: #312e81; }
     .honest { border-left: 4px solid #d97706; }
+    summary { cursor: pointer; }
+    summary h2 { display: inline; }
+    details[open] summary .small { display: none; }
 
     @media (max-width: 768px) {
       .container { padding: 16px; }
@@ -149,7 +152,7 @@
   <div class="container">
     <a href="../stocks.html" class="back-link">← 주식 리포트 메인</a>
     <h1>매력점수 계산식 안내</h1>
-    <p class="small">매력점수는 같은 지수에 속한 종목끼리 <strong>지금 상태</strong>를 비교해 80~100점으로 나타낸 점수입니다. 추세, 가치, 안정성, 관심도 네 항목으로 계산하며, 종목 이름이나 난수에 따른 가감은 없습니다. 점수가 높다고 앞으로 오른다는 뜻은 아닙니다. 그렇게 말하는 까닭은 아래 5번에 적었습니다.</p>
+    <p class="small">매력점수는 같은 지수에 속한 종목끼리 <strong>지금 상태</strong>를 비교해 80~100점으로 나타낸 점수입니다. 추세, 가치, 안정성, 관심도 네 항목으로 계산합니다. 지수 종목의 절반쯤이 90점 이상이므로 90점은 중간 수준입니다. 점수가 높다고 앞으로 오른다는 뜻은 아닙니다. 그렇게 말하는 까닭은 아래 5번에 적었습니다.</p>
 
     <!-- Weights of the four parts. The slices are generated from the PIES table in the script below. -->
     <div class="card">
@@ -162,7 +165,7 @@
             <ul class="legend" id="legend-parts"></ul>
           </div>
           <div class="comparison-details">
-            관심도가 높다는 것은 평소보다 거래와 검색이 늘었다는 뜻일 뿐, 좋은 종목이라는 뜻은 아닙니다.
+            관심도가 높다는 것은 평소보다 거래나 검색이 늘었다는 뜻일 뿐, 좋은 종목이라는 뜻은 아닙니다. 가치가 낮다는 것은 이익과 자산에 비해 주가가 비싸다는 뜻이지, 나쁜 회사라는 뜻은 아닙니다.
           </div>
         </div>
       </div>
@@ -180,8 +183,8 @@
             <tr class="part-row"><th scope="rowgroup" colspan="4">추세 (45%)</th></tr>
             <tr><td>60거래일 수익률</td><td class="num">30%</td><td class="num">33%</td><td>많이 오를수록</td></tr>
             <tr><td>20거래일 수익률</td><td class="num">20%</td><td class="num">22%</td><td>많이 오를수록 (급등 기준까지만)</td></tr>
-            <tr><td>52주 최고가 대비</td><td class="num">20%</td><td class="num">22%</td><td>최고가에 가까울수록</td></tr>
-            <tr><td>같은 업종의 20거래일 수익률 중간값</td><td class="num">20%</td><td class="num">22%</td><td>업종이 강할수록</td></tr>
+            <tr><td>52주 최고가(종가 기준) 대비</td><td class="num">20%</td><td class="num">22%</td><td>최고가에 가까울수록</td></tr>
+            <tr><td>같은 업종의 20거래일 수익률 중간값 (지수 종목 3개 이상인 업종만)</td><td class="num">20%</td><td class="num">22%</td><td>업종이 강할수록</td></tr>
             <tr><td>외국인·기관의 최근 5일 순매수 (시가총액 대비)</td><td class="num">10%</td><td class="num">없음</td><td>많이 살수록</td></tr>
           </tbody>
           <tbody>
@@ -199,25 +202,28 @@
           </tbody>
           <tbody>
             <tr class="part-row"><th scope="rowgroup" colspan="4">관심도 (20%)</th></tr>
-            <tr><td>최근 5일 거래대금 (60일 평균 대비)</td><td class="num">60%</td><td class="num">80%</td><td>평소보다 늘수록</td></tr>
+            <tr><td>최근 5일 거래대금 (60일 평균 대비)</td><td class="num">60%</td><td class="num">100%</td><td>평소보다 늘수록</td></tr>
             <tr><td>네이버 검색 관심도</td><td class="num">25%</td><td class="num">없음</td><td>평소보다 많이 찾을수록</td></tr>
-            <tr><td>구글 뉴스 기사 수 (확인된 종목만)</td><td class="num">15%</td><td class="num">20%</td><td>많을수록</td></tr>
+            <tr><td>구글 뉴스 기사 수 (확인된 종목만)</td><td class="num">15%</td><td class="num">없음</td><td>많을수록</td></tr>
           </tbody>
         </table>
       </div>
       <ul>
-        <li><strong>모르는 재료는 0점으로 보지 않습니다.</strong> 빼고, 남은 재료의 비중이 100%가 되게 다시 나눕니다. 미국 종목에 없는 재료도 이렇게 처리해서 비중이 국내와 다릅니다.</li>
+        <li><strong>모르는 재료는 0점으로 보지 않습니다.</strong> 빼고, 남은 재료의 비중이 100%가 되게 다시 나눕니다. 다만 배당 정보만 없으면 배당이 없는 회사로 봅니다.</li>
+        <li><strong>미국 종목은 재료가 적습니다.</strong> 없는 재료를 빼고 다시 나누기 때문에 비중이 국내와 다릅니다. 관심도는 거래대금만 봅니다.</li>
         <li><strong>급등은 깎습니다.</strong> 20거래일 수익률이 급등 기준(국내 30%, 미국 20%)을 넘으면 추세 점수를 넘은 만큼 줄이고, 기준의 두 배가 되면 절반만 남깁니다.</li>
         <li>항목 하나를 계산하려면 최소한의 재료가 필요합니다. 추세는 20일과 60일 수익률이 모두, 가치는 재료 2개 이상, 안정성은 변동성이 있어야 합니다.</li>
+        <li><strong>가격이 거의 멈춘 종목은 점수가 없습니다.</strong> 최근 20거래일 변동성이 5%보다 작으면 추세를 계산하지 않습니다. 인수 가격에 묶여 움직이지 않는 종목이 안정된 종목처럼 보이지 않게 하려는 것입니다.</li>
       </ul>
     </div>
 
-    <div class="card">
-      <h2>2️⃣ 정확한 계산식</h2>
+    <!-- Folded, because it repeats section 1 as formulas. -->
+    <details class="card" id="formulas">
+      <summary><h2>2️⃣ 정확한 계산식</h2> <span class="small">눌러서 펼치기</span></summary>
       <p class="small">순위(x)는 같은 지수 안에서 x 값의 순위로, 가장 낮으면 0, 가장 높으면 1입니다. 값이 같으면 순위의 평균을 씁니다. 화면에는 네 항목에 100을 곱해 0~100으로 표시합니다.</p>
       <div class="formula">추세 = 0.30×순위(60일 수익률)
 + 0.20×순위(20일 수익률, 급등 기준까지만)
-+ 0.20×순위(52주 최고가 대비)
++ 0.20×순위(52주 최고가(종가 기준) 대비)
 + 0.20×순위(업종 20일 수익률 중간값)
 + 0.10×순위(외국인·기관 5일 순매수 ÷ 시가총액)
 
@@ -236,13 +242,13 @@
       <div class="formula">종합점수 = 0.45×추세 + 0.15×가치 + 0.20×안정성 + 0.20×관심도
 매력점수 = 반올림(80 + 20 × (종합점수 - 0.2) ÷ 0.6)</div>
       <p class="small">종합점수가 0.2 이하이면 80점, 0.8 이상이면 100점입니다. 추세나 안정성을 계산할 수 없으면 매력점수도 없습니다. 네이버 검색 관심도는 그 종목의 오늘 검색량을 평소 검색량과 비교한 값이라, 종목끼리의 인기 순위가 아닙니다.</p>
-    </div>
+    </details>
 
     <div class="card" id="example">
       <h2>3️⃣ 계산해 보기</h2>
-      <p>2026년 12월 23일 KOSPI 안전주 <strong>현대글로비스</strong>는 60거래일 동안 16.1%, 20거래일 동안 13.9% 올랐고 52주 최고가보다 20.8% 낮았습니다. PER은 10.01배, PBR은 1.57배, 배당수익률은 2.54%, 연환산 변동성은 45.2%였습니다. 이런 수치를 KOSPI 200 종목 안의 순위로 바꿔 평균하면 추세 74, 가치 50, 안정성 69, 관심도 72가 됩니다.</p>
-      <div class="formula">종합점수 = 0.45×0.74 + 0.15×0.50 + 0.20×0.69 + 0.20×0.72 = 0.69
-매력점수 = 80 + 20 × (0.69 - 0.2) ÷ 0.6 = 96.33 → 96점</div>
+      <p>2026년 12월 23일 KOSPI 안전주 <strong>현대글로비스</strong>는 60거래일 동안 16.1%, 20거래일 동안 13.9% 올랐고 52주 최고가(종가 기준)보다 20.8% 낮았습니다. PER은 10.01배, PBR은 1.57배, 배당수익률은 2.54%, 연환산 변동성은 45.2%였습니다. 이런 수치를 KOSPI 200 종목 안의 순위로 바꿔 평균하면 추세 79, 가치 50, 안정성 69, 관심도 72가 됩니다. 같은 업종(항공화물운송과 물류)의 지수 종목이 3개보다 적어, 추세에서 업종은 빼고 계산했습니다.</p>
+      <div class="formula">종합점수 = 0.45×0.79 + 0.15×0.50 + 0.20×0.69 + 0.20×0.72 = 0.7125
+매력점수 = 80 + 20 × (0.7125 - 0.2) ÷ 0.6 = 97.08 → 97점</div>
       <p>같은 날 목록에 있던 S&amp;P 500 안전주 <strong>버크셔 해서웨이</strong>는 가치를 계산할 재료가 없었습니다(추세 64, 안정성 99, 관심도 97). 이럴 때는 가치의 비중 0.15를 빼고, 남은 비중의 합 0.85로 나눕니다.</p>
       <div class="formula">종합점수 = (0.45×0.64 + 0.20×0.99 + 0.20×0.97) ÷ 0.85 = 0.80
 매력점수 = 80 + 20 × (0.80 - 0.2) ÷ 0.6 = 100점</div>
@@ -254,38 +260,39 @@
       <ul>
         <li>큰 회사: KOSPI는 시가총액 40위, KOSDAQ은 45위 이내, 미국은 1,000억 달러 이상</li>
         <li>최근 급등하지 않음: 20거래일 수익률이 국내 30%, 미국 20% 이하</li>
-        <li>상장한 지 약 1년 이상: 최근 13개월 동안 240거래일 이상 거래</li>
-        <li>덜 출렁임: 60거래일 변동성이 그 시장에서 큰 쪽 25%에 들지 않음</li>
-        <li>크게 무너지지 않음: 52주 최고가보다 60% 넘게 떨어지지 않음</li>
+        <li>거래 자료가 약 1년 이상: 최근 13개월 동안 240거래일 이상 거래</li>
+        <li>가장 크게 출렁이는 종목이 아님: 60거래일 변동성이 그 시장에서 큰 쪽 25%에 들지 않음</li>
+        <li>크게 무너지지 않음: 52주 최고가(종가 기준)보다 60% 넘게 떨어지지 않음</li>
       </ul>
       <p>후보를 종합점수 + 0.25×안정성(둘 다 0~1로 계산)이 높은 순서로 세웁니다.</p>
       <h3>공격주 후보: 안전주 후보가 아닌 종목 가운데</h3>
       <ul>
         <li>가격 움직임이 큼: 60거래일 변동성이 그 시장의 중간값 이상</li>
-        <li>추세가 강함: 추세 50 이상</li>
+        <li>추세가 중간 이상: 추세 50 이상</li>
       </ul>
-      <p>후보를 종합점수 + 0.25×추세(둘 다 0~1로 계산)가 높은 순서로 세웁니다. 최근 급등했거나 새로 상장한 큰 회사는 안전주가 될 수 없고, 조건이 맞으면 공격주가 될 수 있습니다.</p>
+      <p>후보를 종합점수 + 0.25×추세(둘 다 0~1로 계산)가 높은 순서로 세웁니다. 최근 급등했거나 거래 자료가 1년이 안 되는 큰 회사는 안전주가 될 수 없고, 조건이 맞으면 공격주가 될 수 있습니다.</p>
       <h3>두 목록에 함께 적용하는 규칙</h3>
       <ul>
         <li>목록마다 5개를 고르며, 같은 업종은 2개, 같은 회사는 1개까지입니다.</li>
         <li><strong>목록이 자주 바뀌지 않게</strong> 직전 목록에 있던 종목은 후보 순위 12위 안에 있는 동안 남겨 둡니다.</li>
-        <li>5개가 안 되면 조건을 하나씩 풉니다. 안전주는 변동성, 하락 폭, 규모(1.5배로 넓힘) 순서이고, 공격주는 추세, 변동성 순서입니다. 안전주의 급등과 상장 기간 조건은 풀지 않습니다.</li>
-        <li><strong>단기 급등</strong> 표시는 20거래일 수익률이 급등 기준을 넘은 종목에, <strong>신규 상장</strong> 표시는 최근 13개월 동안 거래일이 240일보다 적은 종목에 붙습니다.</li>
+        <li>5개가 안 되면 조건을 하나씩 풉니다. 안전주는 변동성, 하락 폭, 규모(1.5배로 넓힘) 순서이고, 공격주는 추세, 변동성 순서입니다. 그래서 추세가 50보다 낮은 공격주가 나올 때도 있습니다. 안전주의 급등과 거래 기간 조건은 풀지 않습니다.</li>
+        <li><strong>단기 급등</strong> 표시는 20거래일 수익률이 급등 기준을 넘은 종목에, <strong>거래 자료 1년 미만</strong> 표시는 최근 13개월 동안 거래일이 240일보다 적은 종목에 붙습니다. 새로 상장했거나 다른 거래소로 옮긴 종목이 여기에 듭니다.</li>
       </ul>
-      <p>안전주는 후보를 고르는 기준에 붙인 이름입니다. <strong>원금이 안전하다는 뜻이 아니며, 안전주도 손실이 날 수 있습니다.</strong></p>
+      <p>안전주는 후보를 고르는 기준에 붙인 이름입니다. <strong>원금이 안전하다는 뜻이 아니며, 안전주도 손실이 날 수 있습니다.</strong> 특히 KOSDAQ은 안전주도 크게 출렁입니다(아래 5번 표).</p>
     </div>
 
-    <!-- The figures come from tools/backtestAttractiveness.mjs, run on 2026-12-23 for the days from 2026-02-02 on.
-         After a change to the rules, run it again and update this section. -->
+    <!-- Every figure of this section, the correlations included, is in the output of tools/backtestAttractiveness.mjs,
+         run on 2026-12-23 for the days from 2026-02-02 on. After a change to the rules, run it again and update the
+         table and the sentences. tests/stocks_page_rationale.test.js checks that the two agree. -->
     <div class="card honest" id="checked">
       <h2>5️⃣ 과거 데이터로 확인한 것</h2>
       <p>2026년 2월부터 11월까지 약 200거래일 동안, 사이트가 그날 실제로 올린 추천과 지금 규칙으로 골랐을 종목을 비교했습니다. 고른 다음 거래일 종가에 사서 20거래일을 지켜봤다고 보고 계산했습니다.</p>
       <h3>점수는 이후 수익률을 예측하지 못했습니다</h3>
-      <p>이전 매력점수의 순위는 그 뒤 20거래일 수익률의 순위와 거의 관계가 없었습니다(상관 0.01~0.07. 1이면 완전히 같고 0이면 관계가 없습니다). 지금 점수의 중심인 추세도 마찬가지였습니다(약 0). 지금 규칙으로 고른 종목이 지수보다 더 오른 비율은 37~54%였고, 여덟 목록 가운데 이전보다 높아진 것이 셋, 낮아진 것이 넷, 같은 것이 하나입니다. <strong>그래서 이 점수로 더 벌 수 있다고 말하지 않습니다.</strong></p>
+      <p>매력점수의 순위는 그 뒤 20거래일 동안 지수보다 더 오른 정도의 순위와 거의 관계가 없었습니다. 상관은 이전 점수가 국내 0.02, 미국 0.09이고, 지금 점수가 국내 0.00, 미국 -0.05입니다(1이면 순서가 같고, 0이면 관계가 없고, -1이면 반대입니다). 지금 규칙으로 고른 종목이 지수보다 더 오른 비율은 38~54%였고, 여덟 목록 가운데 이전보다 높아진 것이 넷, 낮아진 것이 넷입니다. <strong>그래서 이 점수로 더 벌 수 있다고 말하지 않습니다.</strong></p>
       <h3>나아진 것은 두 가지입니다</h3>
       <ul>
         <li><strong>안전주가 덜 출렁입니다.</strong> KOSPI, S&amp;P&nbsp;500, NASDAQ&nbsp;100 안전주의 변동성이 약 3분의 1 줄었습니다. 다만 KOSDAQ 안전주는 줄지 않았습니다.</li>
-        <li><strong>목록이 덜 바뀝니다.</strong> 다음 날 새 종목으로 바뀌는 비율이 안전주는 31~62%에서 6~12%로, 공격주는 44~72%에서 15~27%로 줄었습니다.</li>
+        <li><strong>목록이 덜 바뀝니다.</strong> 다음 날 새 종목으로 바뀌는 비율이 안전주는 31~62%에서 6~11%로, 공격주는 44~72%에서 16~27%로 줄었습니다.</li>
       </ul>
       <div class="table-wrap">
         <table>
@@ -293,12 +300,12 @@
             <tr><th scope="col">이전 → 지금 (%)</th><th scope="col" class="num">변동성</th><th scope="col" class="num">하루에 바뀐 비율</th><th scope="col" class="num">지수보다 더 오른 비율</th></tr>
           </thead>
           <tbody>
-            <tr><td>KOSPI 안전주</td><td class="num">69 → 48</td><td class="num">48 → 8</td><td class="num">48 → 48</td></tr>
-            <tr><td>KOSDAQ 안전주</td><td class="num">82 → 85</td><td class="num">62 → 12</td><td class="num">44 → 39</td></tr>
+            <tr><td>KOSPI 안전주</td><td class="num">69 → 48</td><td class="num">48 → 7</td><td class="num">48 → 52</td></tr>
+            <tr><td>KOSDAQ 안전주</td><td class="num">82 → 83</td><td class="num">62 → 11</td><td class="num">44 → 38</td></tr>
             <tr><td>S&amp;P 500 안전주</td><td class="num">36 → 23</td><td class="num">46 → 10</td><td class="num">57 → 46</td></tr>
             <tr><td>NASDAQ 100 안전주</td><td class="num">43 → 26</td><td class="num">31 → 6</td><td class="num">52 → 47</td></tr>
-            <tr><td>KOSPI 공격주</td><td class="num">56 → 78</td><td class="num">58 → 17</td><td class="num">48 → 37</td></tr>
-            <tr><td>KOSDAQ 공격주</td><td class="num">80 → 113</td><td class="num">65 → 15</td><td class="num">41 → 53</td></tr>
+            <tr><td>KOSPI 공격주</td><td class="num">56 → 77</td><td class="num">58 → 18</td><td class="num">48 → 39</td></tr>
+            <tr><td>KOSDAQ 공격주</td><td class="num">80 → 106</td><td class="num">65 → 18</td><td class="num">41 → 50</td></tr>
             <tr><td>S&amp;P 500 공격주</td><td class="num">33 → 43</td><td class="num">72 → 27</td><td class="num">48 → 54</td></tr>
             <tr><td>NASDAQ 100 공격주</td><td class="num">46 → 63</td><td class="num">44 → 16</td><td class="num">42 → 45</td></tr>
           </tbody>
@@ -317,12 +324,12 @@
       <h2>6️⃣ 자료 출처와 "—"의 뜻</h2>
       <ul>
         <li>일별 종가와 거래량, 시가총액, PER, PBR, 배당수익률, 목표주가, 외국인·기관 매매, 국내 업종: 네이버 증권</li>
-        <li>지수에 속한 종목: S&amp;P 500과 NASDAQ 100은 영문 위키백과, KOSPI 200과 KOSDAQ 상위 100종목은 네이버 증권</li>
+        <li>지수에 속한 종목: S&amp;P 500과 NASDAQ 100은 영문 위키백과(업종도 여기서 가져옴), KOSPI 200과 KOSDAQ 상위 100종목은 네이버 증권</li>
         <li>검색 관심도는 네이버 데이터랩, 기사 수는 구글 뉴스</li>
       </ul>
       <p>종가는 갱신할 때마다, PER 같은 재무 수치는 하루에 한 번쯤 새로 받습니다. 재무 수치를 받지 못하면 길게는 14일 전에 받은 값을 씁니다. 값을 만들어 넣지는 않습니다.</p>
-      <p>네이버의 국내 종가에는 시간 외 거래가 들어 있습니다. 그래서 국내 종목의 수익률이 공식 종가로 구한 값과 조금 다를 수 있습니다.</p>
-      <p><strong>"—"는 0점이 아니라 모른다는 뜻입니다.</strong> 상장한 지 얼마 안 된 종목처럼 자료가 모자라거나, 자료를 받지 못한 경우에 나옵니다. 가격이나 시가총액을 확인한 종목이 지수의 60%보다 적은 날에는 그 시장의 점수를 매기지 않고, 직전 종목을 점수 없이("—") 보여 줍니다.</p>
+      <p>네이버의 국내 종가에는 시간 외 거래가 들어 있습니다. 그래서 국내 종목의 수익률이 공식 종가로 구한 값과 조금 다를 수 있습니다. 화면의 최근가격은 다른 곳에서 따로 받고, 받지 못하면 네이버의 종가를 씁니다. 그래서 등락률과 기준일이 다를 수 있으며, 다르면 목록 위에 두 날짜를 적습니다.</p>
+      <p><strong>"—"는 0점이 아니라 모른다는 뜻입니다.</strong> 상장한 지 얼마 안 된 종목처럼 자료가 모자라거나, 자료를 받지 못한 경우에 나옵니다. 가격이나 시가총액을 확인한 종목이 지수의 60%보다 적은 날에는 그 시장의 점수를 매기지 않고, 직전 종목을 점수 없이("—") 보여 주며, 그렇다고 목록 위에 적습니다. PER 자리의 <strong>"적자"</strong>는 이익이 마이너스라 PER이 없다는 뜻입니다.</p>
     </div>
 
     <div class="card">
@@ -342,10 +349,10 @@
         const PIES = [
           {
             id: 'parts', unit: '%', items: [
-              { label: '추세', value: 45, color: '#3b82f6', note: '요즘 얼마나 꾸준히 올랐나' },
+              { label: '추세', value: 45, color: '#3b82f6', note: '최근 얼마나 올랐나' },
               { label: '가치', value: 15, color: '#f59e0b', note: '이익과 자산에 비해 싼가' },
               { label: '안정성', value: 20, color: '#10b981', note: '덜 출렁이고 큰 회사인가' },
-              { label: '관심도', value: 20, color: '#8b5cf6', note: '평소보다 거래와 검색이 늘었나' },
+              { label: '관심도', value: 20, color: '#8b5cf6', note: '평소보다 거래가 늘었나 (국내는 검색과 뉴스도 봄)' },
             ],
           },
         ];
@@ -384,7 +391,7 @@
 
         // The four parts of a pick as { trend, value, stability, attention }, or {} for a pick without them.
         const FACTORS = ['trend', 'value', 'stability', 'attention'];
-        const FLAG_NAMES = { hot: '단기 급등', new: '신규 상장' };
+        const FLAG_NAMES = { hot: '단기 급등', new: '거래 자료 1년 미만' };
         const factorsOf = (item) => (item.factors && typeof item.factors === 'object' ? item.factors : {});
 
         function cell(text, cls) {
@@ -402,6 +409,16 @@
 
         /* ---------- Ranking tables ---------- */
         const SECTIONS = ['KOSPI', 'KOSDAQ', 'S&P 500', 'NASDAQ 100'];
+        const SCORE_VERSION = 2; // scoreVersion of a file whose lists and scores follow this page
+
+        // The note above the tables of a file that was made by other rules, or null.
+        function versionNote(recs) {
+          if (recs?.scoreVersion === SCORE_VERSION) return null;
+          const p = document.createElement('p');
+          p.className = 'small';
+          p.textContent = '아래 목록과 점수는 이 페이지의 방식으로 고르고 매긴 것이 아니라, 이전 목록이나 임시 목록입니다.';
+          return p;
+        }
 
         function buildSection(sec, recs) {
           const wrap = document.createElement('div');
@@ -427,14 +444,16 @@
           const tbody = document.createElement('tbody');
           const safe = (Array.isArray(recs?.[sec]?.safe) ? recs[sec].safe : []).map((x) => ({ ...x, bucket: 'safe' }));
           const aggr = (Array.isArray(recs?.[sec]?.aggressive) ? recs[sec].aggressive : []).map((x) => ({ ...x, bucket: 'aggressive' }));
-          const rows = [...safe, ...aggr]
-            .filter((r) => r && typeof r.name === 'string' && num(r.score) !== null)
+          const picks = [...safe, ...aggr].filter((r) => r && typeof r.name === 'string');
+          const rows = picks
+            .filter((r) => num(r.score) !== null)
             .sort((a, b) => b.score - a.score)
             .slice(0, 5);
 
           if (!rows.length) {
             const tr = document.createElement('tr');
-            tr.append(cell('데이터 없음', 'small'));
+            // A market that could not be ranked keeps its earlier picks without a score.
+            tr.append(cell(picks.length ? '이번 갱신에서 점수를 매기지 못했습니다.' : '데이터 없음', 'small'));
             tr.firstChild.colSpan = 2 + FACTORS.length;
             tbody.append(tr);
           }
@@ -480,7 +499,7 @@
         fetchJson('../recommendations.json')
           .then((recs) => {
             const host = $('tables');
-            host.replaceChildren(...SECTIONS.map((sec) => buildSection(sec, recs)));
+            host.replaceChildren(...[versionNote(recs), ...SECTIONS.map((sec) => buildSection(sec, recs))].filter(Boolean));
           })
           .catch((err) => {
             console.error('[rationale] data load failed:', err);

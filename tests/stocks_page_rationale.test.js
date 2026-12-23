@@ -3,8 +3,9 @@
 // The page states the formula in three places (the pie, the table of ingredients and the formula blocks),
 // works two examples and sums up a table of past figures in words. The tests check that these agree with
 // each other, and with 용어 in the chat context, whose numbers tests/chat_context.test.js checks against
-// the scoring code. The page's script runs in a node:vm context with a small stand-in for the DOM.
-// No browser and no network.
+// the scoring code. The past figures are compared with the saved output of the tool that measured them,
+// tests/fixtures/backtest_attractiveness.txt. The page's script runs in a node:vm context with a small
+// stand-in for the DOM. No browser and no network.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -129,6 +130,7 @@ test('the ingredients of each part add up to 100 % in both columns, and match th
     // A US stock has no Korean-only ingredients: the others are scaled up to 100 %.
     const shared = sum(rows.filter(row => row.us !== null).map(row => row.kr));
     for (const { name, kr, us } of rows) if (us !== null) assert.equal(us, Math.round(kr / shared * 100), `${part}: ${name}`);
+    assert.ok(Math.abs(sum(rows.map(row => row.us ?? 0)) - 100) <= 1, `${part}: the US weights add up to 100 %, but for rounding`);
     const formula = $('.formula').toArray().map(el => $(el).text()).find(block => block.startsWith(`${part} = `));
     assert.deepEqual(numbersIn(formula.split('급등한')[0], /(0\.\d+)×/g).map(weight => Math.round(weight * 100)), rows.map(row => row.kr), part);
     // 용어 lists the ingredients in its own order, so the weights are compared as sets.
@@ -137,16 +139,51 @@ test('the ingredients of each part add up to 100 % in both columns, and match th
   }
 });
 
+test('관심도 of a US stock is its trading value alone: no US stock has searches or a news count', () => {
+  const attention = ingredientTable().관심도.rows;
+  assert.deepEqual(attention.map(row => [row.name, row.kr, row.us]), [
+    ['최근 5일 거래대금 (60일 평균 대비)', 60, 100], ['네이버 검색 관심도', 25, null], ['구글 뉴스 기사 수 (확인된 종목만)', 15, null],
+  ]);
+  assert.ok(text.includes('관심도는 거래대금만 봅니다'));
+  assert.ok(terms.includes('구글 뉴스 기사 수 15%(국내의 확인된 종목만). 미국 종목은 거래대금만 봅니다.'));
+});
+
+test('what a reader could take wrongly is said on the page and in 용어: 90 is the middle, no dividend figure counts as none, a price that stands still has no score', () => {
+  for (const [onPage, inTerms] of [
+    ['지수 종목의 절반쯤이 90점 이상이므로 90점은 중간 수준입니다.', '지수 종목의 절반쯤이 90점 이상이므로 90점은 중간 수준입니다.'],
+    ['모르는 재료는 0점으로 보지 않습니다. 빼고, 남은 재료의 비중이 100%가 되게 다시 나눕니다. 다만 배당 정보만 없으면 배당이 없는 회사로 봅니다.', '모르는 재료는 0으로 보지 않고 빼고 계산합니다. 다만 배당 정보만 없으면 배당이 없는 회사로 봅니다.'],
+    ['최근 20거래일 변동성이 5%보다 작으면 추세를 계산하지 않습니다', '최근 20일 변동성이 5%보다 작아'],
+    ['새로 상장했거나 다른 거래소로 옮긴 종목이 여기에 듭니다', '다른 거래소로 옮긴 종목'],
+  ]) {
+    assert.ok(text.includes(onPage), `the page: ${onPage}`);
+    assert.ok(terms.includes(inTerms), `용어: ${inTerms}`);
+  }
+  // Nothing measures how steady a rise is, and nobody needs to hear of random numbers. A listing age is not known.
+  assert.doesNotMatch(page, /꾸준히|난수|신규 상장/);
+  assert.ok(text.includes('가치가 낮다는 것은 이익과 자산에 비해 주가가 비싸다는 뜻이지, 나쁜 회사라는 뜻은 아닙니다'));
+});
+
+test('the formula blocks are folded, because they repeat the table above them', () => {
+  const fold = $('details');
+  assert.equal(fold.length, 1);
+  assert.equal(fold.attr('open'), undefined);
+  assert.equal(fold.find('summary h2').text(), '2️⃣ 정확한 계산식');
+  assert.equal(fold.find('.formula').length, 5);
+  assert.equal($('.formula').length, 7, 'the two worked examples stay open');
+});
+
 test('the rules of the lists are those of 용어 in the chat context', () => {
   for (const [onPage, inTerms] of [
     ['KOSPI는 시가총액 40위, KOSDAQ은 45위 이내, 미국은 1,000억 달러 이상', 'KOSPI 40위, KOSDAQ 45위 이내, 미국 1,000억 달러 이상'],
     ['국내 30%, 미국 20% 이하', '급등 기준(국내 30%, 미국 20%)'],
     ['최근 13개월 동안 240거래일 이상 거래', '최근 13개월 동안 240거래일 이상'],
     ['큰 쪽 25%에 들지 않음', '상위 25%에 들지 않고'],
-    ['52주 최고가보다 60% 넘게 떨어지지 않음', '52주 최고가보다 60% 넘게 떨어지지 않은'],
+    ['52주 최고가(종가 기준)보다 60% 넘게 떨어지지 않음', '52주 최고가(종가 기준)보다 60% 넘게 떨어지지 않은'],
     ['종합점수 + 0.25×안정성(둘 다 0~1로 계산)이 높은 순서', '종합점수 + 0.25 × 안정성(둘 다 0~1로 계산)이 높은 순서'],
     ['변동성이 그 시장의 중간값 이상', '변동성이 그 시장의 중간값 이상'],
-    ['추세 50 이상', '추세가 50 이상'],
+    ['추세가 중간 이상: 추세 50 이상', '추세가 50 이상'],
+    ['거래 자료가 1년이 안 되는 큰 회사는 안전주가 될 수 없고', '거래 자료가 1년이 안 되는 큰 회사도 들어갈 수 있습니다'],
+    ['거래일이 240일보다 적은 종목', '거래일이 240일보다 적은 종목'],
     ['종합점수 + 0.25×추세(둘 다 0~1로 계산)가 높은 순서', '종합점수 + 0.25 × 추세(둘 다 0~1로 계산)가 높은 순서'],
     ['같은 업종은 2개, 같은 회사는 1개까지', '같은 업종은 2개, 같은 회사는 1개까지'],
     ['후보 순위 12위 안에 있는 동안', '후보 12위 안에 있는 동안'],
@@ -174,7 +211,7 @@ test('the worked examples are calculated right', () => {
   }
   // The factors in the text are the ones in the sums.
   const inText = $('#example').text();
-  assert.deepEqual(numbersIn(full.split('\n')[0], /0\.(\d\d)(?= |$)/g).slice(0, 4), numbersIn(/추세 74, 가치 50, 안정성 69, 관심도 72/.exec(inText)[0], /(\d+)/g));
+  assert.deepEqual(numbersIn(full.split('\n')[0], /0\.(\d\d)(?= |$)/g).slice(0, 4), numbersIn(/추세 79, 가치 50, 안정성 69, 관심도 72/.exec(inText)[0], /(\d+)/g));
   assert.match(inText, /추세 64, 안정성 99, 관심도 97/);
   assert.match(missing, /0\.45×0\.64 \+ 0\.20×0\.99 \+ 0\.20×0\.97\) ÷ 0\.85/);
 });
@@ -200,7 +237,8 @@ test('the section on past data says that the score did not predict returns, and 
   assert.ok(words.includes(`안전주는 ${range(safe, 'replaced', 0)}에서 ${range(safe, 'replaced', 1)}로, 공격주는 ${range(aggressive, 'replaced', 0)}에서 ${range(aggressive, 'replaced', 1)}로 줄었습니다`));
   const COUNTS = ['', '하나', '둘', '셋', '넷', '다섯', '여섯', '일곱', '여덟'];
   const count = check => COUNTS[rows.filter(({ beat }) => check(beat[1] - beat[0])).length];
-  assert.ok(words.includes(`높아진 것이 ${count(d => d > 0)}, 낮아진 것이 ${count(d => d < 0)}, 같은 것이 ${count(d => d === 0)}입니다`), words);
+  const compared = [['높아진', count(d => d > 0)], ['낮아진', count(d => d < 0)], ['같은', count(d => d === 0)]].filter(([, number]) => number);
+  assert.ok(words.includes(`${compared.map(([name, number]) => `${name} 것이 ${number}`).join(', ')}입니다`), words);
   // "약 3분의 1": 안전주 of the three markets named fell by 25 to 42 %, and KOSDAQ did not fall.
   for (const { name, swing: [before, after] } of safe) {
     if (name.startsWith('KOSDAQ')) assert.ok(after >= before, name);
@@ -209,8 +247,37 @@ test('the section on past data says that the score did not predict returns, and 
   for (const { name, swing: [before, after] } of aggressive) assert.ok(after > before, name);
 });
 
+test('the figures of the past are those of the backtest tool, the correlations included', () => {
+  const output = readFileSync(new URL('./fixtures/backtest_attractiveness.txt', import.meta.url), 'utf8');
+  assert.match(page, /<!-- [^>]*tools\/backtestAttractiveness\.mjs/);
+  const section = $('#checked');
+  const words = section.text().replace(/\s+/g, ' ');
+  const cellsOf = name => section.find('tbody tr').toArray().map(row => $(row).find('td').toArray().map(cell => $(cell).text().trim())).find(cells => cells[0] === name).slice(1);
+
+  // "KOSPI: 198 sessions, ..." and under it, for each list, a line of the rules and one of the published picks.
+  const markets = output.split(/\n(?=(?:KOSPI|KOSDAQ|NASDAQ 100|S&P 500): )/).slice(1);
+  assert.equal(markets.length, 4);
+  for (const block of markets) {
+    const market = block.split(':')[0];
+    for (const list of ['안전주', '공격주']) {
+      const [now, before] = block.slice(block.indexOf(`  ${list}  rules`)).split('\n').slice(0, 2).map(line => (
+        Object.fromEntries([['beat', /beat the index\s+(\d+) %/], ['swing', /volatility\s+(\d+) %/], ['replaced', /replaced per day\s+(\d+) %/]].map(([key, pattern]) => [key, pattern.exec(line)[1]]))
+      ));
+      assert.deepEqual(cellsOf(`${market} ${list}`), ['swing', 'replaced', 'beat'].map(key => `${before[key]} → ${now[key]}`), `${market} ${list}`);
+    }
+  }
+  const correlation = (country, kind) => Number(new RegExp(`${country} .*${kind}\\s+([+-]\\d\\.\\d\\d)`).exec(output)[1]);
+  const pair = kind => `국내 ${correlation('Korea', kind).toFixed(2)}, 미국 ${correlation('US', kind).toFixed(2)}`;
+  assert.ok(words.includes(`상관은 이전 점수가 ${pair('published picks')}이고, 지금 점수가 ${pair('rules, all members')}입니다`), words);
+  for (const country of ['Korea', 'US']) {
+    for (const kind of ['published picks', 'rules, all members']) assert.ok(Math.abs(correlation(country, kind)) <= 0.1, '"거의 관계가 없었습니다"');
+  }
+  const [, from, to] = /picks chosen from 2026-(\d\d)-\d\d to 2026-(\d\d)-\d\d/.exec(output);
+  assert.ok(words.includes(`2026년 ${Number(from)}월부터 ${Number(to)}월까지`), words);
+});
+
 test('the page says in plain words what 안전주, 관심도 and "—" do not mean, and holds nothing of the old formula', () => {
-  for (const part of ['안전주도 손실이 날 수 있습니다', '점수가 높다고 앞으로 오른다는 뜻은 아닙니다', '좋은 종목이라는 뜻은 아닙니다', '"—"는 0점이 아니라 모른다는 뜻입니다', '네이버 증권', '국내 종가에는 시간 외 거래가 들어 있습니다']) {
+  for (const part of ['안전주도 손실이 날 수 있습니다', '점수가 높다고 앞으로 오른다는 뜻은 아닙니다', '좋은 종목이라는 뜻은 아닙니다', '"—"는 0점이 아니라 모른다는 뜻입니다', '"적자"는 이익이 마이너스라 PER이 없다는 뜻입니다', 'KOSDAQ은 안전주도 크게 출렁입니다', '외국인·기관 매매, 국내 업종: 네이버 증권', '국내 종가에는 시간 외 거래가 들어 있습니다']) {
     assert.ok(text.includes(part), part);
   }
   assert.doesNotMatch(page, /pools-metrics|composite|ASVI|newsScore|hotness|totalScore|82 \+|0\.55×|2,000억/);
@@ -230,8 +297,10 @@ test('the live table lists the top 5 of each market with their four parts, "—"
       safe: [pick('A', 90), pick('B', 95, { flags: ['new', 'x'] }), pick('C', null, { factors: null })],
       aggressive: [pick('<b>D</b>', 99, { flags: ['hot'] }), pick('E', 91), pick('F', 92), pick('G', 81), null],
     },
-    // A file from before the four parts still works.
+    // An item without the four parts still works.
     KOSDAQ: { safe: [{ name: 'Old', ticker: 'O', score: 88 }], aggressive: [] },
+    // A market that could not be ranked keeps its picks without a score.
+    'NASDAQ 100': { safe: [pick('H', null, { factors: null })], aggressive: [] },
   });
   assert.deepEqual(requests, ['../recommendations.json']);
   const sections = tables.children;
@@ -240,15 +309,26 @@ test('the live table lists the top 5 of each market with their four parts, "—"
   assert.deepEqual(sections[0].all('th').map(cell => cell.textContent), ['순위·종목', '점수', '추세', '가치', '안정성', '관심도']);
   assert.deepEqual(rowsOf(sections[0]), [
     ['1. <b>D</b><b>D</b>.KS · 공격주 · 단기 급등', '99', '73', '—', '78', '0'],
-    ['2. BB.KS · 안전주 · 신규 상장', '95', '73', '—', '78', '0'],
+    ['2. BB.KS · 안전주 · 거래 자료 1년 미만', '95', '73', '—', '78', '0'],
     ['3. FF.KS · 공격주', '92', '73', '—', '78', '0'],
     ['4. EE.KS · 공격주', '91', '73', '—', '78', '0'],
     ['5. AA.KS · 안전주', '90', '73', '—', '78', '0'],
   ]);
   assert.deepEqual(rowsOf(sections[1]), [['1. OldO · 안전주', '88', '—', '—', '—', '—']]);
   assert.deepEqual(rowsOf(sections[2]), [['데이터 없음']]);
+  assert.deepEqual(rowsOf(sections[3]), [['이번 갱신에서 점수를 매기지 못했습니다.']]);
   // Text only: the script never writes HTML from the data.
   assert.doesNotMatch(script, /innerHTML|insertAdjacentHTML|document\.write/);
+});
+
+test('the live table says so when the file is from before version 2', async () => {
+  const lists = { KOSPI: { safe: [pick('A', 90)], aggressive: [] } };
+  for (const scoreVersion of [undefined, 1, '2']) {
+    const { tables } = await runPage({ scoreVersion, ...lists });
+    assert.equal(tables.children.length, 5);
+    assert.equal(tables.children[0].textContent, '아래 목록과 점수는 이 페이지의 방식으로 고르고 매긴 것이 아니라, 이전 목록이나 임시 목록입니다.');
+  }
+  assert.equal((await runPage({ scoreVersion: 2, ...lists })).tables.children.length, 4);
 });
 
 test('the live table says so when recommendations.json cannot be read', async () => {
