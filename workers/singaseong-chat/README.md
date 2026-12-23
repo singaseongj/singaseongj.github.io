@@ -71,8 +71,9 @@ The module then works like the student chat's handler, with a few changes:
    prediction. 안전주 and 공격주 are described as the site's labels, not risk ratings: 안전주 can lose money too, and
    cautious users are steered by each row's own 안정성, 변동성, 시총 and recent moves.
    The rules also explain the price notes in the site data (a market date, a price fetched in the latest update,
-   or a price kept from an earlier update; a list's heading gives the note once, and a pick with another note carries
-   its own) and let the bot answer privacy questions with what the page says:
+   or a price kept from an earlier update; a list's heading gives the note once, with the date of the returns when it is
+   another one, and a pick with another note carries its own) and let the bot answer privacy questions with what the
+   page says:
    questions go through the site's Cloudflare server to OpenAI (USA), the site does not store them, OpenAI may keep
    them for up to 30 days for abuse monitoring, and each internet connection can ask 100 questions a day (the
    `STOCKS_DAILY_LIMIT_PER_IP` in effect, if it is set). Nothing else about how the service is built is disclosed.

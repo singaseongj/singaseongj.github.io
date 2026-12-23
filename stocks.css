@@ -174,7 +174,7 @@ tr:hover {
   font-weight: 500;
 }
 
-/* The small line under a pick: its labels, the four parts of 매력점수 and its trend figures.
+/* The small line under a pick: the four parts of 매력점수, its trend figures and its labels.
    #6b7280 on the group background is 4.75:1. */
 .portfolio-group .pick-detail {
   display: block;
@@ -512,8 +512,8 @@ button[aria-disabled="true"] {
   font-variant-numeric: tabular-nums;
 }
 
-/* 업종 흐름 under the index table: one line per market, with its strongest and weakest sectors. */
-/* The h2 colour: at this size the lighter h3 blue would be 4.30:1 on white, this is 9.29:1. */
+/* 업종 흐름 under the index table: one line per market, with its strongest and weakest sectors. The heading has
+   the h2 colour: at this size the lighter h3 blue would be 4.30:1 on white, this is 9.29:1. */
 .sector-trends h3 {
   margin: 20px 0 8px;
   color: #34495e;

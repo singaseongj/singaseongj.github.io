@@ -565,6 +565,25 @@ test('picks: the date note that most prices of a list share is given once in its
   assert.ok(different[1].includes('(2026-12-18 기준)') && different[2].includes('(가격 받은 시각 2026-12-20 12:42 KST'), different.join('\n'));
 });
 
+test('picks: the heading of a list gives the date of the returns when it is not the date of the prices', async () => {
+  const lastUpdated = '2026-12-20T12:42:15+09:00';
+  const pick = (name, priceAsOf) => ({ name, ticker: name, score: 90, ret5: 1, ret20: 2, currentPrice: 100, priceAsOf });
+  const fetched = [pick('A', '2026-12-20T03:42:05.705Z'), pick('B', '2026-12-20T03:42:05.705Z')];
+  const bars = [pick('C', '2026-12-18T00:00:00.000Z'), pick('D', '2026-12-18T00:00:00.000Z')];
+  const headings = async (trends) => {
+    const files = { [DATA_FILES.recs]: JSON.stringify({ lastUpdated, KOSPI: { safe: bars, aggressive: [bars[0], fetched[0]] }, 'S&P 500': { safe: fetched, aggressive: [] } }) };
+    if (trends) files[DATA_FILES.trends] = JSON.stringify(trends);
+    return partOf(await contextFor(files), '포트폴리오 추천').split('\n').filter(line => /^#### (KOSPI|S&P 500) /.test(line));
+  };
+  const trends = (fields = {}, stamp = lastUpdated) => ({ lastUpdated: stamp, markets: { KOSPI: { session: '2026-12-18', ...fields }, 'S&P 500': { session: '2026-12-18', ...fields } } });
+  const without = ['#### KOSPI 안전주 | 최근가격 (2026-12-18 기준)', '#### KOSPI 공격주', '#### S&P 500 안전주 | 최근가격 (가격 받은 시각 2026-12-20 12:42 KST, 직전 거래일 가격일 수 있음)', '#### S&P 500 공격주'];
+  assert.deepEqual(await headings(trends()), [without[0], `${without[1]} | 수익률 (2026-12-18 기준)`, `${without[2]} | 수익률 (2026-12-18 기준)`, without[3]]);
+  // Another run's trends, a market that this run did not measure, or no valid session: nothing is claimed.
+  for (const file of [null, trends({}, '2026-12-20T06:42:15+09:00'), trends({ stale: true }), trends({ session: '12/18' }), { lastUpdated }]) {
+    assert.deepEqual(await headings(file), without, JSON.stringify(file));
+  }
+});
+
 test('picks: the four parts of 매력점수, the main figures and the labels are on each line, and what is unknown is left out', async () => {
   const pick = (name, fields = {}) => ({
     name, ticker: `${name}.KS`, sector: '금융', score: 94, ret5: 15.254, ret20: 16.15, currentPrice: 597000, price1yAgo: 498000, priceCurrency: 'KRW',
@@ -941,7 +960,7 @@ test('40 picks with long names, every figure and labels fit with all the rest: n
   const indexes = { ...INDEXES_FIXTURE, items: INDEXES_FIXTURE.items.map(item => ({ ...item, price: 27528.26, changePct: -1.33, asOf: '2026-12-18T20:05:40+09:00', stale: false, source: 'yahoo', ...INDEX_TRENDS, high52: 31224.69 })) };
   const news = { lastUpdated: '2026-12-20T12:42:27+09:00', items: Array.from({ length: 12 }, (_, i) => ({ title: `${'미국 증시 반도체 급락에 하락 마감, 코스피 영향은 '.repeat(2)}${i}`, link: `https://n.news.naver.com/${i}` })) };
   const aiItem = (i) => ({ rank: (i % 10) + 1, company_name: 'Salesforce, Inc.', ticker: 'CRM', exchange: 'NYSE', reason_trendy: '클라우드 컴퓨팅 및 AI 솔루션의 성장' });
-  const fx = { lastUpdated: '2026-12-20T12:42:38+09:00', items: Array.from({ length: 10 }, () => ({ label: 'Bitcoin (1 BTC)', from: 'BTC', to: 'KRW', krw: 63055266.14 })) };
+  const fx = { lastUpdated: '2026-12-20T12:42:38+09:00', items: Array.from({ length: 10 }, () => ({ label: 'Gold (1 g)', from: 'XAU', to: 'KRW', krw: 155034.45 })) };
   const keywords = { generatedAt: '2026-12-20T03:43:56.953Z', language: 'ko', keywords: Array.from({ length: 30 }, (_, i) => ({ term: `k${i}`, term_ko: `코스피 외국인 매도 압력 ${i}`, weight: 30 - i })) };
   const text = await referenceContext({
     ...dataFixtures(),

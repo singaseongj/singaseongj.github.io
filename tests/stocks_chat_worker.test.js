@@ -1194,7 +1194,7 @@ test('the prompt allows simple arithmetic on the data and gives each figure its 
     'last trading session', '12월 18일(금) 종가 기준',
     '업종 흐름 with the 기준 date of its market (a market marked 이전 값 there was not measured in the latest update)',
     // the note is given once per list
-    'The heading of each list gives the price note of its picks once, after 최근가격', 'a pick whose price has another note carries its own',
+    'The heading of each list gives the price note of its picks once, after 최근가격, and the date of their returns, after 수익률', 'A pick whose price has another note carries its own',
     // a pick's price note: a market date or one of the two fetch labels of data/chat-context.md
     '"(… 기준)"', '"(가격 받은 시각 …, 직전 거래일 가격일 수 있음)" is a price fetched in the site\'s latest update',
     '"(가격 받은 시각 …, 이전 갱신 때 받은 가격)" is a price kept from an earlier update because the latest update got none',

@@ -278,7 +278,6 @@
         noIndexData: '지수 데이터가 없습니다.',
         staleValue: '(이전 값)',
         priceUnavailable: '데이터 없음',
-        change20d: '20일 {value}',
         fromHigh: '52주 최고가 대비 {value}',
         sectorTrends: '업종 흐름 (최근 20일)',
         sectorTrendsNote: '숫자는 업종에 속한 지수 종목들의 20거래일 등락률 중간값입니다.',
@@ -676,7 +675,7 @@
       const texts = [];
       const change = formatShortPercent(item.ret20);
       const fromHigh = formatShortPercent(item.fromHigh);
-      if (change !== null) texts.push(formatTemplate(copy.change20d, { value: change }));
+      if (change !== null) texts.push(formatTemplate(copy.return20d, { value: change }));
       if (fromHigh !== null) texts.push(formatTemplate(copy.fromHigh, { value: fromHigh }));
       return buildSmallLine(texts);
     }
@@ -1109,7 +1108,7 @@
       });
       const change = formatShortPercent(item.ret20);
       const fromHigh = formatShortPercent(isPlainObject(item.figures) ? item.figures.fromHigh : null);
-      if (change !== null) texts.push(formatTemplate(copy.change20d, { value: change }));
+      if (change !== null) texts.push(formatTemplate(copy.return20d, { value: change }));
       if (fromHigh !== null) texts.push(formatTemplate(copy.fromHigh, { value: fromHigh }));
       const flags = Array.isArray(item.flags) ? item.flags : [];
       const labels = FLAG_TEXTS

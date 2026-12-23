@@ -495,6 +495,16 @@ function shownPicks(items) {
   return { total: named.length, shown: sorted.slice(0, LIST_LIMIT) };
 }
 
+const isDay = (value) => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value);
+
+// The session date of the returns of a market's picks, or '' when it is not known. recommendations.json does
+// not give it, but data/market-trends.json does: the same run measures both and stamps them with one time.
+function returnsDay(trends, market, updatedAt) {
+  if (!isPlainObject(trends) || !isPlainObject(trends.markets) || typeof updatedAt !== 'string' || trends.lastUpdated !== updatedAt) return '';
+  const entry = trends.markets[market];
+  return isPlainObject(entry) && entry.stale !== true && isDay(entry.session) ? entry.session : '';
+}
+
 function recommendationLines(root) {
   const data = readJson(root, 'recommendations.json');
   if (!isPlainObject(data)) return null;
@@ -503,6 +513,7 @@ function recommendationLines(root) {
   const present = [...MARKET_ORDER.filter(isMarket), ...extraMarkets];
   if (!present.some(market => BUCKETS.some(([bucket]) => Array.isArray(data[market][bucket])))) return null;
   const sectors = sectorNames(root);
+  const trends = readJson(root, path.join('data', 'market-trends.json'));
   const lists = [];
   const sizes = [];
   for (const market of [...MARKET_ORDER, ...extraMarkets]) {
@@ -511,11 +522,14 @@ function recommendationLines(root) {
       lists.push(`#### ${market}`, `- 이번 데이터에 ${market} 추천 목록이 없습니다.`);
       continue;
     }
+    const day = returnsDay(trends, market, data.lastUpdated);
     for (const [bucket, label] of BUCKETS) {
       const { total, shown } = shownPicks(data[market][bucket]);
       const sharedNote = sharedPriceNote(shown, data.lastUpdated);
       sizes.push(total);
-      lists.push(`#### ${oneLine(market)} ${label}${sharedNote ? ` | 최근가격${sharedNote}` : ''}`);
+      // The date of the returns is given when it is not the date of the prices.
+      const returnsNote = day && shown.length && sharedNote !== ` (${day} 기준)` ? ` | 수익률 (${day} 기준)` : '';
+      lists.push(`#### ${oneLine(market)} ${label}${sharedNote ? ` | 최근가격${sharedNote}` : ''}${returnsNote}`);
       if (!shown.length) lists.push('- 추천 종목이 없습니다');
       lists.push(...shown.map(item => pickLine(item, { updatedAt: data.lastUpdated, sharedNote, sectors })));
       if (total > shown.length) lists.push(`- (전체 ${total}개 중 상위 ${shown.length}개)`);
@@ -540,7 +554,7 @@ function indexTrend(item) {
     .filter(([, value]) => isNumber(value))
     .map(([label, value]) => `${label} ${signedPercent(value, 1)}`);
   if (isNumber(item.fromHigh)) {
-    const day = typeof item.high52Date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(item.high52Date) ? `(${item.high52Date})` : '';
+    const day = isDay(item.high52Date) ? `(${item.high52Date})` : '';
     const high = isPositive(item.high52) ? ` ${formatNumber(item.high52, 2)}${day}` : '';
     parts.push(`52주 최고가${high} 대비 ${signedPercent(item.fromHigh, 1)}`);
   }
@@ -589,7 +603,7 @@ function sectorLines(root) {
     const top = sectors.slice(0, SECTOR_LIMIT);
     const bottom = sectors.slice(top.length).slice(-SECTOR_LIMIT).reverse();
     const list = (items) => items.map(({ name, ret20 }) => `${names.get(oneLine(name)) ?? oneLine(name)} ${signedPercent(ret20, 1)}`).join(', ');
-    const day = typeof entry.session === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(entry.session) ? `${entry.session} 기준` : '기준일 정보 없음';
+    const day = isDay(entry.session) ? `${entry.session} 기준` : '기준일 정보 없음';
     const stale = entry.stale === true ? ', 이전 값: 이번 갱신에서 새로 계산하지 못함' : '';
     const breadth = isNumber(entry.up20) && isNumber(entry.measured) ? `, 종목 ${entry.measured}개 중 ${entry.up20}개가 20일 전보다 오름` : '';
     const middle = isNumber(entry.medianRet20) ? `, 전체 중간값 ${signedPercent(entry.medianRet20, 1)}` : '';
