@@ -111,7 +111,8 @@ const NOT_BY_RULES = '아래 용어의 규칙으로 새로 고르고 점수를 �
 //   Korean session in progress.
 // - Any other time is when a run fetched the price: a quote without a time of its own (the US quotes, or a
 //   KIS answer without a date) is stamped with the time it was fetched. The run that writes the file fetches
-//   it within FETCH_TIME_WINDOW_MS of lastUpdated. A fetch time more than that before lastUpdated belongs to a price
+//   it within FETCH_TIME_WINDOW_MS of lastUpdated, or later when it could rank nothing: lastUpdated is the time
+//   of the lists, and such a run keeps the old one with the old picks. A fetch time more than that before lastUpdated belongs to a price
 //   kept from an earlier update: lastGoodPriceFields carries the previous price with its own priceAsOf when
 //   a run finds no price for a pick.
 const FETCH_TIME_WINDOW_MS = 60 * 60 * 1000;
@@ -120,12 +121,12 @@ const US_OPEN_STAMP = /T1[34]:30:00(?:\.0+)?Z$/;
 
 // The AI 선정 list, checked against airecommendations.js and stock-recs.yml. The file says how it was made:
 // - basis "market-data": the model chooses from the leaders of data/market-trends.json and gets the newest
-//   headlines. Each reason is checked against the company's figures (src/data/leaderReasons.js), so its
-//   figures are the site's, and only a part of a headline may stand in ‘ ’.
+//   headlines. A reason that says more than the company's figures and the move of its sector is replaced by one
+//   made of them (src/data/leaderReasons.js), so every figure in a reason is the site's.
 // - no basis (files up to December 2026): the model was asked through plain chat/completions, with no web
 //   search, prices, news or scores, for "currently trendy" companies.
 const aiMemoryIntro = (model) => `출처: aiselected.json. 갱신 때마다 AI 모델${model}에게 인터넷 검색이나 시세 없이 '요즘 화제인 종목'을 물어 받은 목록입니다. 이름과 이유는 모델의 학습 지식이라 지금 상황과 다를 수 있고(옛 회사명이 나오기도 함), 갱신마다 크게 바뀝니다. 사이트의 시세·뉴스·매력점수로 고른 것이 아닙니다.`;
-const aiMarketIntro = (model, updatedAt) => `출처: aiselected.json, 갱신 ${stampText(updatedAt)}. 사이트가 잰 추세 상위 종목 가운데 AI 모델${model}이 고르고 이유를 쓴 목록입니다. 이유의 수치는 사이트 자료이고, ‘ ’ 안은 뉴스 제목입니다. 안전주·공격주 규칙으로 고른 것이 아니며, 단기 급등한 종목이 있을 수 있습니다.`;
+const aiMarketIntro = (model, updatedAt) => `출처: aiselected.json, 갱신 ${stampText(updatedAt)}. 사이트가 잰 추세 상위 종목 가운데 AI 모델${model}이 고른 목록입니다. 이유의 수치는 사이트 자료입니다. 안전주·공격주 규칙으로 고른 것이 아니며, 단기 급등한 종목이 있을 수 있습니다.`;
 
 // The keywords, checked against src/news/marketKeywords.cjs and src/keywordCloud.js: an AI model writes
 // theme phrases from recent headlines (the newest run's first) and stores them without weights, so the
@@ -394,8 +395,8 @@ function barDay(at) {
 // - a fetch time within FETCH_TIME_WINDOW_MS of lastUpdated (either way): "(가격 받은 시각 2026-12-20 12:42 KST,
 //   직전 거래일 가격일 수 있음)", because a quote fetched while the market is closed is the last session's price;
 // - a fetch time more than that before lastUpdated: "(가격 받은 시각 2026-12-20 06:42 KST, 이전 갱신 때 받은 가격)";
-// - a fetch time without a valid lastUpdated, or more than FETCH_TIME_WINDOW_MS after it (which a run never
-//   writes): "(가격 받은 시각 2026-12-20 12:42 KST)" alone, as nothing more is known.
+// - a fetch time without a valid lastUpdated, or more than FETCH_TIME_WINDOW_MS after it (new prices for old
+//   picks): "(가격 받은 시각 2026-12-20 12:42 KST)" alone.
 // Without a valid time there is no note.
 function priceDateNote(priceAsOf, updatedAt) {
   const at = timeOf(priceAsOf);

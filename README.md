@@ -200,13 +200,13 @@ node fetchNews.js
 
 ## Bars and valuation figures
 
-The daily bars, market caps, PER, PBR, dividend yields, target prices and the trades of foreigners and institutions come from Naver without a key (`src/data/naverStock.js`). Bars are fetched in every run. Valuation figures are kept in `data/cache/fundamentals.json` (not committed): they are asked for again after 20 hours, and stand in for at most 14 days when Naver does not answer. `NAVER_BUDGET_MS` (default 150000) limits the time of all requests of a run, and `PRICE_BUDGET_MS` (default 120000) that of the price lookups at Yahoo and KIS after them. No figure is invented: what no answer gives is `null`. A market in which fewer than 60 % of the members could be measured keeps its previous picks without a score, and the page says so above the list.
+The daily bars, market caps, PER, PBR, dividend yields, target prices and the trades of foreigners and institutions come from Naver without a key (`src/data/naverStock.js`). Bars are fetched in every run. Valuation figures are kept in `data/cache/fundamentals.json` (not committed): they are asked for again after 20 hours, and stand in for at most 14 days when Naver does not answer. `NAVER_BUDGET_MS` (default 150000) limits the time of all requests of a run, and `PRICE_BUDGET_MS` (default 120000) that of the price lookups at Yahoo and KIS after them. No figure is invented: what no answer gives is `null`. A market in which fewer than 60 % of the members could be measured keeps its previous picks without a score, and the page says so above the list. When no market could be ranked, `lastUpdated` keeps the time of the previous lists.
 
 ## Alerts
 
 A scheduled publish that does not succeed opens a GitHub issue labelled `publish-failure` (job `report-failure` in `.github/workflows/stock-recs.yml`). Later failures add a comment to the same issue, and the next publish that succeeds closes it.
 
-`.github/workflows/publish-watchdog.yml` runs four times a day. It opens the same issue when `lastUpdated` in `recommendations.json` is 13 hours old or more. This covers scheduled runs that never start.
+`.github/workflows/publish-watchdog.yml` runs four times a day. It opens the same issue when `lastUpdated` in `recommendations.json` is 13 hours old or more. This covers scheduled runs that never start, and runs that could rank no market: they keep the old lists with their old time. When only the AI list could not be made, the publish succeeds with the last one; an issue labelled `ai-list-old` is opened once that list is 3 days old, and closed when it is new again.
 
 The page itself shows the data time in its header, and a notice when the data is more than 12 hours old.
 
