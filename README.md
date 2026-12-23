@@ -8,10 +8,11 @@ The site is served at singaseong.uk. The project is called `stocks`.
 
 `stocks.html` shows these sections, in page order:
 
-- **주요 지수** (market indexes): KOSPI, KOSDAQ, S&P 500 and NASDAQ 100, from `data/market-indexes.json`.
+- **주요 지수** (market indexes): KOSPI, KOSDAQ, S&P 500 and NASDAQ 100 with the daily change, the 20-day change and the distance from the 52-week high, from `data/market-indexes.json`.
+- **업종 흐름** (sector moves), under the indexes: for each market the three strongest and the three weakest sectors of the last 20 sessions, from `data/market-trends.json`. It is hidden when the file is missing.
 - **최신 마켓 뉴스** (latest market news), from `data/market-news.json`.
 - **오늘의 키워드** (today's keywords): a Korean keyword cloud, from `keyword.json`.
-- **포트폴리오 추천** (portfolio recommendations): for each market, the top 10 by score in **안전주** (safe) and **공격주** (aggressive), from `recommendations.json`.
+- **포트폴리오 추천** (portfolio recommendations): for each market, the picks of **안전주** (safe) and **공격주** (aggressive) by score, from `recommendations.json`. A small line under each pick gives the four parts of its score (추세, 가치, 안정성, 관심도), its 20-day change and its distance from the 52-week high.
 - **AI 선정 트렌드 추천** (AI-selected trend picks), from `aiselected.json`.
 - **AI 도우미** (AI assistant): a chat panel that analyses the page's picks and data and answers with direct recommendations. Questions go to `POST /stocks/api/chat` on singaseong.uk, a route of the `singaseong-chat` Cloudflare Worker, which holds the OpenAI key and reads `data/chat-context.md`. Visitors need no key, 100 questions a day are allowed per internet connection (IPv4 address or IPv6 /64), and the page stores nothing. It works only at `https://singaseong.uk` and `https://www.singaseong.uk`.
 - A **환율** (FX) ticker, from `stocks/fx_rates/fx_rates.json`.
@@ -21,7 +22,7 @@ The site is served at singaseong.uk. The project is called `stocks`.
 | Page | Korean title | Notes |
 | --- | --- | --- |
 | `stocks.html` | 데일리 주식 리포트 자동화 | Main page. Generated from `src/template.html`. Do not edit by hand. |
-| `stocks/rationale.html` | 매력점수 계산식 | Formula for the attractiveness score (매력점수). |
+| `stocks/rationale.html` | 매력점수 계산식 | Formula for the attractiveness score (매력점수), the rules of the two lists and what past data showed. |
 | `stocks/index.html` | 주식 시장 요약 대시보드 | Summary dashboard for the markets. |
 | `stocks/fx_rates/index.html` | 환율 대시보드 | FX rate detail. |
 | `stocks/keywords.html` | 키워드 트렌드 | Keyword trend page. `stock-recs.yml` creates it if missing and commits it. `stocks.html` does not link to it. |
@@ -35,6 +36,7 @@ The table lists each data file that the build or a page reads, the script that p
 | Data file | Produced by | Workflow | Read by |
 | --- | --- | --- | --- |
 | `recommendations.json` | `node fetchStockInfo.js` | `stock-recs.yml` | `stocks.html`, `stocks/rationale.html` |
+| `data/market-trends.json` | `node fetchStockInfo.js`, in the same run | `stock-recs.yml` | `stocks.html` |
 | `aiselected.json` | `node airecommendations.js` (uses `GPT_API`) | `stock-recs.yml` | `stocks.html` |
 | `data/tags.json` | `node src/news/fetchByTicker.js --build-keywords` (uses `GPT_API`) | `stock-recs.yml` | `src/build.js` |
 | `keyword.json` | `node src/build.js`, from `data/tags.json` | `stock-recs.yml` | `stocks.html` |
@@ -44,8 +46,8 @@ The table lists each data file that the build or a page reads, the script that p
 | `stocks/fx_rates/fx_history*.json` | `node fetchFxRates.js` | `stock-recs.yml` | `stocks/fx_rates/index.html` |
 | `summary.json`, `summary.md` | `node summarize-news.js` | `stock-recs.yml` | `stocks/index.html` (`summary.json`) |
 | `data/articles/<TICKER>.json` | `node build-articles.js` | `stock-recs.yml` | `stocks/index.html` |
-| `pools.json` | `node tools/buildPoolsTrendy.js` (`stock-recs.yml`) | `stock-recs.yml` | `fetchStockInfo.js` |
-| `pools-metrics.json` | `node tools/buildPoolsTrendy.js`, then `node fetchReturns.js` | `stock-recs.yml` | `fetchStockInfo.js` (candidate selection), `summarize-news.js`, `stocks/rationale.html` |
+| `pools.json` | `node tools/buildPoolsTrendy.js` (`stock-recs.yml`) | `stock-recs.yml` | `fetchStockInfo.js` (fallback only) |
+| `pools-metrics.json` | `node tools/buildPoolsTrendy.js`, then `node fetchReturns.js` | `stock-recs.yml` | `fetchStockInfo.js` (news counts), `summarize-news.js` |
 | `data/finance_keywords.json` | `node stocks/generateFinanceKeywords.cjs`, then `node stocks/trimFinanceKeywords.cjs` | `stock-recs.yml` | `stocks/stockKeywords.cjs` |
 | `data/keyword_trends.csv` | No generator in this repo | None. `stock-recs.yml` stages it only if it already exists. | `stocks/keywords.html` |
 | `data/trend_log.json` | No generator in this repo | None | `stocks/keywords.html`, `stocks/stockKeywords.cjs` |
@@ -65,7 +67,8 @@ npm run build                                     # regenerate stocks.html (no n
 OFFLINE=1 node src/build.js                       # same build; reuses keyword.json if data/tags.json is missing
 node fetchMarketIndexes.js                        # refresh data/market-indexes.json
 MARKET_INDEXES_OUT=/tmp/market-indexes.sample.json node fetchMarketIndexes.js --offline   # sample values, for layout checks only
-node fetchStockInfo.js                            # refresh recommendations.json
+node fetchStockInfo.js                            # refresh recommendations.json and data/market-trends.json
+node tools/backtestAttractiveness.mjs             # replay the pick rules on past days (needs the network, about a minute)
 node fetchNews.js                                 # refresh data/market-news.json
 node tools/validate-recs.js recommendations.json  # check the shape of recommendations.json
 ```
@@ -101,7 +104,7 @@ Node.js 20.18.1 or newer is required (see `engines` in `package.json`; the HTML 
 
 ## Updating recommendation data
 
-`fetchStockInfo.js` writes `recommendations.json` in the repository root. It reads prices from the Yahoo Finance chart API, and from the Korea Investment & Securities (KIS) API when its credentials are set. Sectors come from static maps, index constituent lists and Naver.
+`fetchStockInfo.js` writes `recommendations.json` in the repository root and `data/market-trends.json`. In each run it measures every member of the four index lists in `data/indexes` (KOSPI 200, the 100 largest KOSDAQ stocks, S&P 500 and NASDAQ 100) from Naver, scores them and picks the lists. The prices of the picks then come from the Yahoo Finance chart API, and from the Korea Investment & Securities (KIS) API when its credentials are set. Sectors come from the index lists, and from Naver's industries for a Korean stock without one.
 
 ```bash
 node fetchStockInfo.js                 # rebuild recommendations.json
@@ -113,9 +116,28 @@ Without `--skip-fresh`, the script rebuilds on every run. The scheduled workflow
 
 `npm run build:recs` runs `src/index.js`, which also writes `recommendations.json`. The scheduled workflows use `fetchStockInfo.js` instead.
 
+### 매력점수 and the two lists
+
+The score (`src/scoring/attractiveness.js`, `"scoreVersion": 2` in the file) says how a stock stands today against the other members of its own index. Each ingredient is turned into its percentile rank in the index:
+
+| Part | Weight | Ingredients |
+| --- | --- | --- |
+| 추세 (trend) | 45 % | returns over 60 and 20 sessions, distance from the 52-week high, the 20-day move of its sector, buying by foreigners and institutions (Korea). A surge (more than 30 % in Korea or 20 % in the US over 20 sessions) is damped. |
+| 가치 (value) | 15 % | earnings, expected earnings (Korea), book value, dividend yield and the analysts' target price (Korea) against the price |
+| 안정성 (stability) | 20 % | low volatility over 60 sessions, market cap |
+| 관심도 (attention) | 20 % | trading value of the last 5 sessions against its average, Naver searches (Korea), Google News counts |
+
+What is unknown is left out and never counts as zero. The weighted sum (0 to 1) is shown on a scale from 80 to 100.
+
+- **안전주** are the largest companies of the index after leaving out surges, listings younger than about a year, the quarter with the heaviest swings and falls of more than 60 % from the 52-week high.
+- **공격주** are the other members with a strong trend and at least the median swings.
+- A list has 5 picks, at most 2 of a sector. A pick keeps its place while it ranks among the best 12 candidates, so the lists change slowly.
+
+The score describes, it does not predict: replayed on 2026, neither this score nor the earlier one said which stocks would do better. What improved is that 안전주 swing less than before (except on KOSDAQ) and that the lists change far less from day to day. `node tools/backtestAttractiveness.mjs` repeats the comparison, and `stocks/rationale.html` shows its result.
+
 ## Trend-Aware Pools & Learning
 
-Ticker pools are stored in `pools.json`. When `POOLS_URL` is set, `fetchStockInfo.js` downloads the remote pools and caches them in `pools-cache.json`. The cache stays fresh for `POOLS_TTL_MS` (default 24 hours). `--refresh-pools` forces a new download. If the download fails or no usable cache exists, the loader falls back to the cached copy, then to `pools.json`, and finally to a small embedded list.
+Ticker pools are stored in `pools.json`. `fetchStockInfo.js` takes its picks from them only when it could not measure the markets at all; such picks have no score. When `POOLS_URL` is set, `fetchStockInfo.js` downloads the remote pools and caches them in `pools-cache.json`. The cache stays fresh for `POOLS_TTL_MS` (default 24 hours). `--refresh-pools` forces a new download. If the download fails or no usable cache exists, the loader falls back to the cached copy, then to `pools.json`, and finally to a small embedded list.
 
 `tools/buildPoolsTrendy.js` refreshes the pools using lightweight signals. It writes diagnostics to `pools-metrics.json`. It counts headlines from Google News, Yahoo Finance, Investing.com, Hanwha and FMP to give popular large-cap names higher scores. Each candidate gets an integer score from 0 to 100 (capped), with a small deterministic jitter so close matches sort apart. Pools are sorted by this score. Missing API keys or failed endpoints are logged as warnings, and the existing pools are left unchanged.
 
@@ -174,9 +196,9 @@ The script has no freshness check of its own. `stock-recs.yml` runs it every six
 node fetchNews.js
 ```
 
-## Market caps
+## Bars and valuation figures
 
-The market caps of the S&P 500 and NASDAQ 100 keys come from Yahoo quotes. Keys that Yahoo returns no cap for are looked up in Finnhub's company profile with the `FINNHUB_API_KEY` secret, and the results are cached for 7 days in `data/cache/market-caps.json`. No cap is invented: a key that no source reports stays without a market cap.
+The daily bars, market caps, PER, PBR, dividend yields, target prices and the trades of foreigners and institutions come from Naver without a key (`src/data/naverStock.js`). Bars are fetched in every run. Valuation figures are kept in `data/cache/fundamentals.json` (not committed): they are asked for again after 20 hours, and stand in for at most 14 days when Naver does not answer. `NAVER_BUDGET_MS` (default 150000) limits the time of all requests of a run. No figure is invented: what no answer gives is `null`. A market in which fewer than 60 % of the members could be measured keeps its previous picks without a score.
 
 ## Alerts
 
@@ -188,11 +210,13 @@ The page itself shows the data time in its header, and a notice when the data is
 
 ## Market indexes
 
-`fetchMarketIndexes.js` writes `data/market-indexes.json` for KOSPI, KOSDAQ, S&P 500 and NASDAQ 100. It reads the Yahoo Finance chart API. For KOSPI and KOSDAQ it falls back to Naver's realtime API.
+`fetchMarketIndexes.js` writes `data/market-indexes.json` for KOSPI, KOSDAQ, S&P 500 and NASDAQ 100. It reads the Yahoo Finance chart API and Naver's list of daily closes. Naver's list names the session of every value, so it shows when a Yahoo server answers with an older session, and it gives the price when Yahoo has none.
 
-Values are never invented. A symbol with no live value keeps its last good value, marked `stale: true` and `source: "cache"`. A symbol with no good value is written with `null` numbers and `source: "none"`.
+Values are never invented. A symbol with no live value, or only one that is older than the stored value, keeps its last good value, marked `stale: true` and `source: "cache"`. A symbol with no good value is written with `null` numbers and `source: "none"`.
 
-The daily change compares the price with the close of the previous session. The fetcher requests each symbol with `range=1d` and `range=5d` and derives that close three times: from the `range=1d` chart meta, from the daily bars of the `range=5d` chart, and from Yahoo's own daily change (`regularMarketChangePercent`) in the response that gives the price. The value is written when two of them agree, or when only one has an answer. If they differ and no two agree, or none has an answer, `prevClose`, `change` and `changePct` are written as `null` and the page shows no change. Yahoo's `range=1d` meta for KOSDAQ has been seen a session behind, which the other two outvote. The file carries `prevCloseBasis: "previous-session"`. A cached `prevClose` from a file without that marker is not reused.
+Each item also carries `ret20` and `ret60` (change over 20 and 60 sessions, in percent), `high52` and `high52Date` (the highest close of the year) and `fromHigh` (distance from it, 0 or less), all from Naver's daily closes, or `null` when the closes do not settle them.
+
+The daily change compares the price with the close of the previous session. The fetcher requests each symbol from Yahoo with `range=1d` and `range=5d` and derives that close four times: from the `range=1d` chart meta, from the daily bars of the `range=5d` chart, from Yahoo's own daily change (`regularMarketChangePercent`) in the response that gives the price, and from Naver's daily closes. The value that most of them give is written when at least two agree, or when only one has an answer. Otherwise a previous close that an earlier run settled for the same session is kept, and without one `prevClose`, `change` and `changePct` are written as `null` and the page shows no change. The file carries `prevCloseBasis: "previous-session"`. A cached `prevClose` from a file without that marker is not reused.
 
 ```bash
 node fetchMarketIndexes.js            # live fetch
