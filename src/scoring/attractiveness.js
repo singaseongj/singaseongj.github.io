@@ -116,10 +116,11 @@ export function sectorMedians(rows) {
 
 /**
  * Why a market cannot be ranked, or null when it can: at least MIN_COVERAGE of its members need a
- * 20-day return, and as many a market cap, because the size of a 안전주 is a rank as well.
+ * 20-day and a 60-day return, without which there is no trend, and as many a market cap, because the
+ * size of a 안전주 is a rank as well.
  */
 export function coverageProblem(rows) {
-  for (const [field, text] of [['ret20', 'current bars'], ['marketCap', 'a market cap']]) {
+  for (const [field, text] of [['ret20', 'current bars'], ['ret60', 'the close of 60 sessions ago'], ['marketCap', 'a market cap']]) {
     const known = rows.filter(row => isNumber(row[field])).length;
     if (!rows.length || known / rows.length < MIN_COVERAGE) return `only ${known} of ${rows.length} members have ${text}`;
   }

@@ -397,11 +397,12 @@ test('no company is in both lists, and every pick has a score', () => {
 
 // --- Coverage ---------------------------------------------------------------------------------------
 
-test('a market is ranked only when 60 % of its members have current bars and a market cap', () => {
-  const rows = (bars, caps) => Array.from({ length: 10 }, (_, i) => member(`m${i}`, { ret20: i < bars ? 1 : null, marketCap: i < caps ? 1e12 : null }));
-  assert.equal(coverageProblem(rows(6, 6)), null);
-  assert.equal(coverageProblem(rows(5, 10)), 'only 5 of 10 members have current bars');
-  assert.equal(coverageProblem(rows(10, 5)), 'only 5 of 10 members have a market cap');
+test('a market is ranked only when 60 % of its members have current bars, a 60-day return and a market cap', () => {
+  const rows = (bars, long, caps) => Array.from({ length: 10 }, (_, i) => member(`m${i}`, { ret20: i < bars ? 1 : null, ret60: i < long ? 1 : null, marketCap: i < caps ? 1e12 : null }));
+  assert.equal(coverageProblem(rows(6, 6, 6)), null);
+  assert.equal(coverageProblem(rows(5, 10, 10)), 'only 5 of 10 members have current bars');
+  assert.equal(coverageProblem(rows(10, 5, 10)), 'only 5 of 10 members have the close of 60 sessions ago');
+  assert.equal(coverageProblem(rows(10, 10, 5)), 'only 5 of 10 members have a market cap');
   assert.equal(coverageProblem([]), 'only 0 of 0 members have current bars');
   assert.equal(MIN_COVERAGE, 0.6);
   assert.equal(SCORE_VERSION, 2);

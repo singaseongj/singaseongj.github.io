@@ -788,6 +788,7 @@ jobs:
     # A problem here must not turn a successful publish into a failed run.
     continue-on-error: true
     permissions:
+      contents: read
       issues: write
     steps:
       - name: Close open publish-failure issues
@@ -796,11 +797,21 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          # The limit of publish-watchdog.yml.
+          MAX_AGE_HOURS: "13"
         run: |
           set -euo pipefail
           numbers="$(gh issue list --state open --label publish-failure --json number --jq '.[].number')"
           if [ -z "$numbers" ]; then
             echo "No open publish-failure issue."
+            exit 0
+          fi
+          # A publish also succeeds when the stocks could not be ranked. The lists then keep their old time,
+          # and an issue about old data stays open.
+          updated="$(gh api "repos/${GH_REPO}/contents/recommendations.json" -H 'Accept: application/vnd.github.raw+json' | jq -r '.lastUpdated')"
+          age_hours=$(( ($(date -u +%s) - $(date -u -d "$updated" +%s)) / 3600 ))
+          if [ "$age_hours" -ge "$MAX_AGE_HOURS" ]; then
+            echo "The lists are still ${age_hours} hours old (lastUpdated: ${updated}). The issue stays open."
             exit 0
           fi
           for number in $numbers; do

@@ -334,6 +334,20 @@ test('when the request fails, stored figures stand in for 14 days with their own
   }
 });
 
+test('an answer without a market cap neither takes the place of stored figures nor is stored itself', async () => {
+  const cache = { ...emptyCache(), figures: { '005930.KS': stored(21 * HOUR, 7) } };
+  const { client, calls } = setup(() => krAnswer('N/A', 'N/A'));
+  const kept = await stockFigures(client, '005930.KS', '005930', cache);
+  assert.deepEqual([kept.per, kept.marketCap, kept.fetchedAt], [7, 1e12, new Date(NOW - 21 * HOUR).toISOString()]);
+  const nothing = await stockFigures(client, '000660.KS', '000660', cache);
+  assert.deepEqual([nothing.per, nothing.marketCap], [null, null]);
+  assert.deepEqual(cache.figures, { '005930.KS': stored(21 * HOUR, 7) });
+  // So the next run asks again, and does not take the bad answer for figures of today.
+  await stockFigures(client, '005930.KS', '005930', cache);
+  await stockFigures(client, '000660.KS', '000660', cache);
+  assert.equal(calls.length, 4);
+});
+
 test('a failed request leaves the figures unknown and writes nothing into the cache', async () => {
   const cache = emptyCache();
   const { client } = setup(() => { throw new Error('offline'); });

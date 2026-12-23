@@ -139,6 +139,23 @@ test('a market with bars for fewer than 60 % of its members keeps its picks, wit
   assert.deepEqual(validateRecommendations(file).errors, []);
 });
 
+test('bars that are cut short never empty a list: the market keeps its picks', async () => {
+  for (const [fields, message] of [
+    // Half a year of bars: every stock looks too new for 안전주.
+    [{ sessions: 100 }, 'no stock for the list safe'],
+    // Bars of 60 sessions: no 60-day return, and so no trend for anyone.
+    [{ sessions: 60, ret60: null }, 'only 0 of 100 members have the close of 60 sessions ago'],
+  ]) {
+    const warnings = [];
+    const rows = korean(100, 'KQ').map(entry => ({ ...entry, ...fields }));
+    const { data, trends } = await recommendFromTables({ KOSDAQ: rows }, PREVIOUS, { log: () => {}, warn: line => warnings.push(line), returnsOf: async () => ({ ret5: null, ret20: null }) });
+    assert.deepEqual(warnings, [`[TABLE] KOSDAQ: ${message}; the previous picks are kept without a score`]);
+    assert.deepEqual([tickers(data.KOSDAQ.safe), tickers(data.KOSDAQ.aggressive)], [['900001.KQ', '900070.KQ'], ['900080.KQ']]);
+    assert.ok([...data.KOSDAQ.safe, ...data.KOSDAQ.aggressive].every(item => item.score === null && item.figures === null));
+    assert.deepEqual(trends, {});
+  }
+});
+
 test('60 % is enough to rank a market, and so is a market cap for 60 %', async () => {
   const measured = korean(100, 'KQ').map((entry, i) => (i < 60 ? entry : { ...entry, ret20: null, ret60: null, vol60: null }));
   const { data } = await recommendFromTables({ KOSDAQ: measured }, PREVIOUS, quiet);

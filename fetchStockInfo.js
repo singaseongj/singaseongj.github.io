@@ -5,7 +5,8 @@
 // (src/scoring/attractiveness.js), and then adds the prices of the picks (attachPrices).
 // A market that cannot be ranked keeps the picks of the previous file without a score, and so does
 // every market when the run fails (keptLists). Only a market without earlier picks takes some from the
-// pools (rotateFromPools). lastUpdated is the time of the lists: a run that ranked nothing leaves it as it was.
+// pools (rotateFromPools). lastUpdated is the time of the Korean lists: a run that could not rank them leaves it
+// as it was (recommendationsFile).
 //
 // Other programs read recommendations.json: never rename or remove a field, or change what it means.
 //
@@ -1625,10 +1626,23 @@ function shareClassCheck(tables) {
   return (market, row) => /[.-][A-Z]$/.test(row.ticker) || tickers.get(companyKeyForEntry(market, row)).size > 1;
 }
 
+// The scored rows and the two lists of a market, or { problem } when it cannot be ranked: too few of its members
+// were measured (coverageProblem), or a list would be empty. With bars of half a year, for example, every stock
+// looks too new for 안전주, and an empty list must not take the place of the earlier picks.
+function rankMarket(market, rows, { companyKey, previous, log }) {
+  const problem = coverageProblem(rows);
+  if (problem) return { problem };
+  const rules = rulesOf(market);
+  const scored = scoreMembers(rows, rules);
+  const lists = selectLists(scored, rules, { previous, companyKey, market, log });
+  const empty = Object.keys(lists).filter(bucket => !lists[bucket].length);
+  return empty.length ? { problem: `no stock for the list ${empty.join(' and ')}` } : { scored, lists };
+}
+
 /**
  * The lists of every market from its table, as { data, trends }: data is { market: { safe,
  * aggressive } } of items without prices, trends the entries of data/market-trends.json.
- * A market with too few measured members is not ranked (coverageProblem). It keeps the picks of the
+ * A market that cannot be ranked (rankMarket) keeps the picks of the
  * previous file without a score, with their returns measured now where that is possible, and has no
  * entry in trends. A market without previous picks takes them from the pools.
  * previous is the parsed previous file or null. The other options are for tests.
@@ -1644,7 +1658,11 @@ export async function recommendFromTables(tables, previous, {
   const trends = {};
   const isOneClass = shareClassCheck(tables);
   for (const [market, rows] of Object.entries(tables)) {
-    const problem = coverageProblem(rows);
+    const companyKey = row => companyKeyForEntry(market, row);
+    const { problem, scored, lists } = rankMarket(market, rows, {
+      previous: previous?.scoreVersion === SCORE_VERSION ? previous[market] : null,
+      companyKey, log: message => log(`[SELECT] ${message}`),
+    });
     if (problem) {
       warn(`[TABLE] ${market}: ${problem}; the previous picks are kept without a score`);
       data[market] = await unrankedLists(market, previous?.[market], loadPoolsFor);
@@ -1655,13 +1673,6 @@ export async function recommendFromTables(tables, previous, {
       }
       continue;
     }
-    const rules = rulesOf(market);
-    const companyKey = row => companyKeyForEntry(market, row);
-    const scored = scoreMembers(rows, rules);
-    const lists = selectLists(scored, rules, {
-      previous: previous?.scoreVersion === SCORE_VERSION ? previous[market] : null,
-      companyKey, market, log: message => log(`[SELECT] ${message}`),
-    });
     data[market] = { safe: [], aggressive: [] };
     for (const [bucket, picks] of Object.entries(lists)) {
       for (const row of picks) {
@@ -1684,16 +1695,19 @@ async function unrankedLists(market, previousMarket, loadPoolsFor) {
   return rotateFromPools({ [market]: pool })[market] ?? lists;
 }
 
+// The score version of a file whose picks all come from the previous one: that file's own, so the next run holds
+// on to picks of these rules, and only to those.
+const keptVersion = previous => (previous?.scoreVersion === SCORE_VERSION ? SCORE_VERSION : undefined);
+
 /**
  * The lists of a run that failed before it could rank anything, as { data, scoreVersion }. Every market
  * keeps the picks of the previous file, and only one without any takes them from its pool: a fault of
- * the script or of a source is no reason to show other companies. A previous file of SCORE_VERSION
- * passes its version on, so the next run holds on to its picks as if this one had not failed.
+ * the script or of a source is no reason to show other companies.
  */
 export async function keptLists(previous, { loadPoolsFor = async () => null } = {}) {
   const data = {};
   for (const market of Object.keys(MARKETS)) data[market] = await unrankedLists(market, previous?.[market], loadPoolsFor);
-  return { data, scoreVersion: previous?.scoreVersion === SCORE_VERSION ? SCORE_VERSION : undefined };
+  return { data, scoreVersion: keptVersion(previous) };
 }
 
 /**
@@ -1746,15 +1760,17 @@ async function addPrices(data, cache, options) {
   }
 }
 
-// The output file: the markets in name order, the score version (none when undefined) and the time of the
-// lists. A run that ranked nothing keeps the time of the previous file. Its picks are not new, and by an old
-// time the page, publish-watchdog.yml and other readers can tell.
+// The output file: the markets in name order, the score version (none when undefined) and lastUpdated. The time is
+// new only when KOSPI and KOSDAQ were both ranked, and otherwise the one of the previous file: other programs read
+// the Korean lists and tell by it whether these are new, and so does publish-watchdog.yml. The page says of every
+// list by itself when it was not ranked.
 function recommendationsFile(data, scoreVersion, previous) {
   const markets = sortData(data);
   pruneEmptyMarkets(markets);
   if (totalCount(markets) === 0) throw new Error('No recommendations produced (all markets empty)');
-  const isRanked = picksOf(markets).some(pick => pick.score !== null);
-  return { ...markets, scoreVersion, lastUpdated: (isRanked ? null : previous?.lastUpdated) ?? nowKSTISO() };
+  const isRanked = market => picksOf({ [market]: markets[market] }).some(pick => pick.score !== null);
+  const isNew = Object.keys(MARKETS).filter(market => MARKETS[market].country === 'KR').every(isRanked);
+  return { ...markets, scoreVersion, lastUpdated: (isNew ? null : previous?.lastUpdated) ?? nowKSTISO() };
 }
 
 async function writeTrends(trends, lastUpdated) {
@@ -1790,7 +1806,8 @@ async function main() {
   let trends = {};
   try {
     const built = await buildRecommendations(previous);
-    out = recommendationsFile(built.data, SCORE_VERSION, previous);
+    const isRanked = Object.keys(built.trends).length > 0;
+    out = recommendationsFile(built.data, isRanked ? SCORE_VERSION : keptVersion(previous), previous);
     trends = built.trends;
   } catch (e) {
     console.warn('[FETCH ERROR]:', e?.message || e);

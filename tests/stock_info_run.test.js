@@ -41,6 +41,8 @@ function standIn() {
     const seed = seedOf(code);
     const { STAND_IN_NAVER: naver, STAND_IN_YAHOO: yahoo } = process.env;
     if (url.hostname.endsWith('naver.com') && naver === 'down') return json({}, 403);
+    // The host of the Korean figures refuses. The bars of all markets and the US figures come from another one.
+    if (url.hostname === 'm.stock.naver.com' && naver === 'no Korean figures') return json({}, 403);
     // An answer that no reader expects: every field of its bars throws. The run ends with an exception.
     if (url.pathname.startsWith('/chart/') && naver === 'broken') return { ok: true, status: 200, json: async () => [new Proxy({}, { get() { throw new Error('unreadable bar'); } })] };
     if (url.hostname.endsWith('yahoo.com') && yahoo === 'down') return json({}, 403);
@@ -219,6 +221,27 @@ test('when Naver does not answer, every market keeps its picks with fresh prices
   assert.deepEqual([trends.lastUpdated, trends.markets], [previous.lastUpdated, { KOSPI: { session: '2026-12-22', measured: 199, stale: true } }]);
   assert.match(log, /30 requests to api\.stock\.naver\.com failed in a row; what is left counts as unknown/);
   assert.match(log, /S&P 500: only 0 of \d+ members have current bars; the previous picks are kept without a score/);
+});
+
+test('when only the US markets can be ranked, the file keeps its time, because the Korean lists are old', () => {
+  const previous = previousFile();
+  const { recommendations, trends } = run({ 'recommendations.json': previous, 'data/market-trends.json': LAST_TRENDS, 'pools.json': POOLS }, { STAND_IN_NAVER: 'no Korean figures' });
+  for (const market of ['KOSPI', 'KOSDAQ']) {
+    assert.deepEqual(picksOf(recommendations, market).map(item => item.ticker).sort(), picksOf(previous, market).map(item => item.ticker).sort(), market);
+    assert.ok(picksOf(recommendations, market).every(item => item.score === null), market);
+  }
+  for (const market of ['S&P 500', 'NASDAQ 100']) assert.ok(picksOf(recommendations, market).every(item => item.score >= 80), market);
+  assert.deepEqual([recommendations.lastUpdated, trends.lastUpdated], [previous.lastUpdated, previous.lastUpdated]);
+  assert.deepEqual([trends.markets.KOSPI.stale, trends.markets['S&P 500'].stale], [true, undefined]);
+  assert.equal(recommendations.scoreVersion, 2);
+});
+
+test('picks that an earlier formula chose do not become picks of these rules by a run that ranks nothing', () => {
+  const { scoreVersion, ...previous } = previousFile();
+  assert.equal(scoreVersion, 2);
+  const { recommendations } = run({ 'recommendations.json': previous, 'pools.json': POOLS }, { STAND_IN_NAVER: 'down' });
+  assertKeptPicks(recommendations, previous);
+  assert.equal(Object.hasOwn(recommendations, 'scoreVersion'), false);
 });
 
 test('when the run itself fails, every market keeps its picks too: no other names are drawn from the pools', () => {

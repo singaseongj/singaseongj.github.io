@@ -422,11 +422,14 @@ export async function stockFigures(client, symbol, code, cache) {
       ? parseKrFigures(await client.getJson(`https://m.stock.naver.com/api/stock/${code}/integration`))
       : parseUsFigures(await client.getJson(`https://api.stock.naver.com/stock/${encodeURIComponent(code)}/basic`));
   }
-  if (figures) {
-    cache.figures[symbol] = { fetchedAt: new Date(client.now()).toISOString(), ...figures };
-    return cache.figures[symbol];
+  // An answer without a market cap is a fault of the source. It is not stored, so that it neither takes the
+  // place of good figures nor stops the next run from asking again.
+  const answer = figures && { fetchedAt: new Date(client.now()).toISOString(), ...figures };
+  if (answer && answer.marketCap !== null) {
+    cache.figures[symbol] = answer;
+    return answer;
   }
-  return usable(stored, FIGURES_MAX_AGE_MS, nowMs) ? { ...NO_FIGURES, ...stored } : null;
+  return usable(stored, FIGURES_MAX_AGE_MS, nowMs) ? { ...NO_FIGURES, ...stored } : answer;
 }
 
 /**
