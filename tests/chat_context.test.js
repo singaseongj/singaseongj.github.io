@@ -14,7 +14,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { test } from 'node:test';
 import { CHAT_CONTEXT_FILE, MAX_CHARS, buildChatContext, writeChatContext } from '../src/chatContext.js';
-import { SITE_DATA_MAX_CHARS } from '../workers/singaseong-chat/stocks-chat.js';
+import { SITE_DATA_MAX_CHARS, buildStocksSystemPrompt } from '../workers/singaseong-chat/stocks-chat.js';
 
 const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url));
 const REPO_CHAT_CONTEXT = path.join(REPO_ROOT, CHAT_CONTEXT_FILE);
@@ -954,6 +954,27 @@ test('40 picks with long names, every figure and labels fit with all the rest: n
   const lines = partOf(text, '포트폴리오 추천').split('\n').filter(line => line.startsWith('- 종목 '));
   assert.equal(lines.length, 40);
   for (const line of lines) assert.match(line, / \| 매력점수 100 \(추세 73, 가치 57, 안정성 78, 관심도 44\) \| .* \| 변동성 45\.2%, 시총 [\d,]+억(원|달러), PER 123\.45, PBR 12\.34, 배당 3\.45%( \| 단기 급등)?$/);
+});
+
+test("the words that the bot's prompt refers to are the words of this file", async () => {
+  const recs = fullRecommendations(8, 20);
+  recs.KOSPI.safe[0].priceAsOf = '2026-12-19T21:42:05.705Z';
+  recs.KOSPI.safe[1].flags = ['new'];
+  const text = await contextFor({
+    ...dataFixtures(),
+    [DATA_FILES.recs]: JSON.stringify(recs),
+    [DATA_FILES.indexes]: JSON.stringify({ ...INDEXES_FIXTURE, items: INDEXES_FIXTURE.items.map(item => ({ ...item, ...INDEX_TRENDS })) }),
+    'fetchStockInfo.js': '// stub\n',
+  });
+  const rules = buildStocksSystemPrompt({ ok: false, text: '' });
+  for (const word of [
+    '용어', '업종 흐름', '포트폴리오 추천', 'AI 선정 트렌드 추천', '오늘의 키워드', '안전주', '공격주', '매력점수', '추세', '가치', '안정성', '관심도',
+    '단기 급등', '신규 상장', '변동성', '시총', 'PER', 'PBR', '배당', '52주 최고가 대비', '20일', '60일', '전일 대비', '시세 시각', '이전 값',
+    '최근가격', '1년 전', '직전 거래일 가격일 수 있음', '이전 갱신 때 받은 가격', '갱신', '데이터 없음',
+  ]) {
+    assert.ok(rules.includes(word), `the prompt says "${word}"`);
+    assert.ok(text.includes(word), `the file says "${word}"`);
+  }
 });
 
 test('when the file must be cut, the current data and 용어 stay complete and the last sections go first', async () => {

@@ -1060,14 +1060,18 @@ test('the system prompt holds the site data, the time in Seoul and the direct-ad
   assert.ok(!prompt.includes('SITE DATA at the end'));
 });
 
-test('the prompt describes the page as it is: list sizes, selection, score weights, keywords and the AI list', () => {
+test('the prompt describes the page as it is: index trends, 업종 흐름, list sizes, the score in general, keywords and the AI list', () => {
   const prompt = buildStocksSystemPrompt({ ok: true, text: SITE_DATA });
   for (const part of [
-    // 포트폴리오 추천: up to 10 per list, chosen by the selection ranking, shown by 매력점수
-    'up to 10 picks each (count the rows in SITE DATA)', 'selection ranking, not by 매력점수',
-    'search popularity, news reaction, trading volume and 20-day return', 'market cap counts too', 'highest 매력점수 first',
-    // 매력점수 weights
-    '55% Naver search interest', '35% price figures', '10% news', 'US stocks: 50%, 35% and 15%', 'a lot of attention',
+    // 주요 지수 and 업종 흐름
+    'A small line under each index gives its 20-day change and how far it is from its 52-week high',
+    '업종 흐름 (최근 20일), under the index table', 'the median of each sector',
+    // 포트폴리오 추천: up to 10 per list, shown by 매력점수, with the small line and the labels
+    'up to 10 picks each (count the rows in SITE DATA)', 'highest 매력점수 first',
+    '추세, 가치, 안정성 and 관심도 (0-100 each)', '단기 급등 (a sharp rise over 20 sessions)', '신규 상장 (listed for less than about a year)',
+    // 매력점수: what it is, in general
+    'how a stock stands today against the other members of its own index', '추세 (price trend)', '가치 (price against earnings, book value and dividends)',
+    '안정성 (small price swings and size)', '관심도 (trading and search interest)', 'It is not a price forecast, a quality grade or a safety rating',
     // 오늘의 키워드: AI-written theme phrases ordered by the model
     'up to 30 theme phrases that an AI model writes from recent market headlines', 'not how often a word appeared',
     // AI 선정 트렌드 추천: AI ideas, no 매수 고려 for a name only in that list
@@ -1075,8 +1079,6 @@ test('the prompt describes the page as it is: list sizes, selection, score weigh
     'can be outdated', 'not the site\'s data-based picks',
     'Never give 매수 고려 to a name that is only in AI 선정 트렌드 추천',
     'a name that is also in the 포트폴리오 추천 rows is judged by that row',
-    // no market caps in SITE DATA
-    'SITE DATA has no market caps, so give none',
   ]) {
     assert.ok(prompt.includes(part), part);
   }
@@ -1084,25 +1086,61 @@ test('the prompt describes the page as it is: list sizes, selection, score weigh
     // the list size changes, so the prompt does not state it
     'currently 5 each',
     // the old rule refused 매수 고려 also to a name that is in both lists
-    'never give them 매수 고려']) {
+    'never give them 매수 고려',
+    // market caps are in the rows now
+    'SITE DATA has no market caps']) {
     assert.ok(!prompt.includes(wrong), wrong);
   }
+});
+
+test('the prompt takes the formula, the weights and the list rules from SITE DATA, so it states none itself', () => {
+  const rules = buildStocksSystemPrompt({ ok: true, text: SITE_DATA }).split('[SITE DATA START]')[0];
+  for (const part of [
+    'The exact formula, weights, limits and rules for choosing the picks are in SITE DATA under 용어',
+    'never from memory', 'never give a weight or a rule that is not there', 'stocks/rationale.html',
+  ]) {
+    assert.ok(rules.includes(part), part);
+  }
+  // No weight, limit or size of a rule: neither the old ones nor the new ones, which would go stale again.
+  assert.doesNotMatch(rules, /\d\s*%/, 'no percentage is stated');
+  for (const wrong of ['Naver search interest', 'news reaction', 'selection ranking', 'USD 200 billion', '1,000억', 'top 40', '45위', '60일 변동성']) {
+    assert.ok(!rules.includes(wrong), wrong);
+  }
+  // Without the site data there is no formula to quote, and the prompt says where to look instead.
+  const none = buildStocksSystemPrompt({ ok: false, text: '' });
+  assert.ok(none.includes('for the exact weights and rules, point to the 매력점수 계산식 page (stocks/rationale.html)'), none);
 });
 
 test("the prompt calls 안전주 and 공격주 the site's labels, not risk ratings, and steers cautious users by each row's figures", () => {
   const prompt = buildStocksSystemPrompt({ ok: true, text: SITE_DATA });
   for (const part of [
-    "안전주 and 공격주 are the site's labels", '안전주 candidates are meant to be the larger companies',
-    'in 안전주 a larger market cap ranks higher', '공격주 leaves out companies worth USD 200 billion or more and weighs recent momentum more',
-    'Neither list is chosen by volatility', '안전주 is not a lower-risk rating',
-    "Cautious or long-term users: choose by each row's own figures", 'smaller 5-day and 20-day moves', 'large, well-known companies',
+    '안전주: larger companies of the index, after leaving out recent surges, recent listings, the heaviest price swings and deep falls',
+    '공격주: other members with a strong trend and larger price moves',
+    "Both names are the site's labels, not risk ratings", '안전주 can lose money too', "look at each row's 변동성",
+    "Cautious or long-term users: choose by each row's own figures", 'a high 안정성, a low 변동성, a larger 시총 and smaller 5-day and 20-day moves',
     'mostly from 안전주', 'spread across markets and sectors', 'Say that the 안전주 label is not a risk rating',
-    'a high score does not make a stock safe',
+    '단기 급등 marks one', 'a high score does not make a stock safe',
   ]) {
     assert.ok(prompt.includes(part), part);
   }
-  for (const wrong of ['safer picks', 'aggressive picks', 'mainly 안전주']) {
+  for (const wrong of ['safer picks', 'aggressive picks', 'mainly 안전주', 'Neither list is chosen by volatility']) {
     assert.ok(!prompt.includes(wrong), wrong);
+  }
+});
+
+test('the prompt compares picks by the four parts and never presents the score as a prediction', () => {
+  const prompt = buildStocksSystemPrompt({ ok: true, text: SITE_DATA });
+  for (const part of [
+    'When you compare picks, use 추세, 가치, 안정성 and 관심도, not the 매력점수 alone', 'which part matters for this user',
+    'The parts rank a stock inside its own index, so compare them within one market',
+    'reasons from SITE DATA (추세, 가치, 안정성, 관심도, 매력점수, returns, 52주 최고가 대비',
+    'In the site\'s own check on past data it did not predict later returns',
+    'Never say or imply that a high 매력점수, or a high part of it, means a stock will rise or do better than another',
+    // what else a row, an index line and 업종 흐름 give
+    '변동성, 시총 (market cap), PER, PBR and 배당 (dividend yield)', 'A figure that a row does not give is unknown',
+    'use the index lines (전일 대비, 20일, 60일, 52주 최고가 대비) and 업종 흐름 with their dates', 'never where the market is going',
+  ]) {
+    assert.ok(prompt.includes(part), part);
   }
 });
 
@@ -1154,6 +1192,9 @@ test('the prompt allows simple arithmetic on the data and gives each figure its 
     // dates
     'Give each figure with its own date', '기준일', '시세 시각', 'The 갱신 time of a section is when the site collected the data',
     'last trading session', '12월 18일(금) 종가 기준',
+    '업종 흐름 with the 기준 date of its market (a market marked 이전 값 there was not measured in the latest update)',
+    // the note is given once per list
+    'The heading of each list gives the price note of its picks once, after 최근가격', 'a pick whose price has another note carries its own',
     // a pick's price note: a market date or one of the two fetch labels of data/chat-context.md
     '"(… 기준)"', '"(가격 받은 시각 …, 직전 거래일 가격일 수 있음)" is a price fetched in the site\'s latest update',
     '"(가격 받은 시각 …, 이전 갱신 때 받은 가격)" is a price kept from an earlier update because the latest update got none',
