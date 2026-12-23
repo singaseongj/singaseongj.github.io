@@ -24,9 +24,10 @@
 //   returns the number of characters it wrote.
 //
 // A missing or invalid source file shows "(자료 없음)" under its heading. A part over its budget keeps its
-// first lines and ends with CUT_NOTE. If the whole file is still too long, the "|" marks lose their spaces,
-// and if that is not enough, whole lines are cut from the end and TOTAL_CUT_NOTE marks the cut. The current
-// data and 용어 come first, so the sections about the site itself are cut first.
+// first lines and ends with CUT_NOTE. If the whole file is still too long, the "|" marks and then the commas
+// between the figures of a pick lose their spaces, and if that is not enough, whole lines are cut from the end
+// and TOTAL_CUT_NOTE marks the cut. The current data and 용어 come first, so the sections about the site itself
+// are cut first.
 //
 // Importing this module has no side effects. Nothing is read or written until a function is called.
 import { readFileSync } from 'node:fs';
@@ -46,7 +47,7 @@ const TOTAL_CUT_NOTE = '(분량 제한으로 뒷부분 생략)';
 const HEADER = [
   '# 사이트 참고 자료',
   '',
-  '사이트를 갱신할 때마다 자동으로 다시 만드는 자료입니다. "현재 데이터"는 페이지가 읽는 데이터 파일의 값이고, 그 뒤의 섹션은 점수와 사이트 설명입니다.',
+  '사이트를 갱신할 때마다 자동으로 다시 만드는 자료입니다. "현재 데이터" 뒤의 섹션은 점수와 사이트 설명입니다.',
 ].join('\n');
 const DATA_TITLE = '현재 데이터';
 const DATA_INTRO = 'stocks.html이 읽는 데이터 파일의 값을 그대로 옮겼고, 여기서 계산한 값은 추천 종목의 1년 변동률뿐입니다. 값이 없으면 "데이터 없음", 파일을 읽을 수 없으면 "(자료 없음)"으로 적었고, 추정하거나 만든 값은 없습니다. 시각은 한국 시간(KST)입니다.';
@@ -68,34 +69,44 @@ const FALLBACK_PAGES = [
 // weights, the scale, the limits and the order in which they are given up) and src/data/marketTable.js (how
 // each figure is measured). The bot's prompt sends it here for the exact formula, so every weight and limit
 // is stated. [term, text]
+// The first line is for a bot that still runs with the prompt of before version 2, which states the old formula
+// as fact (workers/singaseong-chat/README.md): it names the old statements, so that this file wins over them.
 const SCORE_TERMS = [
-  ['매력점수', '같은 지수의 종목끼리 지금 상태를 비교한 점수로 80~100점입니다. 종합점수(0~1) = 추세 45% + 가치 15% + 안정성 20% + 관심도 20%이고, 매력점수 = 80 + 20 × (종합점수 - 0.2) ÷ 0.6을 반올림한 값입니다(종합점수 0.2 이하는 80점, 0.8 이상은 100점). 추세나 안정성을 알 수 없으면 점수가 없습니다. 지난 자료로 확인했을 때 이후 수익률을 예측하지 못했으므로, 전망이 아니라 현재 상태의 설명입니다.'],
-  ['네 항목(추세·가치·안정성·관심도)', '각 0~100입니다. 재료마다 같은 지수 안의 순위(가장 낮으면 0, 가장 높으면 100)를 매겨 아래 비중으로 평균합니다. 모르는 재료는 0으로 보지 않고 빼고 계산합니다.'],
-  ['추세', '60일 수익률 30%, 20일 수익률 20%, 52주 최고가 대비 20%, 같은 업종의 20일 수익률 중간값 20%, 외국인·기관의 최근 5일 순매수 10%(국내만). 20일 수익률이 급등 기준(국내 30%, 미국 20%)을 넘으면 정도에 따라 최대 절반까지 깎습니다.'],
+  ['바뀐 점(2026년 12월)', '매력점수 계산식과 두 목록을 고르는 규칙이 2026년 12월에 바뀌었고, 이 자료의 설명이 지금 방식입니다. 네이버 검색이 점수의 절반이고, 검색 인기와 뉴스로 종목을 고르고, 변동성은 보지 않고, 아주 큰 회사는 공격주에서 빼고, 시가총액 자료는 없다는 설명은 이전 방식이라 지금은 맞지 않습니다. AI 선정 목록을 만든 방법은 그 목록의 첫 줄에 있습니다.'],
+  ['매력점수', '같은 지수의 종목끼리 지금 상태를 비교한 점수로 80~100점입니다. 지수 종목의 절반쯤이 90점 이상이므로 90점은 중간 수준입니다. 종합점수(0~1) = 추세 45% + 가치 15% + 안정성 20% + 관심도 20%이고, 매력점수 = 80 + 20 × (종합점수 - 0.2) ÷ 0.6을 반올림한 값입니다(종합점수 0.2 이하는 80점, 0.8 이상은 100점). 추세나 안정성을 알 수 없으면 점수가 없습니다. 지난 자료로 확인했을 때 이후 수익률을 예측하지 못했으므로, 전망이 아니라 현재 상태의 설명입니다.'],
+  ['네 항목(추세·가치·안정성·관심도)', '각 0~100입니다. 재료마다 같은 지수 안의 순위(가장 낮으면 0, 가장 높으면 100)를 매겨 아래 비중으로 평균합니다. 모르는 재료는 0으로 보지 않고 빼고 계산합니다. 다만 배당 정보만 없으면 배당이 없는 회사로 봅니다.'],
+  ['추세', '60일 수익률 30%, 20일 수익률 20%, 52주 최고가 대비 20%, 같은 업종의 20일 수익률 중간값 20%(지수 종목이 3개 이상인 업종만), 외국인·기관의 최근 5일 순매수 10%(국내만). 20일 수익률이 급등 기준(국내 30%, 미국 20%)을 넘으면 정도에 따라 최대 절반까지 깎습니다. 최근 20일 변동성이 5%보다 작아 가격이 거의 멈춘 종목(인수 가격에 묶인 종목 등)은 추세를 계산하지 않아 점수도 없습니다.'],
   ['가치', '주가 대비 이익 35%(PER이 낮을수록 높고 적자는 낮음), 주가 대비 예상 이익 15%(국내만), PBR 25%(낮을수록 높음), 배당수익률 10%, 증권사 평균 목표주가와의 차이 15%(국내만).'],
   ['안정성', '최근 60일 변동성 65%(작을수록 높음), 시가총액 35%(클수록 높음).'],
-  ['관심도', '최근 5일 거래대금이 60일 평균보다 늘어난 정도 60%, 네이버 검색 관심도 25%(국내만), 구글 뉴스 기사 수 15%(확인된 종목만).'],
+  ['관심도', '최근 5일 거래대금이 60일 평균보다 늘어난 정도 60%, 네이버 검색 관심도 25%(국내만), 구글 뉴스 기사 수 15%(국내의 확인된 종목만). 미국 종목은 거래대금만 봅니다.'],
 ];
 const LIST_TERMS = [
-  ['안전주', '시가총액이 큰 종목(KOSPI 40위, KOSDAQ 45위 이내, 미국 1,000억 달러 이상) 가운데 20일 수익률이 급등 기준 이하이고, 최근 13개월 동안 240거래일 이상 거래됐고, 변동성이 그 시장 상위 25%에 들지 않고, 52주 최고가보다 60% 넘게 떨어지지 않은 종목이 후보입니다. 종합점수 + 0.25 × 안정성(둘 다 0~1로 계산)이 높은 순서로 5개를 고릅니다.'],
-  ['공격주', '안전주 후보가 아닌 종목 가운데 변동성이 그 시장의 중간값 이상이고 추세가 50 이상인 종목이 후보입니다. 종합점수 + 0.25 × 추세(둘 다 0~1로 계산)가 높은 순서로 5개를 고릅니다. 급등했거나 새로 상장한 큰 회사도 들어갈 수 있습니다.'],
+  ['안전주', '시가총액이 큰 종목(KOSPI 40위, KOSDAQ 45위 이내, 미국 1,000억 달러 이상) 가운데 20일 수익률이 급등 기준 이하이고, 최근 13개월 동안 240거래일 이상 거래됐고, 변동성이 그 시장 상위 25%에 들지 않고, 52주 최고가(종가 기준)보다 60% 넘게 떨어지지 않은 종목이 후보입니다. 종합점수 + 0.25 × 안정성(둘 다 0~1로 계산)이 높은 순서로 5개를 고릅니다.'],
+  ['공격주', '안전주 후보가 아닌 종목 가운데 변동성이 그 시장의 중간값 이상이고 추세가 50 이상인 종목이 후보입니다. 종합점수 + 0.25 × 추세(둘 다 0~1로 계산)가 높은 순서로 5개를 고릅니다. 급등했거나 거래 자료가 1년이 안 되는 큰 회사도 들어갈 수 있습니다.'],
   ['두 목록 공통', '한 목록에 같은 업종은 2개, 같은 회사는 1개까지입니다. 직전 목록에 있던 종목은 후보 12위 안에 있는 동안 남습니다. 5개가 안 되면 조건을 하나씩 풉니다(안전주는 변동성, 하락 폭, 규모 순, 공격주는 추세, 변동성 순). 가격이나 시가총액을 확인한 종목이 지수의 60%보다 적은 시장은 직전 종목을 점수 없이 그대로 둡니다.'],
-  ['안전주의 뜻', '사이트가 붙인 이름이며, 손실이 나지 않는다는 뜻이 아닙니다. 안전주도 크게 떨어질 수 있습니다.'],
-  ['단기 급등·신규 상장', '단기 급등은 20일 수익률이 급등 기준을 넘은 종목, 신규 상장은 최근 13개월 동안 거래일이 240일보다 적은 종목에 붙입니다.'],
+  ['안전주의 뜻', '사이트가 붙인 이름이며, 손실이 나지 않는다는 뜻이 아닙니다. 안전주도 크게 떨어질 수 있고, 특히 KOSDAQ 안전주는 크게 출렁일 수 있습니다.'],
+  ['단기 급등·거래 자료 1년 미만', '단기 급등은 20일 수익률이 급등 기준을 넘은 종목, 거래 자료 1년 미만은 최근 13개월 동안 거래일이 240일보다 적은 종목에 붙입니다. 새로 상장했거나 다른 거래소로 옮긴 종목이 여기에 듭니다.'],
   ['수익률과 52주 최고가 대비', '5일·20일·60일은 거래일 수이며, 최근 종가를 그만큼 전 종가와 비교합니다. 52주 최고가 대비는 최근 250거래일의 가장 높은 종가와 비교합니다. 장중에는 그때까지의 가격을 씁니다.'],
   ['변동성', '최근 60거래일 하루 등락의 표준편차를 1년 기준으로 바꾼 값입니다. 클수록 가격이 크게 오르내립니다.'],
 ];
 
 // The pick lists in the current data. The page shows at most LIST_LIMIT picks of a list, highest 매력점수
 // first (src/template.html, TOP_LIMIT). The rules that choose the picks are in LIST_TERMS.
-const PICK_FORMAT = '형식: 이름 (티커) | 섹터 | 매력점수 (네 항목, 각 0~100) | 최근가격 | 1년 전 가격 (1년 변동률) | 수익률과 52주 최고가 대비 | 연환산 변동성, 시가총액, PER, PBR, 배당수익률 | 단기 급등·신규 상장 표시. 적지 않은 값은 모르는 값입니다. 최근가격의 기준일이나 받은 시각은 목록 제목에 한 번 적었고, 그와 다른 종목만 가격 옆에 적었습니다. 1년 변동률은 페이지에는 나오지 않습니다.';
-const PICK_ORDER = '종목은 아래 용어의 안전주·공격주 규칙으로 고르고, 목록 안에서는 페이지처럼 매력점수가 높은 순서로 적었습니다.';
+const PICK_FORMAT = '형식: 이름 (티커) | 섹터 | 매력점수 (네 항목, 각 0~100) | 최근가격 | 1년 전 가격 (1년 변동률, 페이지에는 없는 값) | 수익률과 52주 최고가 대비 | 연환산 변동성, 시가총액, PER(적자인 회사는 "적자"), PBR, 배당수익률 | 단기 급등·거래 자료 1년 미만 표시. 적지 않은 값은 모르는 값입니다. 최근가격의 기준일이나 받은 시각은 목록 제목에 한 번 적었고, 그와 다른 종목만 가격 옆에 적었습니다.';
+const PICK_RULES = '아래 용어의 안전주·공격주 규칙으로 골랐습니다.';
+const PICK_ORDER = '목록 안에서는 페이지처럼 매력점수가 높은 순서로 적었습니다.';
+// Said of a list that these rules did not choose in the last update, as on the page (notByRules in
+// src/template.html): fetchStockInfo.js keeps the earlier picks of a market that it could not rank, all without a
+// score, or takes some from the pools, and a file from before SCORE_VERSION was made by other rules.
+const SCORE_VERSION = 2;
+const NOT_BY_RULES = '아래 용어의 규칙으로 새로 고르고 점수를 매긴 것이 아니라, 이전 목록이나 임시 목록입니다.';
 
 // A pick's priceAsOf, as fetchStockInfo.js (attachPrices) writes it, is one of two kinds:
 // - The stamp of a daily bar, which names its trading session. Yahoo dates its Korean bars, and utils/kis.js
 //   (parseYmd) dates every KIS row, at midnight UTC of the session day (UTC_BAR_STAMP; 09:00 KST, so the UTC
 //   date is the Korean session date). Yahoo dates its US bars at the 09:30 New York open (14:30 UTC, or 13:30
-//   UTC in summer), which is how a US pick without a quote gets its price. A bar stamp is a market date
+//   UTC in summer), which is how a US pick without a quote gets its price. The last close of Naver's bars, which
+//   stands in when no price as new was found, is dated in these two ways too. A bar stamp is a market date
 //   however close it is to lastUpdated: a run that ends between 09:00 and 10:00 KST gets the bar of the
 //   Korean session in progress.
 // - Any other time is when a run fetched the price: a quote without a time of its own (the US quotes, or a
@@ -130,28 +141,28 @@ const CAVEATS = [
   {
     label: '매력점수의 자료',
     source: 'fetchStockInfo.js',
-    text: '일별 종가와 거래량, 시가총액, PER, PBR, 배당수익률, 목표주가, 외국인·기관 순매수는 네이버 증권 자료입니다. 종가는 실행마다, 재무 수치는 하루에 한 번쯤 새로 받습니다. 재무 수치를 받지 못하면 길게는 14일 전에 받은 값을 쓰고, 그것도 없으면 비워 두며 만들지 않습니다. 네이버의 국내 종가에는 시간 외 거래가 들어 있어, 국내 수익률이 공식 종가로 구한 값과 조금 다를 수 있습니다.',
+    text: '일별 종가와 거래량, 시가총액, PER, PBR, 배당수익률, 목표주가, 외국인·기관 순매수와 국내 종목의 업종은 네이버 증권 자료입니다. 종가는 실행마다, 재무 수치는 하루에 한 번쯤 새로 받습니다. 재무 수치를 받지 못하면 길게는 14일 전에 받은 값을 쓰고, 그것도 없으면 비워 두며 만들지 않습니다. 네이버의 국내 종가에는 시간 외 거래가 들어 있어, 국내 수익률이 공식 종가로 구한 값과 조금 다를 수 있습니다.',
   },
   {
     label: 'BTC 시세',
     source: 'fetchFxRates.js',
-    text: 'Yahoo BTC-USD 일봉을 원화로 환산한 값이 기본이고, 빠진 날은 Upbit KRW-BTC 일봉 종가로 채웁니다. 최근 값이 2일 넘게 없으면 Coindesk, 그래도 오래되었으면 Naver 시세로 보충합니다. 어떤 출처에도 없는 날은 보간한 추정값입니다.',
+    text: 'Yahoo BTC-USD 일봉을 원화로 환산한 값이 기본이고, 빠진 날은 Upbit 종가로 채웁니다. 최근 값이 2일 넘게 없으면 Coindesk, 그다음 네이버 시세를 씁니다. 어떤 출처에도 없는 날은 보간한 추정값입니다.',
   },
   {
     label: '환율',
     source: 'fetchFxRates.js',
-    text: '네이버 금융 환전 고시 환율이 기본입니다. 빈 값은 Korea Eximbank(USE_EXIM_FX_BACKUP=1이고 인증키가 있을 때), Frankfurter, exchangerate.host 순서로 채웁니다.',
+    text: '네이버 금융 환전 고시 환율이 기본이고, 빈 값은 한국수출입은행(쓸 수 있을 때), Frankfurter, exchangerate.host 순서로 채웁니다.',
   },
 ];
 
 // Values that follow the page (src/template.html): market order, list labels, the top 10 of each list,
-// up to 30 keywords, the AI category labels and the index codes of the FX ticker.
+// up to 30 keywords, the AI category labels and the entries of the FX file that are indexes.
 const MARKET_ORDER = ['KOSPI', 'KOSDAQ', 'S&P 500', 'NASDAQ 100'];
 const BUCKETS = [['safe', '안전주'], ['aggressive', '공격주']];
 const LIST_LIMIT = 10;
 const PAGE_KEYWORD_LIMIT = 30;
 const AI_CATEGORY_LABELS = new Map([['korean_market', '국내 증시'], ['new_york_market', '미국 증시']]);
-const FX_POINT_CODES = new Set(['SP500', 'KOSPI', 'KOSDAQ', 'NASDAQ100']);
+const FX_INDEX_CODES = new Set(['SP500', 'KOSPI', 'KOSDAQ', 'NASDAQ100']);
 const HANGUL = /[가-힣]/;
 // Limits of this file.
 const NEWS_LIMIT = 8;
@@ -414,7 +425,7 @@ function marketCapText(value, currency) {
 
 // Keys of an item's factors (the four parts of 매력점수) and flags, with their names on the page.
 const FACTOR_NAMES = [['trend', '추세'], ['value', '가치'], ['stability', '안정성'], ['attention', '관심도']];
-const FLAG_NAMES = [['hot', '단기 급등'], ['new', '신규 상장']];
+const FLAG_NAMES = [['hot', '단기 급등'], ['new', '거래 자료 1년 미만']];
 
 // " (추세 73, 가치 57, 안정성 78, 관심도 44)" with the known parts only, or '' when none is known.
 function factorsText(factors) {
@@ -464,12 +475,14 @@ function pickLine(item, { updatedAt, sharedNote = '', sectors = new Map() }) {
   const returns = [change('5일', item.ret5), change('20일', item.ret20)];
   if (isNumber(figures.ret60)) returns.push(`60일 ${signedPercent(figures.ret60, 1)}`);
   if (isNumber(figures.fromHigh)) returns.push(`52주 최고가 대비 ${signedPercent(figures.fromHigh, 1)}`);
-  // A PER or PBR of 0 or less is not a usable multiple, so it counts as unknown, as on the page.
+  // A PER or PBR of 0 or less is not a usable multiple, so it counts as unknown, as on the page. A company with a
+  // loss has no PER, and that is known.
   const measures = [];
   if (isPositive(figures.vol60)) measures.push(`변동성 ${formatNumber(figures.vol60, 1)}%`);
   const cap = isPositive(figures.marketCap) ? marketCapText(figures.marketCap, currency) : '';
   if (cap) measures.push(`시총 ${cap}`);
-  if (isPositive(figures.per)) measures.push(`PER ${formatNumber(figures.per, 2, 0)}`);
+  if (figures.loss === true) measures.push('적자');
+  else if (isPositive(figures.per)) measures.push(`PER ${formatNumber(figures.per, 2, 0)}`);
   if (isPositive(figures.pbr)) measures.push(`PBR ${formatNumber(figures.pbr, 2, 0)}`);
   if (isNumber(figures.dividendYield) && figures.dividendYield >= 0) measures.push(`배당 ${formatNumber(figures.dividendYield, 2, 0)}%`);
   const flags = Array.isArray(item.flags) ? item.flags : [];
@@ -519,37 +532,46 @@ function recommendationLines(root) {
   if (!present.some(market => BUCKETS.some(([bucket]) => Array.isArray(data[market][bucket])))) return null;
   const sectors = sectorNames(root);
   const trends = readJson(root, path.join('data', 'market-trends.json'));
-  const lists = [];
-  const sizes = [];
+  const lists = present.flatMap(market => BUCKETS.map(([bucket, label]) => {
+    const { total, shown } = shownPicks(data[market][bucket]);
+    // Whether the rules in LIST_TERMS chose the list: a market that could not be ranked has no scores.
+    const byRules = data.scoreVersion === SCORE_VERSION && shown.some(item => isNumber(item.score));
+    return { market, label, total, shown, byRules };
+  }));
+  const others = lists.filter(({ shown, byRules }) => shown.length && !byRules);
+  const allOthers = others.length > 0 && !lists.some(({ byRules }) => byRules);
+  const lines = [];
   for (const market of [...MARKET_ORDER, ...extraMarkets]) {
     // The page shows nothing for a market the file does not have. The bot is told so.
     if (!isMarket(market)) {
-      lists.push(`#### ${market}`, `- 이번 데이터에 ${market} 추천 목록이 없습니다.`);
+      lines.push(`#### ${market}`, `- 이번 데이터에 ${market} 추천 목록이 없습니다.`);
       continue;
     }
     const day = returnsDay(trends, market, data.lastUpdated);
-    for (const [bucket, label] of BUCKETS) {
-      const { total, shown } = shownPicks(data[market][bucket]);
+    for (const list of lists.filter(entry => entry.market === market)) {
+      const { label, total, shown } = list;
       const sharedNote = sharedPriceNote(shown, data.lastUpdated);
-      sizes.push(total);
       // The date of the returns is given when it is not the date of the prices.
       const returnsNote = day && shown.length && sharedNote !== ` (${day} 기준)` ? ` | 수익률 (${day} 기준)` : '';
-      lists.push(`#### ${oneLine(market)} ${label}${sharedNote ? ` | 최근가격${sharedNote}` : ''}${returnsNote}`);
-      if (!shown.length) lists.push('- 추천 종목이 없습니다');
-      lists.push(...shown.map(item => pickLine(item, { updatedAt: data.lastUpdated, sharedNote, sectors })));
-      if (total > shown.length) lists.push(`- (전체 ${total}개 중 상위 ${shown.length}개)`);
+      lines.push(`#### ${oneLine(market)} ${label}${sharedNote ? ` | 최근가격${sharedNote}` : ''}${returnsNote}`);
+      if (!shown.length) lines.push('- 추천 종목이 없습니다');
+      if (others.includes(list) && !allOthers) lines.push(`이 목록은 ${NOT_BY_RULES}`);
+      lines.push(...shown.map(item => pickLine(item, { updatedAt: data.lastUpdated, sharedNote, sectors })));
+      if (total > shown.length) lines.push(`- (전체 ${total}개 중 상위 ${shown.length}개)`);
     }
   }
   // The number of picks is said only when every list of the file has the same number.
+  const sizes = lists.map(({ total }) => total);
   const sameSize = sizes[0] > 0 && sizes.every(size => size === sizes[0]);
   const size = sameSize
     ? `페이지는 목록마다 최대 ${LIST_LIMIT}개를 보여 주며, 이번 데이터는 목록마다 ${sizes[0]}개입니다.`
     : `페이지는 목록마다 최대 ${LIST_LIMIT}개를 보여 줍니다.`;
+  const rules = allOthers ? `이번 목록은 모두 ${NOT_BY_RULES}` : `종목은 ${others.length ? '따로 적은 목록을 빼고 ' : ''}${PICK_RULES}`;
   return [
     `출처: recommendations.json, 갱신 ${stampText(data.lastUpdated)}.`,
     PICK_FORMAT,
-    `${size} ${PICK_ORDER}`,
-    ...lists,
+    `${size} ${rules} ${PICK_ORDER}`,
+    ...lines,
   ];
 }
 
@@ -624,15 +646,17 @@ function sectorLines(root) {
 function fxLines(root) {
   const data = readJson(root, path.join('stocks', 'fx_rates', 'fx_rates.json'));
   if (!isPlainObject(data) || !Array.isArray(data.items)) return null;
-  const lines = [`출처: stocks/fx_rates/fx_rates.json, 갱신 ${stampText(data.lastUpdated)}. 페이지 아래쪽 환율 띠에 나오는 값입니다.`];
-  const items = data.items.filter(isPlainObject).slice(0, FX_LIMIT);
+  const codeOf = (item) => oneLine(item.from).toUpperCase();
+  const all = data.items.filter(isPlainObject);
+  // The file has its own values of some indexes, which can be of another session than 주요 지수. They are left out,
+  // so that the bot never has two values for one index. The page's ticker shows the ones of 주요 지수 too.
+  const items = all.filter(item => !FX_INDEX_CODES.has(codeOf(item))).slice(0, FX_LIMIT);
+  const lines = [`출처: stocks/fx_rates/fx_rates.json, 갱신 ${stampText(data.lastUpdated)}. 페이지 아래쪽 환율 띠에 나오는 값입니다.`
+    + (all.some(item => FX_INDEX_CODES.has(codeOf(item))) ? ' 띠에 함께 나오는 지수는 위 주요 지수의 값입니다.' : '')];
   if (!items.length) lines.push('- 환율 데이터가 없습니다.');
   for (const item of items) {
-    const from = oneLine(item.from).toUpperCase();
-    const label = oneLine(item.label) || from || '이름 없음';
-    // Index entries carry index points in the krw field, as on the page.
-    const unit = FX_POINT_CODES.has(from) ? ' pt' : '원';
-    lines.push(`- ${label} = ${isNumber(item.krw) ? `${formatNumber(item.krw, 2, 0)}${unit}` : NO_DATA}`);
+    const label = oneLine(item.label) || codeOf(item) || '이름 없음';
+    lines.push(`- ${label} = ${isNumber(item.krw) ? `${formatNumber(item.krw, 2, 0)}원` : NO_DATA}`);
   }
   return lines;
 }
@@ -838,12 +862,20 @@ function currentDataBlock(root) {
   return [`## ${DATA_TITLE}\n${DATA_INTRO}`, ...parts].join('\n\n');
 }
 
-// Makes the text fit MAX_CHARS. The spaces around the "|" marks go first: with 40 picks that saves more than
-// 500 characters and loses no content. If that is not enough, whole lines are kept from the start while they
-// fit, and TOTAL_CUT_NOTE follows after a blank line.
+// A pick's line without the spaces after the commas of its figures. Its name and its sector stay as they are.
+function tightPickLine(line) {
+  const parts = line.split('|');
+  return [...parts.slice(0, 2), ...parts.slice(2).map(part => part.replaceAll(', ', ','))].join('|');
+}
+
+// Makes the text fit MAX_CHARS. Spaces that carry nothing go first: those around the "|" marks (more than 500
+// characters with 40 picks), then those between the figures of a pick (about 400). If that is not enough, whole
+// lines are kept from the start while they fit, and TOTAL_CUT_NOTE follows after a blank line.
 function fitTotal(text) {
   if (text.length <= MAX_CHARS) return text;
-  const tight = text.replaceAll(' | ', '|');
+  let tight = text.replaceAll(' | ', '|');
+  if (tight.length <= MAX_CHARS) return tight;
+  tight = tight.replace(/^- .*\|(?:매력점수|점수 없음).*$/gm, tightPickLine);
   if (tight.length <= MAX_CHARS) return tight;
   const room = MAX_CHARS - TOTAL_CUT_NOTE.length - 2; // the note and the newlines around it
   const kept = [];

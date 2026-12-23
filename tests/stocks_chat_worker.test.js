@@ -1064,14 +1064,22 @@ test('the prompt describes the page as it is: index trends, 업종 흐름, list 
   const prompt = buildStocksSystemPrompt({ ok: true, text: SITE_DATA });
   for (const part of [
     // 주요 지수 and 업종 흐름
-    'A small line under each index gives its 20-day change and how far it is from its 52-week high',
+    'A small line under each index gives its 20-day change and how far it is from its 52-week high (the highest close, not an intraday price; the same holds for the picks)',
     '업종 흐름 (최근 20일), under the index table', 'the median of each sector',
     // 포트폴리오 추천: up to 10 per list, shown by 매력점수, with the small line and the labels
     'up to 10 picks each (count the rows in SITE DATA)', 'highest 매력점수 first',
-    '추세, 가치, 안정성 and 관심도 (0-100 each)', '단기 급등 (a sharp rise over 20 sessions)', '신규 상장 (listed for less than about a year)',
+    '추세, 가치, 안정성 and 관심도 (0-100 each)', '단기 급등 (a sharp rise over 20 sessions)',
+    // a stock that moved to another exchange has a short history too, so the label never means only a new listing
+    '거래 자료 1년 미만 (less than about a year of trading data: newly listed, or moved to another exchange)',
+    'its PER (or 적자, for a company that makes a loss)', '적자 in the place of PER is known: the company makes a loss, so it has no PER',
     // 매력점수: what it is, in general
     'how a stock stands today against the other members of its own index', '추세 (price trend)', '가치 (price against earnings, book value and dividends)',
-    '안정성 (small price swings and size)', '관심도 (trading and search interest)', 'It is not a price forecast, a quality grade or a safety rating',
+    '안정성 (small price swings and size)', '관심도 (more trading than usual; for Korean stocks also searches and news)', 'It is not a price forecast, a quality grade or a safety rating',
+    '용어 says which score is the middle of an index: never call a score around it high',
+    // a list that the latest update could not choose
+    'When SITE DATA says that a list is 이전 목록이나 임시 목록, the site could not choose and score it in its latest update', 'do not explain them by these rules or by a score',
+    // the ticker has no index values of its own
+    "This ticker also repeats the S&P 500 and KOSPI values of 주요 지수",
     // 오늘의 키워드: AI-written theme phrases ordered by the model
     'up to 30 theme phrases that an AI model writes from recent market headlines', 'not how often a word appeared',
     // AI 선정 트렌드 추천: AI ideas, no 매수 고려 for a name only in that list
@@ -1090,7 +1098,9 @@ test('the prompt describes the page as it is: index trends, 업종 흐름, list 
     // the old rule refused 매수 고려 also to a name that is in both lists
     'never give them 매수 고려',
     // market caps are in the rows now
-    'SITE DATA has no market caps']) {
+    'SITE DATA has no market caps',
+    // the label of before
+    '신규 상장']) {
     assert.ok(!prompt.includes(wrong), wrong);
   }
 });
@@ -1116,8 +1126,9 @@ test('the prompt takes the formula, the weights and the list rules from SITE DAT
 test("the prompt calls 안전주 and 공격주 the site's labels, not risk ratings, and steers cautious users by each row's figures", () => {
   const prompt = buildStocksSystemPrompt({ ok: true, text: SITE_DATA });
   for (const part of [
-    '안전주: larger companies of the index, after leaving out recent surges, recent listings, the heaviest price swings and deep falls',
-    '공격주: other members with a strong trend and larger price moves',
+    '안전주: larger companies of the index, after leaving out recent surges, stocks with less than about a year of trading data, the heaviest price swings and deep falls',
+    '공격주: other members, taking first those with at least a middling trend and larger price moves',
+    'some of them still swing widely, above all in KOSDAQ',
     "Both names are the site's labels, not risk ratings", '안전주 can lose money too', "look at each row's 변동성",
     "Cautious or long-term users: choose by each row's own figures", 'a high 안정성, a low 변동성, a larger 시총 and smaller 5-day and 20-day moves',
     'mostly from 안전주', 'spread across markets and sectors', 'Say that the 안전주 label is not a risk rating',
