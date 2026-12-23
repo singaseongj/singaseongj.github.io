@@ -1,6 +1,6 @@
 # Stock News Summary (no-LLM)
 
-- Generated: **2026-12-23T23:21:25+09:00 (KST)**
+- Generated: **2026-12-24T07:38:45+09:00 (KST)**
 - Sources: recommendations.json, pools-metrics.json, data/news-features.json
 
 ## KOSDAQ
@@ -182,7 +182,7 @@
 **Amazon** (AMZN)
 
 - News (7d): **0**  — momentum: **none**, sentiment: **slightly positive (0.00)**
-- Returns: 5d **8.8%**, 20d **6.8%**; volatility (20d): **unknown**
+- Returns: 5d **9.2%**, 20d **8.3%**; volatility (20d): **unknown**
 - Earnings window (±10d): **No**
 - Sector: **Consumer Discretionary**
 - News search: https://www.google.com/search?q=Amazon
@@ -190,7 +190,7 @@
 **Amgen** (AMGN)
 
 - News (7d): **0**  — momentum: **none**, sentiment: **slightly positive (0.00)**
-- Returns: 5d **0.6%**, 20d **4.0%**; volatility (20d): **unknown**
+- Returns: 5d **1.5%**, 20d **-0.0%**; volatility (20d): **unknown**
 - Earnings window (±10d): **No**
 - Sector: **Health Care**
 - News search: https://www.google.com/search?q=Amgen
@@ -198,7 +198,7 @@
 **Automatic Data Processing** (ADP)
 
 - News (7d): **0**  — momentum: **none**, sentiment: **slightly positive (0.00)**
-- Returns: 5d **3.9%**, 20d **3.4%**; volatility (20d): **unknown**
+- Returns: 5d **2.5%**, 20d **0.6%**; volatility (20d): **unknown**
 - Earnings window (±10d): **No**
 - Sector: **Industrials**
 - News search: https://www.google.com/search?q=Automatic%20Data%20Processing
@@ -206,7 +206,7 @@
 **Linde plc** (LIN)
 
 - News (7d): **0**  — momentum: **none**, sentiment: **slightly positive (0.00)**
-- Returns: 5d **3.0%**, 20d **-2.8%**; volatility (20d): **unknown**
+- Returns: 5d **3.4%**, 20d **-2.4%**; volatility (20d): **unknown**
 - Earnings window (±10d): **No**
 - Sector: **Materials**
 - News search: https://www.google.com/search?q=Linde%20plc
@@ -214,7 +214,7 @@
 **Marriott International** (MAR)
 
 - News (7d): **0**  — momentum: **none**, sentiment: **slightly positive (0.00)**
-- Returns: 5d **0.6%**, 20d **-3.7%**; volatility (20d): **unknown**
+- Returns: 5d **0.8%**, 20d **-4.1%**; volatility (20d): **unknown**
 - Earnings window (±10d): **No**
 - Sector: **Consumer Discretionary**
 - News search: https://www.google.com/search?q=Marriott%20International
@@ -224,23 +224,15 @@
 **Broadcom** (AVGO)
 
 - News (7d): **0**  — momentum: **none**, sentiment: **slightly positive (0.00)**
-- Returns: 5d **11.1%**, 20d **24.0%**; volatility (20d): **unknown**
+- Returns: 5d **10.8%**, 20d **32.7%**; volatility (20d): **unknown**
 - Earnings window (±10d): **No**
 - Sector: **Information Technology**
 - News search: https://www.google.com/search?q=Broadcom
 
-**Cisco** (CSCO)
-
-- News (7d): **0**  — momentum: **none**, sentiment: **slightly positive (0.00)**
-- Returns: 5d **10.3%**, 20d **34.9%**; volatility (20d): **unknown**
-- Earnings window (±10d): **No**
-- Sector: **Information Technology**
-- News search: https://www.google.com/search?q=Cisco
-
 **Idexx Laboratories** (IDXX)
 
 - News (7d): **0**  — momentum: **none**, sentiment: **slightly positive (0.00)**
-- Returns: 5d **5.0%**, 20d **5.5%**; volatility (20d): **unknown**
+- Returns: 5d **3.6%**, 20d **1.7%**; volatility (20d): **unknown**
 - Earnings window (±10d): **No**
 - Sector: **Health Care**
 - News search: https://www.google.com/search?q=Idexx%20Laboratories
@@ -248,15 +240,23 @@
 **Medline Inc.** (MDLN)
 
 - News (7d): **0**  — momentum: **none**, sentiment: **slightly positive (0.00)**
-- Returns: 5d **0.4%**, 20d **7.3%**; volatility (20d): **unknown**
+- Returns: 5d **0.2%**, 20d **4.9%**; volatility (20d): **unknown**
 - Earnings window (±10d): **No**
 - Sector: **Health Care**
 - News search: https://www.google.com/search?q=Medline%20Inc.
 
+**NXP Semiconductors** (NXPI)
+
+- News (7d): **0**  — momentum: **none**, sentiment: **slightly positive (0.00)**
+- Returns: 5d **6.8%**, 20d **12.7%**; volatility (20d): **unknown**
+- Earnings window (±10d): **No**
+- Sector: **Information Technology**
+- News search: https://www.google.com/search?q=NXP%20Semiconductors
+
 **SpaceX** (SPCX)
 
 - News (7d): **0**  — momentum: **none**, sentiment: **slightly positive (0.00)**
-- Returns: 5d **0.7%**, 20d **12.8%**; volatility (20d): **unknown**
+- Returns: 5d **5.2%**, 20d **23.1%**; volatility (20d): **unknown**
 - Earnings window (±10d): **No**
 - Sector: **Communication Services**
 - News search: https://www.google.com/search?q=SpaceX
@@ -268,7 +268,7 @@
 **Berkshire Hathaway** (BRK.B)
 
 - News (7d): **0**  — momentum: **none**, sentiment: **slightly positive (0.00)**
-- Returns: 5d **5.4%**, 20d **2.1%**; volatility (20d): **unknown**
+- Returns: 5d **4.9%**, 20d **1.4%**; volatility (20d): **unknown**
 - Earnings window (±10d): **No**
 - Sector: **Financials**
 - News search: https://www.google.com/search?q=Berkshire%20Hathaway
@@ -276,7 +276,7 @@
 **General Dynamics** (GD)
 
 - News (7d): **0**  — momentum: **none**, sentiment: **slightly positive (0.00)**
-- Returns: 5d **4.0%**, 20d **8.8%**; volatility (20d): **unknown**
+- Returns: 5d **5.6%**, 20d **7.9%**; volatility (20d): **unknown**
 - Earnings window (±10d): **No**
 - Sector: **Industrials**
 - News search: https://www.google.com/search?q=General%20Dynamics
@@ -284,7 +284,7 @@
 **Verizon** (VZ)
 
 - News (7d): **0**  — momentum: **none**, sentiment: **slightly positive (0.00)**
-- Returns: 5d **5.5%**, 20d **8.5%**; volatility (20d): **unknown**
+- Returns: 5d **6.3%**, 20d **7.8%**; volatility (20d): **unknown**
 - Earnings window (±10d): **No**
 - Sector: **Communication Services**
 - News search: https://www.google.com/search?q=Verizon
@@ -292,7 +292,7 @@
 **Walt Disney Company (The)** (DIS)
 
 - News (7d): **0**  — momentum: **none**, sentiment: **slightly positive (0.00)**
-- Returns: 5d **1.9%**, 20d **9.9%**; volatility (20d): **unknown**
+- Returns: 5d **6.9%**, 20d **10.2%**; volatility (20d): **unknown**
 - Earnings window (±10d): **No**
 - Sector: **Communication Services**
 - News search: https://www.google.com/search?q=Walt%20Disney%20Company%20(The)
@@ -300,7 +300,7 @@
 **Welltower** (WELL)
 
 - News (7d): **0**  — momentum: **none**, sentiment: **slightly positive (0.00)**
-- Returns: 5d **2.9%**, 20d **7.3%**; volatility (20d): **unknown**
+- Returns: 5d **3.8%**, 20d **7.2%**; volatility (20d): **unknown**
 - Earnings window (±10d): **No**
 - Sector: **Real Estate**
 - News search: https://www.google.com/search?q=Welltower
@@ -310,7 +310,7 @@
 **Biogen** (BIIB)
 
 - News (7d): **0**  — momentum: **none**, sentiment: **slightly positive (0.00)**
-- Returns: 5d **1.3%**, 20d **16.2%**; volatility (20d): **unknown**
+- Returns: 5d **0.6%**, 20d **11.7%**; volatility (20d): **unknown**
 - Earnings window (±10d): **No**
 - Sector: **Health Care**
 - News search: https://www.google.com/search?q=Biogen
@@ -318,7 +318,7 @@
 **CDW Corporation** (CDW)
 
 - News (7d): **0**  — momentum: **none**, sentiment: **slightly positive (0.00)**
-- Returns: 5d **7.5%**, 20d **7.7%**; volatility (20d): **unknown**
+- Returns: 5d **6.4%**, 20d **12.6%**; volatility (20d): **unknown**
 - Earnings window (±10d): **No**
 - Sector: **Information Technology**
 - News search: https://www.google.com/search?q=CDW%20Corporation
@@ -326,7 +326,7 @@
 **Cheniere Energy** (LNG)
 
 - News (7d): **0**  — momentum: **none**, sentiment: **slightly positive (0.00)**
-- Returns: 5d **2.4%**, 20d **5.4%**; volatility (20d): **unknown**
+- Returns: 5d **2.8%**, 20d **4.5%**; volatility (20d): **unknown**
 - Earnings window (±10d): **No**
 - Sector: **Energy**
 - News search: https://www.google.com/search?q=Cheniere%20Energy
@@ -334,16 +334,16 @@
 **Comcast** (CMCSA)
 
 - News (7d): **0**  — momentum: **none**, sentiment: **slightly positive (0.00)**
-- Returns: 5d **4.4%**, 20d **8.9%**; volatility (20d): **unknown**
+- Returns: 5d **5.9%**, 20d **6.8%**; volatility (20d): **unknown**
 - Earnings window (±10d): **No**
 - Sector: **Communication Services**
 - News search: https://www.google.com/search?q=Comcast
 
-**International Business Machines Corporation** (IBM)
+**General Motors** (GM)
 
 - News (7d): **0**  — momentum: **none**, sentiment: **slightly positive (0.00)**
-- Returns: 5d **5.7%**, 20d **20.5%**; volatility (20d): **unknown**
+- Returns: 5d **9.8%**, 20d **10.1%**; volatility (20d): **unknown**
 - Earnings window (±10d): **No**
-- Sector: **Information Technology**
-- News search: https://www.google.com/search?q=International%20Business%20Machines%20Corporation
+- Sector: **Consumer Discretionary**
+- News search: https://www.google.com/search?q=General%20Motors
 
