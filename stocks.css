@@ -257,6 +257,20 @@ tr:hover {
   list-style: none;
 }
 
+/* The number stands in the left padding of its row, so what does not fit on the first line starts under the
+   name, and a long name wraps beside its number (1px less than the row, so rounding never moves it down). */
+.ai-selected-columns li {
+  padding-left: 2.15rem;
+}
+
+.ai-selected-columns .ai-rank {
+  margin-left: -2.15rem;
+}
+
+.ai-selected-columns .ai-company {
+  max-width: calc(100% - 1px);
+}
+
 .ai-rank {
   flex: 0 0 1.8rem;
   color: #111827;
