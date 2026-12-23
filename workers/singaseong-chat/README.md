@@ -51,7 +51,7 @@ The module then works like the student chat's handler, with a few changes:
    used up.
 5. Sends every user turn to OpenAI moderation (`omni-moderation-latest`) in one call (the endpoint takes a list).
    Self-harm in any of them answers with the crisis card; anything else flagged is blocked.
-6. Reads the site data (below) and asks the model (`gpt-6-luna`, reasoning effort `low`, up to 900
+6. Reads the site data (below) and asks the model (`gpt-6-luna`, reasoning effort `low`, up to 2000
    completion tokens, `store: false`, `prompt_cache_key: "stocks-chat"`). The system prompt is the fixed rules,
    then the site data, then the time in Seoul last, so the rules and the data form the same prefix on every
    question until the next publish and OpenAI's prompt cache can reuse it. The rules describe the page, say that
@@ -372,7 +372,7 @@ and they are the owner's choices, so the deploy needs no new variables:
 | `STOCKS_DAILY_LIMIT_PER_IP` | `100` |
 | `STOCKS_MAX_MESSAGE_CHARS` | `500` |
 | `STOCKS_MAX_HISTORY` | `8` |
-| `STOCKS_MAX_REPLY_TOKENS` | `900` (reasoning tokens count toward it) |
+| `STOCKS_MAX_REPLY_TOKENS` | `2000` (reasoning tokens count toward it) |
 | `STOCKS_CONTEXT_URL` | `https://singaseongj.github.io/data/chat-context.md` |
 
 A number that is not a positive number falls back to its default.
