@@ -189,6 +189,55 @@ test('a missing score is allowed', () => {
   assert.deepEqual(result.errors, []);
 });
 
+// A pick with the fields of scoreVersion 2, as fetchStockInfo.js writes it.
+const DETAILS = {
+  factors: { trend: 73, value: null, stability: 0, attention: 100 },
+  figures: { ret60: 12.3, fromHigh: -3.1, vol60: 40.2, marketCap: 2.1e13, per: null, forwardPer: 8.1, pbr: 0.9, dividendYield: 0, targetUpside: 12.5, sectorRet20: 8.8 },
+  flags: ['hot', 'new'],
+};
+// Errors of a file whose first pick has these fields.
+function errorsWith(fields, top = {}) {
+  const fixture = { ...validFixture(), ...top };
+  Object.assign(fixture.KOSPI.safe[0], fields);
+  return validateRecommendations(fixture).errors;
+}
+
+test('the parts, figures and flags of a pick are accepted, unknown ones as null, and may be missing', () => {
+  assert.deepEqual(errorsWith(DETAILS, { scoreVersion: 2 }), []);
+  assert.deepEqual(errorsWith({ factors: null, figures: null, flags: [] }), []);
+  assert.deepEqual(errorsWith({ figures: {}, flags: null }), []);
+  // scoreVersion is no market, and a file without it stays valid.
+  const withVersion = validateRecommendations({ ...validFixture(), scoreVersion: 2 });
+  assert.deepEqual(withVersion, validateRecommendations(validFixture()));
+});
+
+test('a part of the score must be a whole number from 0 to 100 or null', () => {
+  for (const value of [-1, 101, 50.5, '73', NaN, true, undefined]) {
+    const errors = errorsWith({ factors: { ...DETAILS.factors, trend: value } });
+    assert.equal(errors.length, 1, String(value));
+    assert.match(errors[0], /KOSPI\.safe\[0\] factors\.trend must be a whole number from 0 to 100 or null/);
+  }
+  for (const factors of [{ value: 1, stability: 2, attention: 3 }, { ...DETAILS.factors, luck: 7 }, [], 'x', 5]) {
+    assert.match(errorsWith({ factors })[0], /factors must be null or an object of trend, value, stability, attention/, JSON.stringify(factors));
+  }
+});
+
+test('a figure must be a finite number or null', () => {
+  for (const value of ['9.2', NaN, Infinity, {}, false]) {
+    assert.match(errorsWith({ figures: { ...DETAILS.figures, per: value } })[0], /figures\.per must be a finite number or null/, String(value));
+  }
+  for (const figures of [[1], 'x', 5]) assert.match(errorsWith({ figures })[0], /figures must be null or an object/);
+});
+
+test('only known flags are accepted', () => {
+  assert.match(errorsWith({ flags: ['hot', 'cheap'] })[0], /unknown flag "cheap"/);
+  for (const flags of ['hot', { hot: true }, 1]) assert.match(errorsWith({ flags })[0], /flags must be null or an array/);
+});
+
+test('scoreVersion must be a whole number of at least 1', () => {
+  for (const scoreVersion of [0, 1.5, '2', null, {}]) assert.match(errorsWith({}, { scoreVersion })[0], /scoreVersion must be a whole number/, JSON.stringify(scoreVersion));
+});
+
 test('a non-object top-level value is reported as a warning, not a market', () => {
   const fixture = validFixture();
   fixture.notes = 'free text';

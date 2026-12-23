@@ -59,9 +59,6 @@ jobs:
       FMP_KEY: ${{ secrets.FMP_KEY }}
       ALPHA_VANTAGE_KEY: ${{ secrets.ALPHA_VANTAGE_KEY }}
       FINNHUB_API_KEY: ${{ secrets.FINNHUB_API_KEY }}
-      # Finnhub requests allowed per run for market-cap lookups (fetchStockInfo.js).
-      # The default is 300, which takes too long for the step timeouts in CI.
-      MARKET_CAP_MAX_REQUESTS: "150"
       TWELVEDATA_API_KEY: ${{ secrets.TWELVEDATA_API_KEY }}
       NEWSDATA_API_KEY: ${{ secrets.NEWSDATA_API_KEY }}
       NEWSDATA_DATE_WINDOW_DAYS: 7
@@ -154,10 +151,11 @@ jobs:
       # removed redundant npm directory cache (setup-node already handles caching)
 
       # actions/cache saves an entry only when its key is new. The run_id suffix makes
-      # each run's key new, so every run saves its data/cache/market-caps.json. restore-keys
-      # restores the newest earlier entry with the same prefix.
+      # each run's key new, so every run saves its data/cache/fundamentals.json (the valuation
+      # figures of fetchStockInfo.js, which stand in for up to 14 days when Naver does not
+      # answer). restore-keys restores the newest earlier entry with the same prefix.
       # The key does not include package-lock.json: these are data caches, and a dependency
-      # change must not empty them (the market-cap cache takes several runs to refill).
+      # change must not empty them.
       - name: Cache pools data
         uses: actions/cache@v6
         with:
@@ -351,11 +349,11 @@ jobs:
           set -euo pipefail
           if [ -f fetchStockInfo.js ]; then
             # No --refresh-pools here, because we already ran buildPoolsTrendy.js
-            # fetchStockInfo has internal provider budgets/retries and can exceed 60s in CI.
-            # The Finnhub market-cap lookup is paced (--delay) and budgeted (MARKET_CAP_MAX_REQUESTS
-            # in the job env), so this step can take longer than before. The 420s timeout gives
-            # it room to finish without being killed by `timeout` (exit 124).
-            timeout 420 node fetchStockInfo.js --force --delay=120
+            # fetchStockInfo has internal provider budgets/retries and can exceed 60s in CI:
+            # about 2,000 requests to Naver on a cold cache (budget NAVER_BUDGET_MS, 150 s) and
+            # the prices of the picks. The 420s timeout gives it room to finish without being
+            # killed by `timeout` (exit 124).
+            timeout 420 node fetchStockInfo.js --force
           elif [ -f src/index.js ]; then
             echo "Running modular entry (src/index.js)"
             timeout 420 node src/index.js --force
@@ -634,6 +632,7 @@ jobs:
           paths=(
             data/market-news.json
             data/market-indexes.json
+            data/market-trends.json
             data/chat-context.md
             data/news-features.json
             data/naver-trends.json
