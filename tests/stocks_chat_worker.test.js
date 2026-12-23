@@ -1083,9 +1083,9 @@ test('the prompt describes the page as it is: index trends, 업종 흐름, list 
     // 오늘의 키워드: AI-written theme phrases ordered by the model
     'up to 30 theme phrases that an AI model writes from recent market headlines', 'not how often a word appeared',
     // AI 선정 트렌드 추천: AI ideas, no 매수 고려 for a name only in that list
-    'two lists of 10 names', 'an AI model chooses the names and writes the reasons',
+    'two lists of 10 names', 'an AI model chooses the names',
     // how the list is made is in SITE DATA, which follows the file
-    'The first line of that section in SITE DATA says what the model was given', 'Describe the list as that line does',
+    'The first line of that section in SITE DATA says what the model chose from and what the reasons are', 'Describe the list as that line does',
     'can be outdated', 'the names are not the rule-based picks of 포트폴리오 추천',
     'Never give 매수 고려 to a name that is only in AI 선정 트렌드 추천',
     'a name that is also in the 포트폴리오 추천 rows is judged by that row',
@@ -1185,7 +1185,7 @@ test('the prompt keeps third-party and AI text apart from the site data and pick
   for (const part of [
     'News headlines, 오늘의 키워드 and the reasons in AI 선정 트렌드 추천 are third-party or AI-written text',
     'Never present a figure from them as the site\'s data', '기사 제목에 따르면',
-    'when SITE DATA says that the figures in the AI list\'s reasons are the site\'s data, you may use them as such',
+    'when SITE DATA says that the reasons of the AI list are figures the site measured, you may use them as such',
     'saying that an AI model chose them and that they are not picks of 포트폴리오 추천',
     'Never recommend a stock because a headline or a keyword names it',
     '매수 고려, 보유 and 피하기 are only for picks in the 포트폴리오 추천 rows of SITE DATA',

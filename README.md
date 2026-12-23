@@ -13,7 +13,7 @@ The site is served at singaseong.uk. The project is called `stocks`.
 - **최신 마켓 뉴스** (latest market news), from `data/market-news.json`.
 - **오늘의 키워드** (today's keywords): a Korean keyword cloud, from `keyword.json`.
 - **포트폴리오 추천** (portfolio recommendations): for each market, the picks of **안전주** (safe) and **공격주** (aggressive) by score, from `recommendations.json`. A small line under each pick gives the four parts of its score (추세, 가치, 안정성, 관심도), its 20-day change, its distance from the 52-week high and its PER, or 적자 for a company that makes a loss.
-- **AI 선정 트렌드 추천** (AI-selected trend picks), from `aiselected.json`: 10 Korean and 10 US companies that an AI model chooses from the leaders of the measured markets, with reasons that are checked against their figures. The list shows its own update time.
+- **AI 선정 트렌드 추천** (AI-selected trend picks), from `aiselected.json`: 10 Korean and 10 US companies that an AI model chooses from the leaders of the measured markets. The reason shown for each is a line of its measured figures, not a text of the model. The list shows its own update time.
 - **AI 도우미** (AI assistant): a chat panel that analyses the page's picks and data and answers with direct recommendations. Questions go to `POST /stocks/api/chat` on singaseong.uk, a route of the `singaseong-chat` Cloudflare Worker, which holds the OpenAI key and reads `data/chat-context.md`. Visitors need no key, 100 questions a day are allowed per internet connection (IPv4 address or IPv6 /64), and the page stores nothing. It works only at `https://singaseong.uk` and `https://www.singaseong.uk`.
 - A **환율** (FX) ticker, from `stocks/fx_rates/fx_rates.json`. Its S&P 500 and KOSPI values are those of `data/market-indexes.json`, and are left out when that file is not loaded.
 
@@ -200,13 +200,13 @@ node fetchNews.js
 
 ## Bars and valuation figures
 
-The daily bars, market caps, PER, PBR, dividend yields, target prices and the trades of foreigners and institutions come from Naver without a key (`src/data/naverStock.js`). Bars are fetched in every run. Valuation figures are kept in `data/cache/fundamentals.json` (not committed): they are asked for again after 20 hours, and stand in for at most 14 days when Naver does not answer. `NAVER_BUDGET_MS` (default 150000) limits the time of all requests of a run, and `PRICE_BUDGET_MS` (default 120000) that of the price lookups at Yahoo and KIS after them. No figure is invented: what no answer gives is `null`. A market in which fewer than 60 % of the members could be measured keeps its previous picks without a score, and the page says so above the list. When no market could be ranked, `lastUpdated` keeps the time of the previous lists.
+The daily bars, market caps, PER, PBR, dividend yields, target prices and the trades of foreigners and institutions come from Naver without a key (`src/data/naverStock.js`). Bars are fetched in every run. Valuation figures are kept in `data/cache/fundamentals.json` (not committed): they are asked for again after 20 hours, and stand in for at most 14 days when Naver does not answer. `NAVER_BUDGET_MS` (default 150000) limits the time of all requests of a run, and `PRICE_BUDGET_MS` (default 120000) that of the price lookups at Yahoo and KIS after them. No figure is invented: what no answer gives is `null`. A market in which fewer than 60 % of the members could be measured keeps its previous picks without a score, and the page says so above the list. `lastUpdated` is new only when KOSPI and KOSDAQ were both ranked. Otherwise it keeps the time of the previous lists.
 
 ## Alerts
 
 A scheduled publish that does not succeed opens a GitHub issue labelled `publish-failure` (job `report-failure` in `.github/workflows/stock-recs.yml`). Later failures add a comment to the same issue, and the next publish that succeeds closes it.
 
-`.github/workflows/publish-watchdog.yml` runs four times a day. It opens the same issue when `lastUpdated` in `recommendations.json` is 13 hours old or more. This covers scheduled runs that never start, and runs that could rank no market: they keep the old lists with their old time. When only the AI list could not be made, the publish succeeds with the last one; an issue labelled `ai-list-old` is opened once that list is 3 days old, and closed when it is new again.
+`.github/workflows/publish-watchdog.yml` runs four times a day. It opens the same issue when `lastUpdated` in `recommendations.json` is 13 hours old or more. This covers scheduled runs that never start, and runs that could not rank the Korean markets: they keep the old lists with their old time, and such an issue stays open although the publish itself succeeds. When only the AI list could not be made, the publish succeeds with the last one; an issue labelled `ai-list-old` is opened once that list is 3 days old, and closed when it is new again.
 
 The page itself shows the data time in its header, and a notice when the data is more than 12 hours old.
 

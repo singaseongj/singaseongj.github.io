@@ -6,15 +6,13 @@
  *
  * The companies come from data/market-trends.json, which fetchStockInfo.js writes in the same
  * publish: the leaders of each market with their figures, and the moves of the sectors. An AI
- * model gets these facts and the newest headlines, chooses 10 leaders for each side, ranks
- * them and writes the reasons. It brings no knowledge of its own into the file:
+ * model gets these facts and the newest headlines, chooses 10 leaders for each side and ranks
+ * them. It answers with tickers, and brings nothing else into the file:
  *   - A pick must be one of the leaders. Its name, ticker and market are taken from our data.
- *   - A reason may only repeat the company's own figures and the move of its sector
- *     (reasonProblem in src/data/leaderReasons.js). Any other reason, and one that quotes a
- *     headline, is replaced by one made of the figures.
+ *   - The reason is a line of the company's measured figures (reasonOf in
+ *     src/data/leaderReasons.js), never a text of the model.
  *   - Fewer than 10 usable picks are filled up from the leaders in order.
- * Headlines and names are data for the model, never instructions, and nothing the model
- * writes reaches the file without the checks.
+ * Headlines and names are data for the model, never instructions.
  *
  * When the market data is missing, stale or older than MAX_AGE_MS, or fewer than half of the
  * companies of a list are the model's choice, the script exits with 1 and aiselected.json
@@ -29,7 +27,7 @@ import { readFile, writeFile, rename } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  checkedReason, factsOf, leadersOf, plainReason, plainTicker, sectorEntryFact,
+  factsOf, leadersOf, plainTicker, reasonOf, sectorEntryFact,
 } from './src/data/leaderReasons.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
@@ -64,18 +62,12 @@ const TASK_PROMPT = `Choose ${PICKS} companies for korean_market and ${PICKS} fo
 Rules
 - Choose only companies that are in the data of that side, and name them by their ticker. Never choose a company twice.
 - Mix the two markets of a side: at least ${MIN_PER_MARKET} companies from each.
-- The headlines may help you to choose. Never quote or mention them in a reason.
-- reason_trendy is one line of Korean with at most 70 characters: two to four facts of that company, written as they stand there, with period and sign, joined by commas. The fact about its 업종 stands alone after a comma.
-- You may add only these words, for the company's own figures: 상승, 하락, 강세, 약세, 흐름, 최근, 반등 (a rise after a fall), 모두 (5일, 20일 and 60일 all rose), 근접 (right after its 52주 최고가 figure, when that is -5% or better), 급등 (for 5일 +10% or more, or when 단기 급등 is one of its facts).
-- Call a 업종 강세 only where its fact does.
-- Nothing else goes into a reason: no cause, no opinion, no comparison, no advice to buy or sell, no forecast, and no figure that is not a fact of that company. A reason that breaks this is thrown away.
-
-Good: "20일 +12.3%, 60일 +30.1%로 강세, 조선 업종 강세(20일 +8.8%)"
-Good: "60일 +30.1% 상승, 52주 최고가 대비 -1.4%로 근접"
-Bad: "수주 기대로 20일 +12.3%", because the cause is not a fact in the data
+- Look at all facts of a company: its moves over 5, 20 and 60 days, its distance from the 52-week high (52주 최고가), its PER, the move of its sector (업종), and whether it is marked as a surge (단기 급등).
+- The headlines of the day may help you to choose.
+- Answer with the tickers only. Write no reasons and no other text.
 
 Answer format
-{"korean_market":[{"ticker":"","reason_trendy":""}],"new_york_market":[{"ticker":"","reason_trendy":""}]}`;
+{"korean_market":["ticker 1","ticker 2"],"new_york_market":["ticker 1","ticker 2"]}`;
 
 // Runs of white space, line breaks and control characters become one space. Invisible format
 // characters are dropped, because they could hide a word from the checks.
@@ -163,19 +155,17 @@ function listFor(side, answer, companies, log) {
   const chosen = [];
   const notes = [];
   for (const pick of answer) {
-    const ticker = plainTicker(pick?.ticker);
+    const ticker = plainTicker(isObject(pick) ? pick.ticker : pick);
     const company = companies.find(entry => entry.ticker === ticker);
     let problem = null;
     if (!company) problem = 'is not one of the leaders';
-    else if (chosen.some(entry => entry.company === company)) problem = 'was chosen before';
-    else if (!keepsMix(chosen.map(entry => entry.company), company, marketNames)) problem = 'would leave too little room for the other market';
+    else if (chosen.includes(company)) problem = 'was chosen before';
+    else if (!keepsMix(chosen, company, marketNames)) problem = 'would leave too little room for the other market';
     if (problem) {
       notes.push(`${JSON.stringify(ticker.slice(0, 20))} ${problem}`);
       continue;
     }
-    const { reason, problem: wrong } = checkedReason(pick.reason_trendy, company);
-    if (wrong) notes.push(`reason of ${ticker} replaced: ${wrong}`);
-    chosen.push({ company, reason });
+    chosen.push(company);
     if (chosen.length === PICKS) break;
   }
   const picked = chosen.length;
@@ -184,21 +174,21 @@ function listFor(side, answer, companies, log) {
   for (const mixed of [true, false]) {
     for (const company of companies) {
       if (chosen.length === PICKS) break;
-      if (chosen.some(entry => entry.company === company)) continue;
-      if (mixed && !keepsMix(chosen.map(entry => entry.company), company, marketNames)) continue;
-      chosen.push({ company, reason: plainReason(company) });
+      if (chosen.includes(company)) continue;
+      if (mixed && !keepsMix(chosen, company, marketNames)) continue;
+      chosen.push(company);
     }
   }
   log(`${side}: ${picked} of ${PICKS} companies chosen by the model, ${PICKS - picked} filled up from the leaders`);
   for (const note of notes) log(`${side}: ${note}`);
   return {
     picked,
-    items: chosen.map(({ company, reason }, index) => ({
+    items: chosen.map((company, index) => ({
       rank: index + 1,
       company_name: company.name,
       ticker: company.ticker,
       exchange: company.market,
-      reason_trendy: reason,
+      reason_trendy: reasonOf(company),
     })),
   };
 }

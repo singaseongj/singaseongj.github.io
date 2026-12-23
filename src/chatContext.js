@@ -111,8 +111,8 @@ const NOT_BY_RULES = '아래 용어의 규칙으로 새로 고르고 점수를 �
 //   Korean session in progress.
 // - Any other time is when a run fetched the price: a quote without a time of its own (the US quotes, or a
 //   KIS answer without a date) is stamped with the time it was fetched. The run that writes the file fetches
-//   it within FETCH_TIME_WINDOW_MS of lastUpdated, or later when it could rank nothing: lastUpdated is the time
-//   of the lists, and such a run keeps the old one with the old picks. A fetch time more than that before lastUpdated belongs to a price
+//   it within FETCH_TIME_WINDOW_MS of lastUpdated, or later when it could not rank the Korean markets: lastUpdated
+//   is the time of their lists, and such a run keeps the old one with the old picks. A fetch time more than that before lastUpdated belongs to a price
 //   kept from an earlier update: lastGoodPriceFields carries the previous price with its own priceAsOf when
 //   a run finds no price for a pick.
 const FETCH_TIME_WINDOW_MS = 60 * 60 * 1000;
@@ -121,12 +121,12 @@ const US_OPEN_STAMP = /T1[34]:30:00(?:\.0+)?Z$/;
 
 // The AI 선정 list, checked against airecommendations.js and stock-recs.yml. The file says how it was made:
 // - basis "market-data": the model chooses from the leaders of data/market-trends.json and gets the newest
-//   headlines. A reason that says more than the company's figures and the move of its sector is replaced by one
-//   made of them (src/data/leaderReasons.js), so every figure in a reason is the site's.
+//   headlines. The reasons are not its text: the script writes them from the measured figures (reasonOf in
+//   src/data/leaderReasons.js).
 // - no basis (files up to December 2026): the model was asked through plain chat/completions, with no web
 //   search, prices, news or scores, for "currently trendy" companies.
 const aiMemoryIntro = (model) => `출처: aiselected.json. 갱신 때마다 AI 모델${model}에게 인터넷 검색이나 시세 없이 '요즘 화제인 종목'을 물어 받은 목록입니다. 이름과 이유는 모델의 학습 지식이라 지금 상황과 다를 수 있고(옛 회사명이 나오기도 함), 갱신마다 크게 바뀝니다. 사이트의 시세·뉴스·매력점수로 고른 것이 아닙니다.`;
-const aiMarketIntro = (model, updatedAt) => `출처: aiselected.json, 갱신 ${stampText(updatedAt)}. 사이트가 잰 추세 상위 종목 가운데 AI 모델${model}이 고른 목록입니다. 이유의 수치는 사이트 자료입니다. 안전주·공격주 규칙으로 고른 것이 아니며, 단기 급등한 종목이 있을 수 있습니다.`;
+const aiMarketIntro = (model, updatedAt) => `출처: aiselected.json, 갱신 ${stampText(updatedAt)}. 사이트가 잰 추세 상위 종목 가운데 AI 모델${model}이 고른 목록입니다. 이유는 AI가 쓴 글이 아니라 사이트가 잰 수치입니다. 안전주·공격주 규칙으로 고른 것이 아니며, 단기 급등한 종목이 있을 수 있습니다.`;
 
 // The keywords, checked against src/news/marketKeywords.cjs and src/keywordCloud.js: an AI model writes
 // theme phrases from recent headlines (the newest run's first) and stores them without weights, so the
