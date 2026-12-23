@@ -5,7 +5,7 @@
 // (src/scoring/attractiveness.js), and then adds the prices of the picks (attachPrices).
 // A market that cannot be ranked keeps the picks of the previous file without a score, and so does
 // every market when the run fails (keptLists). Only a market without earlier picks takes some from the
-// pools (rotateFromPools).
+// pools (rotateFromPools). lastUpdated is the time of the lists: a run that ranked nothing leaves it as it was.
 //
 // Other programs read recommendations.json: never rename or remove a field, or change what it means.
 //
@@ -1715,8 +1715,8 @@ const lastClosesOf = tables => new Map(Object.entries(tables).flatMap(([market, 
   .filter(row => row.close !== null)
   .map(row => [row.ticker, { close: row.close, day: row.day, country: MARKETS[market].country }])));
 
-// Measures the markets, picks the lists and adds the prices of the picks.
-async function buildRecommendations() {
+// Measures the markets, picks the lists and adds the prices of the picks. previous is the previous file.
+async function buildRecommendations(previous) {
   const client = createNaverClient();
   const fundamentals = await readFundamentals();
   const tables = await buildMarketTables(await loadMembers(MEMBERS_DIR), { client, cache: fundamentals, attentionOf });
@@ -1729,7 +1729,7 @@ async function buildRecommendations() {
   }
 
   const cache = await loadCache();
-  const { data, trends } = await recommendFromTables(tables, await loadJsonSafe(OUT_FILE), {
+  const { data, trends } = await recommendFromTables(tables, previous, {
     searchUrlOf: name => fetchSearchUrl(name, cache),
     loadPoolsFor: loadPools,
   });
@@ -1746,13 +1746,15 @@ async function addPrices(data, cache, options) {
   }
 }
 
-// The output file: the markets in name order, the score version (none when undefined) and the time of
-// this run.
-function recommendationsFile(data, scoreVersion) {
+// The output file: the markets in name order, the score version (none when undefined) and the time of the
+// lists. A run that ranked nothing keeps the time of the previous file. Its picks are not new, and by an old
+// time the page, publish-watchdog.yml and other readers can tell.
+function recommendationsFile(data, scoreVersion, previous) {
   const markets = sortData(data);
   pruneEmptyMarkets(markets);
   if (totalCount(markets) === 0) throw new Error('No recommendations produced (all markets empty)');
-  return { ...markets, scoreVersion, lastUpdated: nowKSTISO() };
+  const isRanked = picksOf(markets).some(pick => pick.score !== null);
+  return { ...markets, scoreVersion, lastUpdated: (isRanked ? null : previous?.lastUpdated) ?? nowKSTISO() };
 }
 
 async function writeTrends(trends, lastUpdated) {
@@ -1783,21 +1785,22 @@ async function main() {
     }
   }
 
+  const previous = await loadJsonSafe(OUT_FILE);
   let out;
   let trends = {};
   try {
-    const built = await buildRecommendations();
-    out = recommendationsFile(built.data, SCORE_VERSION);
+    const built = await buildRecommendations(previous);
+    out = recommendationsFile(built.data, SCORE_VERSION, previous);
     trends = built.trends;
   } catch (e) {
     console.warn('[FETCH ERROR]:', e?.message || e);
-    const kept = await keptLists(await loadJsonSafe(OUT_FILE), { loadPoolsFor: loadPools });
+    const kept = await keptLists(previous, { loadPoolsFor: loadPools });
     await addPrices(kept.data, await loadCache());
-    out = recommendationsFile(kept.data, kept.scoreVersion);
+    out = recommendationsFile(kept.data, kept.scoreVersion, previous);
     console.log('[FALLBACK] Nothing could be ranked: the previous picks stay, without a score');
   }
   await writeAtomically(OUT_FILE, JSON.stringify(out, null, 2));
-  console.log(`[SUCCESS] Wrote recommendations at ${out.lastUpdated}`);
+  console.log(`[SUCCESS] Wrote recommendations of ${out.lastUpdated}`);
   await writeTrends(trends, out.lastUpdated);
 }
 

@@ -214,7 +214,9 @@ test('when Naver does not answer, every market keeps its picks with fresh prices
   const previous = previousFile();
   const { recommendations, trends, log } = run({ 'recommendations.json': previous, 'data/market-trends.json': LAST_TRENDS, 'pools.json': POOLS }, { STAND_IN_NAVER: 'down' });
   assertKeptPicks(recommendations, previous);
-  assert.deepEqual(trends.markets, { KOSPI: { session: '2026-12-22', measured: 199, stale: true } });
+  // The time of the lists, not of the run: the page, the watchdog and other readers can tell that the picks are not new.
+  assert.equal(recommendations.lastUpdated, previous.lastUpdated);
+  assert.deepEqual([trends.lastUpdated, trends.markets], [previous.lastUpdated, { KOSPI: { session: '2026-12-22', measured: 199, stale: true } }]);
   assert.match(log, /30 requests to api\.stock\.naver\.com failed in a row; what is left counts as unknown/);
   assert.match(log, /S&P 500: only 0 of \d+ members have current bars; the previous picks are kept without a score/);
 });
@@ -225,6 +227,7 @@ test('when the run itself fails, every market keeps its picks too: no other name
   assert.match(log, /\[FETCH ERROR\]: unreadable bar/);
   assert.match(log, /\[FALLBACK\] Nothing could be ranked: the previous picks stay, without a score/);
   assertKeptPicks(recommendations, previous);
+  assert.equal(recommendations.lastUpdated, previous.lastUpdated);
   assert.equal(recommendations.scoreVersion, 2, 'the next run holds on to the picks as it would have done');
   assert.deepEqual(trends.markets, { KOSPI: { session: '2026-12-22', measured: 199, stale: true } });
 });
