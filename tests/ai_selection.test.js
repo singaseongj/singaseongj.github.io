@@ -171,7 +171,23 @@ test('factsOf writes every known figure with its period and sign', () => {
   // The last close is the highest of the year. US sectors have their Korean names.
   assert.deepEqual(factsOf(company('IDXX')), ['5일 +5.0%', '20일 +5.5%', '60일 +37.0%', '52주 신고가', 'PER 48.7배', '헬스케어 업종 20일 +4.0%']);
   const edge = leadersOf({ KOSPI: { leaders: [leader('회사', '1.KS', null, -0.04, 0.04, -7.25, -60, -3, ['new'])] } }, ['KOSPI'])[0];
-  assert.deepEqual(factsOf(edge), ['5일 0.0%', '20일 0.0%', '60일 -7.2%', '52주 최고가 대비 -60.0%', '신규 상장']);
+  assert.deepEqual(factsOf(edge), ['5일 0.0%', '20일 0.0%', '60일 -7.2%', '52주 최고가 대비 -60.0%', '거래 자료 1년 미만']);
+});
+
+test('the label of a stock with less than a year of trading data passes the check as it is written, for such a stock only', () => {
+  const stock = (flags) => leadersOf({ KOSPI: { leaders: [leader('회사', '1.KS', '금융', 1, 23.2, 40, -5, 12, flags)], sectors: [{ name: '금융', members: 5, ret20: 3, ret60: 1 }] } }, ['KOSPI'])[0];
+  const short = stock(['new']);
+  const facts = factsOf(short).slice(-3).join(', ');
+  assert.equal(facts, 'PER 12.0배, 금융 업종 20일 +3.0%, 거래 자료 1년 미만');
+  assert.equal(reasonProblem(facts, short), null, facts);
+  for (const reason of ['20일 +23.2%, 거래 자료 1년 미만', '거래자료 1년 미만, 20일 +23.2%', '20일 +23.2% 상승, 거래 자료 1년 미만입니다']) {
+    assert.equal(reasonProblem(reason, short), null, reason);
+    assert.notEqual(reasonProblem(reason, stock([])), null, reason);
+  }
+  // It is no figure of its own, no fact about the sector, and never "newly listed": the stock may have moved from another exchange.
+  for (const reason of ['거래 자료 1년 미만', '20일 +23.2%, 금융 업종 거래 자료 1년 미만', '20일 +23.2%, 거래 자료 2년 미만', '20일 +23.2%, 거래 자료', '신규 상장, 20일 +23.2%', '20일 +23.2%, 상장 1년 미만']) {
+    assert.notEqual(reasonProblem(reason, short), null, reason);
+  }
 });
 
 test('plainReason states the figures, and passes the check that it stands in for', () => {
@@ -261,6 +277,7 @@ test('reasonProblem refuses a figure that is not the company\'s, with its period
     ['307950', '52주 신고가, 20일 +27.4%'],
     ['IDXX', '헬스케어 업종 52주 신고가, 60일 +37.0%'], // the company is at its high, not the sector
     ['028050', '신규 상장, 20일 +23.2%'],
+    ['028050', '거래 자료 1년 미만, 20일 +23.2%'],
     ['437730', '20일 +30.7%, 60일 +51.4% 모두 상승'], // the 5 days are not
     ['028050', '5일 연속 상승, 20일 +23.2%'],
     ['028050', '주가 2배, 20일 +23.2%'],

@@ -140,6 +140,10 @@ export function sectorEntryFact(entry) {
   return name && numberOrNull(entry.ret20) !== null ? sectorFact({ name: sectorName(name), returns: { 20: entry.ret20 } }) : null;
 }
 
+// The label of a stock with less than a year of trading data, as on the page. Such a stock was listed
+// recently or moved to another exchange, so no text says that it is newly listed.
+const SHORT_HISTORY = '거래 자료 1년 미만';
+
 // The last close is the highest of the last 52 weeks.
 const isNewHigh = ({ fromHigh }) => fromHigh !== null && fromHigh > -0.05;
 
@@ -152,7 +156,7 @@ export function factsOf(company) {
   if (per !== null) facts.push(`PER ${per.toFixed(1)}배`);
   if (sector) facts.push(sectorFact(sector));
   if (flags.includes('hot')) facts.push('단기 급등');
-  if (flags.includes('new')) facts.push('신규 상장');
+  if (flags.includes('new')) facts.push(SHORT_HISTORY);
   return facts;
 }
 
@@ -201,10 +205,9 @@ const WORDS = [
     known(returns).every(value => value > 0) || known(returns).every(value => value < 0)
   )),
   word('함께|동반|나란히', ({ company: { returns, sector } }) => sector !== null && returns[20] * sector.returns[20] > 0),
-  // These three are known for the company only, not for its sector.
+  // These two are known for the company only, not for its sector.
   word('신고가', ({ subject, company }) => subject === company && isNewHigh(company)),
   word('최고가|고점|근접|부근', ({ subject, company }) => subject === company && company.fromHigh !== null && company.fromHigh >= -5),
-  word('신규|상장', ({ subject, company }) => subject === company && company.flags.includes('new')),
   word('보도|뉴스|기사|소식|제목', ({ quoted }) => quoted),
   word('업종|섹터|최근|단기|주가|종가|수익률|등락률|거래일|기준|흐름|모습|수준|기록|가운데|속|중|후|뒤|이후'),
   word('또한|그리고|및|반면|다만|하지만|있|보이|보인|보임|보여|보였'),
@@ -216,6 +219,7 @@ const NUMBER = '([+-]?)\\s*(\\d+(?:\\.\\d+)?)\\s*';
 const RETURN = new RegExp(`^(5|20|60)\\s*(?:거래)?일\\s*(?:간|동안|수익률|등락률|기준)?(?:은|는|이)?[\\s(]*${NUMBER}%`);
 const FROM_HIGH = new RegExp(`^(?:52주\\s*)?(?:최고가|고점)\\s*대비\\s*${NUMBER}%`);
 const PER = new RegExp(`^PER(?:은|는|이)?\\s*${NUMBER}배`, 'i');
+const HISTORY = new RegExp(`^${SHORT_HISTORY.replaceAll(' ', '\\s*')}`);
 const FALLING = /^\s*(?:하락|내렸|내린|내려|약세|급락)/;
 
 // True when a figure in the text is `actual`: equal at the decimals it is written with, and
@@ -264,6 +268,11 @@ function readClause(clause, company, quoted) {
       const actual = match[0].toUpperCase().startsWith('PER') ? company.per : company.fromHigh;
       if (aboutSector || !isFigure(match[1], match[2], actual, rest)) return { problem: `"${match[0]}" is not a figure of its own` };
       facts += 1;
+      continue;
+    }
+    match = take(HISTORY);
+    if (match) {
+      if (aboutSector || !company.flags.includes('new')) return { problem: `"${match[0]}" does not fit its figures` };
       continue;
     }
     take(/^52주\s*(?=신고가|최고가|고점)/);
