@@ -3,7 +3,11 @@
 // data/market-trends.json. Every run measures all members of the KOSPI 200, the KOSDAQ list, the
 // NASDAQ 100 and the S&P 500 (src/data/marketTable.js), scores them and picks the lists
 // (src/scoring/attractiveness.js), and then adds the prices of the picks (attachPrices).
-// When that fails, the lists are rotated from the pools without a score (rotateFromPools).
+// A market that cannot be ranked keeps the picks of the previous file without a score, and so does
+// every market when the run fails (keptLists). Only a market without earlier picks takes some from the
+// pools (rotateFromPools).
+//
+// Other programs read recommendations.json: never rename or remove a field, or change what it means.
 //
 //   node fetchStockInfo.js [--force] [--skip-fresh] [--refresh-pools]
 //
@@ -25,9 +29,9 @@ import { nowKSTISO } from './utils/time.js';
 import { measureSeries, nearestPricedBarIndex, sanitizeReturn } from './src/data/candleMetrics.js';
 import { getCandles } from './src/data/candles.js';
 import { fetchByTickers } from './src/data/quotes.js';
-import { createNaverClient, readFundamentals, writeFundamentals } from './src/data/naverStock.js';
+import { budgetSetting, createNaverClient, exchangeClock, readFundamentals, sessionOpen, writeFundamentals } from './src/data/naverStock.js';
 import { MARKETS, buildMarketTables, loadMembers, marketTrends } from './src/data/marketTable.js';
-import { MARKET_RULES, SCORE_VERSION, coverageProblem, scoreMembers, selectLists } from './src/scoring/attractiveness.js';
+import { LIST_SIZE, MARKET_RULES, SCORE_VERSION, coverageProblem, scoreMembers, selectLists } from './src/scoring/attractiveness.js';
 import {
   hasKisCredentials,
   fetchDomesticPriceOnDate,
@@ -184,12 +188,13 @@ let consecutive429 = 0;
 const FETCH_TIMEOUT_MS = 20_000;
 const RETRYABLE_HTTP_STATUS = new Set([429, 500, 502, 503, 504]);
 
-async function fetchWithRetry(url, options = {}, { retries = 3, base = 800, jitter = true } = {}) {
+// msLeft gives the time that all tries together may still take.
+async function fetchWithRetry(url, options = {}, { retries = 3, base = 800, jitter = true, msLeft = () => Infinity } = {}) {
   let lastErr;
   for (let attempt = 0; attempt <= retries; attempt++) {
     let res;
     try {
-      res = await fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS), ...options });
+      res = await fetch(url, { signal: AbortSignal.timeout(Math.max(1, Math.min(FETCH_TIMEOUT_MS, msLeft()))), ...options });
     } catch (e) {
       lastErr = e; // network error or timeout: retryable
     }
@@ -202,11 +207,43 @@ async function fetchWithRetry(url, options = {}, { retries = 3, base = 800, jitt
     }
     if (attempt < retries) {
       const backoff = base * Math.pow(2, attempt) + (jitter ? Math.floor(Math.random() * base) : 0);
+      if (backoff >= msLeft()) break;
       console.log(`[RETRY] ${attempt + 1}/${retries} after ${backoff}ms`);
       await sleep(backoff);
     }
   }
   throw lastErr;
+}
+
+/**
+ * The time that the price lookups of a run may take together: PRICE_BUDGET_MS, or 120 seconds. The lists
+ * are written after them, and the publish job gives the whole script 420 seconds.
+ * msLeft() is the time left, and spent() is true once nothing more may be asked. wait(work) waits for
+ * work() until it is done or the time is up, whichever comes first.
+ */
+export function createPriceBudget(ms = budgetSetting('PRICE_BUDGET_MS', 120_000)) {
+  const end = Date.now() + ms;
+  let reported = false;
+  const msLeft = () => Math.max(0, end - Date.now());
+  return {
+    msLeft,
+    spent() {
+      if (msLeft() > 0) return false;
+      if (!reported) console.warn(`[PRICE] the budget of ${Math.round(ms / 1000)} s is used up; the lookups that are left are skipped`);
+      reported = true;
+      return true;
+    },
+    async wait(work) {
+      if (this.spent()) return;
+      let timer;
+      const timeUp = new Promise(resolve => { timer = setTimeout(resolve, msLeft()); });
+      try {
+        await Promise.race([work(), timeUp]);
+      } finally {
+        clearTimeout(timer);
+      }
+    },
+  };
 }
 
 function noteStatus(err) {
@@ -220,7 +257,7 @@ function noteStatus(err) {
   }
 }
 
-function createKisGuard(label = 'KIS') {
+function createKisGuard(label, priceBudget) {
   const start = Date.now();
   let errors = 0;
   let aborted = false;
@@ -228,7 +265,7 @@ function createKisGuard(label = 'KIS') {
   const maxErrors = Number.isFinite(KIS_MAX_ERRORS) ? KIS_MAX_ERRORS : 0;
 
   function shouldAbort() {
-    if (aborted) return true;
+    if (aborted || priceBudget.spent()) return true;
     if (maxErrors > 0 && errors >= maxErrors) {
       aborted = true;
       console.warn(`[${label}] aborting after ${errors} errors`);
@@ -254,7 +291,7 @@ export function yahooSymbol(ticker) {
   return isKrxTicker(ticker) ? ticker : String(ticker).replace('.', '-');
 }
 
-async function fetchHistoricalPriceYahoo(ticker, targetDate) {
+async function fetchHistoricalPriceYahoo(ticker, targetDate, { msLeft }) {
   const targetMs = targetDate.getTime();
   const period1 = Math.floor((targetMs - PRICE_WINDOW_DAYS * DAY_MS) / 1000);
   const period2 = Math.floor((targetMs + PRICE_WINDOW_DAYS * DAY_MS) / 1000);
@@ -263,7 +300,7 @@ async function fetchHistoricalPriceYahoo(ticker, targetDate) {
   }
 
   const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(yahooSymbol(ticker))}?interval=1d&period1=${period1}&period2=${period2}`;
-  const res = await fetchWithRetry(url, { headers: HEADERS_JSON });
+  const res = await fetchWithRetry(url, { headers: HEADERS_JSON }, { msLeft });
   const json = await res.json();
   if (json?.chart?.error) {
     throw new Error(json.chart.error?.description || 'yahoo chart error');
@@ -283,19 +320,16 @@ async function fetchHistoricalPriceYahoo(ticker, targetDate) {
   return { price: closes[bestIdx], timestamp: timestamps[bestIdx] * 1000 };
 }
 
-async function fetchHistoricalPricesYahooBatch(tickers, targetDate) {
-  const unique = [...new Set((tickers || []).filter(Boolean))];
-  if (!unique.length) return {};
-  const queue = unique.slice();
-  const out = {};
+async function fetchHistoricalPricesYahooBatch(tickers, targetDate, priceBudget, out) {
+  const queue = [...new Set((tickers || []).filter(Boolean))];
   const workers = Math.min(Math.max(1, PRICE_HISTORY_CONCURRENCY), queue.length);
 
   async function worker() {
     while (true) {
-      const sym = queue.shift();
+      const sym = priceBudget.spent() ? null : queue.shift();
       if (!sym) break;
       try {
-        const hist = await fetchHistoricalPriceYahoo(sym, targetDate);
+        const hist = await fetchHistoricalPriceYahoo(sym, targetDate, priceBudget);
         if (hist) out[sym] = hist;
       } catch (e) {
         console.warn(`[PRICE] ${sym} 1y lookup failed: ${e.message}`);
@@ -305,7 +339,6 @@ async function fetchHistoricalPricesYahooBatch(tickers, targetDate) {
   }
 
   await Promise.all(Array.from({ length: workers }, worker));
-  return out;
 }
 
 function uniqueValues(values) {
@@ -364,13 +397,14 @@ function pickOverseasDetailForDate(detail, targetDate) {
   return null;
 }
 
-async function fetchHistoricalPricesBatch(tickers, targetDate, cache) {
+// The close nearest to targetDate for every ticker, as { price, timestamp }. Each one is written into `out`
+// as it is found, so the ones found before the price budget ends count.
+async function fetchHistoricalPricesBatch(tickers, targetDate, cache, priceBudget, out) {
   const uniqueTickers = [...new Set((tickers || []).filter(Boolean))];
-  if (!uniqueTickers.length) return {};
-  const out = {};
+  if (!uniqueTickers.length) return;
   const fallback = [];
   const kisEnabled = hasKisCredentials();
-  const kisGuard = createKisGuard('KIS:history');
+  const kisGuard = createKisGuard('KIS:history', priceBudget);
   let cacheDirty = false;
   const cacheRef = cache || {};
 
@@ -493,11 +527,7 @@ async function fetchHistoricalPricesBatch(tickers, targetDate, cache) {
 
   const remaining = uniqueTickers.filter(sym => !out[sym]);
   const fallbackSymbols = uniqueValues([...fallback, ...remaining]);
-  if (fallbackSymbols.length) {
-    const yahoo = await fetchHistoricalPricesYahooBatch(fallbackSymbols, targetDate);
-    Object.assign(out, yahoo);
-  }
-  return out;
+  if (fallbackSymbols.length) await fetchHistoricalPricesYahooBatch(fallbackSymbols, targetDate, priceBudget, out);
 }
 
 function deriveCurrency(ticker) {
@@ -555,23 +585,108 @@ export function lastGoodPriceFields(info, previous, nowMs = Date.now()) {
   return { currentPrice: carriedPrice, currentPriceAsOf: previous.priceAsOf, priceAsOf: previous.priceAsOf };
 }
 
-async function attachPrices(data, cache) {
-  const tickers = new Set();
-  for (const market of Object.keys(data || {})) {
-    for (const bucket of ['safe', 'aggressive']) {
-      const entries = data[market]?.[bucket];
-      if (!Array.isArray(entries)) continue;
-      for (const entry of entries) {
-        if (entry?.ticker) tickers.add(entry.ticker);
-      }
-    }
+/**
+ * The newest session ("YYYY-MM-DD") that a price with this time can belong to. Midnight UTC is the stamp
+ * of a daily bar and names its session, also for a US bar from KIS. Any other time belongs to the session
+ * of its day at the exchange once that has opened, and to an earlier session before.
+ */
+export function newestSessionOf(priceAsOf, country) {
+  if (/T00:00:00(?:\.0+)?Z$/.test(priceAsOf)) return priceAsOf.slice(0, 10);
+  const at = Date.parse(priceAsOf);
+  const day = exchangeClock(country, at).day.replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3');
+  return at >= Date.parse(sessionOpen(country, day)) ? day : new Date(Date.parse(day) - DAY_MS).toISOString().slice(0, 10);
+}
+
+/**
+ * The price fields that replace those of `info`, or null when its price stays as it is.
+ * lastClose is the pick's last close in the table of its market, { close, day, country }, read in this
+ * run, and previous its item in the previous file. Either can be missing.
+ * - A price that this run looked up stays, unless it is from an earlier session than the last close: a
+ *   provider can be a day behind. Then the last close takes its place, dated like a daily bar.
+ * - Without such a price the last close is taken, or the previous price (lastGoodPriceFields) when
+ *   there is no last close or that price is from a later session.
+ */
+export function settledPriceFields(info, { lastClose = null, previous = null, nowMs = Date.now() } = {}) {
+  const country = lastClose?.country;
+  const asOf = lastClose && sessionOpen(country, lastClose.day);
+  const close = lastClose && { currentPrice: lastClose.close, currentPriceAsOf: asOf, priceAsOf: asOf };
+  if (isValidPrice(Number(info?.currentPrice))) {
+    const isOlder = close && isValidTimestamp(info.currentPriceAsOf) && newestSessionOf(info.currentPriceAsOf, country) < lastClose.day;
+    return isOlder ? close : null;
   }
-  const list = [...tickers].filter(Boolean);
+  const carried = lastGoodPriceFields(info, previous, nowMs);
+  return close && !(carried && newestSessionOf(carried.priceAsOf, country) > lastClose.day) ? close : carried;
+}
+
+// Every pick of the lists, one list after the other.
+const picksOf = data => Object.values(data ?? {}).flatMap(market => ['safe', 'aggressive'].flatMap(list => (Array.isArray(market?.[list]) ? market[list] : [])));
+
+/**
+ * Fills the price fields of every pick: currentPrice with its time (priceAsOf), the price of a year ago
+ * with its day, and the currency. A price that nobody gives is null.
+ * lastCloses holds the last closes of the market tables by ticker. The lookups end with the price
+ * budget. What they have not found by then comes from the last closes and the previous file.
+ */
+async function attachPrices(data, cache, { lastCloses = new Map(), priceBudget = createPriceBudget() } = {}) {
+  const picks = picksOf(data);
+  const list = [...new Set(picks.map(pick => pick.ticker).filter(Boolean))];
   if (!list.length) return;
 
   const now = new Date();
   const previousPrices = await loadPreviousPricesByTicker();
   const cacheRef = cache || {};
+  const priceMap = {}; // from quotes and KIS
+  const lastBars = {}; // for the picks without one: the newest daily bar
+  const yearAgo = {};
+  try {
+    await priceBudget.wait(async () => {
+      await lookUpQuotes(list, priceMap, { now, cacheRef, priceBudget });
+      await fetchHistoricalPricesBatch(list, new Date(now.getTime() - PRICE_LOOKBACK_DAYS * DAY_MS), cacheRef, priceBudget, yearAgo);
+      const missing = list.filter(symbol => !isValidPrice(priceMap[symbol]?.currentPrice));
+      await fetchHistoricalPricesBatch(missing, now, cacheRef, priceBudget, lastBars);
+    });
+  } catch (e) {
+    console.warn('[PRICE] the lookups ended early:', e?.message || e);
+  }
+
+  const isoTime = timestamp => (Number.isFinite(timestamp) ? new Date(timestamp).toISOString() : null);
+  const settled = [];
+  for (const symbol of list) {
+    const info = (priceMap[symbol] ??= {});
+    const previous = previousPrices[symbol];
+    if (!isValidPrice(info.currentPrice) && isValidPrice(Number(lastBars[symbol]?.price))) {
+      info.currentPrice = Number(lastBars[symbol].price);
+      info.currentPriceAsOf = isoTime(lastBars[symbol].timestamp) ?? now.toISOString();
+    }
+    const fields = settledPriceFields(info, { lastClose: lastCloses.get(symbol), previous });
+    if (fields) {
+      Object.assign(info, fields);
+      settled.push(symbol);
+    }
+    if (isValidPrice(Number(yearAgo[symbol]?.price))) {
+      info.price1yAgo = Number(yearAgo[symbol].price);
+      info.price1yDate = isoTime(yearAgo[symbol].timestamp);
+    } else if (isValidPrice(previous?.price1yAgo)) {
+      info.price1yAgo = previous.price1yAgo;
+      info.price1yDate = previous.price1yDate;
+    }
+    info.currency ||= previous?.priceCurrency || deriveCurrency(symbol);
+  }
+  if (settled.length) console.log(`[PRICE] no newer price found for ${settled.length} picks; they show their last close or the previous price: ${settled.join(', ')}`);
+
+  for (const pick of picks) {
+    const info = priceMap[pick.ticker];
+    Object.assign(pick, currentPriceFields(info), {
+      price1yAgo: info?.price1yAgo ?? null,
+      price1yDate: info?.price1yDate ?? null,
+      priceCurrency: info?.currency ?? deriveCurrency(pick.ticker),
+    });
+  }
+}
+
+// Looks up the current price of every symbol in list, from quotes and then from KIS, and writes the
+// price records into priceMap.
+async function lookUpQuotes(list, priceMap, { now, cacheRef, priceBudget }) {
   const kisEnabled = hasKisCredentials();
   let cacheDirty = false;
   let quotes = [];
@@ -580,7 +695,6 @@ async function attachPrices(data, cache) {
   } catch (e) {
     console.warn('[PRICE] failed to fetch quotes:', e.message || e);
   }
-  const priceMap = {};
   for (const q of quotes) {
     if (!q?.symbol) continue;
     const info = priceInfoFromQuote(q, now);
@@ -589,7 +703,7 @@ async function attachPrices(data, cache) {
   }
 
   if (kisEnabled) {
-    const kisGuard = createKisGuard('KIS:realtime');
+    const kisGuard = createKisGuard('KIS:realtime', priceBudget);
     for (let idx = 0; idx < list.length; idx++) {
       const symbol = list[idx];
       if (kisGuard.shouldAbort()) {
@@ -750,74 +864,6 @@ async function attachPrices(data, cache) {
 
       if (!resolved) {
         // leave unresolved symbols untouched so other fallbacks can try later
-      }
-    }
-  }
-
-  const targetDate = new Date(now.getTime() - PRICE_LOOKBACK_DAYS * DAY_MS);
-  const historical = await fetchHistoricalPricesBatch(list, targetDate, cache);
-  for (const [symbol, info] of Object.entries(historical)) {
-    if (!info) continue;
-    if (!priceMap[symbol]) {
-      priceMap[symbol] = { priceAsOf: now.toISOString(), currency: deriveCurrency(symbol) };
-    }
-    if (isValidPrice(Number(info.price))) priceMap[symbol].price1yAgo = Number(info.price);
-    if (Number.isFinite(info.timestamp)) priceMap[symbol].price1yDate = new Date(info.timestamp).toISOString();
-  }
-
-  const missingCurrent = list.filter(symbol => !isValidPrice(priceMap[symbol]?.currentPrice));
-  if (missingCurrent.length) {
-    const recent = await fetchHistoricalPricesBatch(missingCurrent, now, cache);
-    for (const [symbol, info] of Object.entries(recent)) {
-      if (!info || !isValidPrice(Number(info.price))) continue;
-      if (!priceMap[symbol]) {
-        priceMap[symbol] = { currency: deriveCurrency(symbol) };
-      }
-      const asOf = Number.isFinite(info.timestamp)
-        ? new Date(info.timestamp).toISOString()
-        : now.toISOString();
-      priceMap[symbol].currentPrice = Number(info.price);
-      priceMap[symbol].currentPriceAsOf = asOf;
-      priceMap[symbol].priceAsOf = asOf;
-      if (!priceMap[symbol].currency) priceMap[symbol].currency = deriveCurrency(symbol);
-    }
-  }
-
-  for (const symbol of list) {
-    const previous = previousPrices[symbol];
-    if (!previous) continue;
-    if (!priceMap[symbol]) {
-      priceMap[symbol] = { currency: previous.priceCurrency || deriveCurrency(symbol) };
-    }
-    // Last-good price: used only when this run found no price for the symbol, and it keeps the previous
-    // run's own priceAsOf. See lastGoodPriceFields.
-    const carried = lastGoodPriceFields(priceMap[symbol], previous);
-    if (carried) Object.assign(priceMap[symbol], carried);
-    if (!isValidPrice(priceMap[symbol].price1yAgo) && isValidPrice(previous.price1yAgo)) {
-      priceMap[symbol].price1yAgo = Number(previous.price1yAgo);
-    }
-    if (!priceMap[symbol].price1yDate && previous.price1yDate) {
-      priceMap[symbol].price1yDate = previous.price1yDate;
-    }
-    if (!priceMap[symbol].currency && previous.priceCurrency) {
-      priceMap[symbol].currency = previous.priceCurrency;
-    }
-  }
-
-  for (const market of Object.keys(data || {})) {
-    for (const bucket of ['safe', 'aggressive']) {
-      const entries = data[market]?.[bucket];
-      if (!Array.isArray(entries)) continue;
-      for (const entry of entries) {
-        const symbol = entry?.ticker;
-        const info = symbol ? priceMap[symbol] : null;
-        const current = currentPriceFields(info);
-        entry.currentPrice = current.currentPrice;
-        entry.priceAsOf = current.priceAsOf;
-        if (!info) continue;
-        if (isValidPrice(info.price1yAgo)) entry.price1yAgo = info.price1yAgo;
-        if (info.price1yDate) entry.price1yDate = info.price1yDate;
-        if (info.currency) entry.priceCurrency = info.currency;
       }
     }
   }
@@ -1035,33 +1081,38 @@ async function loadPools() {
   };
 }
 
-// A rotation pick, or a carried-over one, as the output item: the figures of this run are
-// unknown in the fallback (no fresh bars were read), so score, ret5 and ret20 are null.
-function fallbackItem({ name, ticker, sector = null, searchUrl = null }) {
-  return { name, ticker, sector, searchUrl, score: null, ret5: null, ret20: null };
+// The price fields of an item before attachPrices fills them in.
+const noPrices = ticker => ({ currentPrice: null, priceAsOf: null, price1yAgo: null, price1yDate: null, priceCurrency: deriveCurrency(ticker) });
+
+// A pick that this run did not rank, as an item of recommendations.json. Nothing that was measured in
+// an earlier run is shown as today's: its score, returns, parts and figures are null.
+function unrankedItem(market, { name, ticker, sector = null, searchUrl = null }) {
+  return {
+    name, sector, ticker, searchUrl,
+    score: null, ret5: null, ret20: null, factors: null, figures: null, flags: [],
+    reasons: reasonsOf(market, { ticker, name }),
+    ...noPrices(ticker),
+  };
 }
 
-// The usable picks of a list in the previous file, as fallback items.
-function previousItems(list) {
+// The usable picks of a list in the previous file, as unranked items.
+function previousItems(market, list) {
   return (Array.isArray(list) ? list : [])
     .filter(e => e && typeof e.name === 'string' && e.name.trim() && typeof e.ticker === 'string' && e.ticker.trim())
-    .map(e => fallbackItem({ name: e.name, ticker: e.ticker, sector: typeof e.sector === 'string' ? e.sector : null, searchUrl: typeof e.searchUrl === 'string' ? e.searchUrl : null }));
+    .slice(0, LIST_SIZE)
+    .map(e => unrankedItem(market, { name: e.name, ticker: e.ticker, sector: typeof e.sector === 'string' ? e.sector : null, searchUrl: typeof e.searchUrl === 'string' ? e.searchUrl : null }));
 }
 
 /**
- * The fallback when buildRecommendations fails: five picks per list rotated from the top of the
- * pools, or the previous file's picks for a market without pool candidates. Pool entries may be
- * names or objects with name and ticker (pools-trendy.json). An entry whose ticker cannot be
- * found from the maps is left out, because every published item needs one. Companies are
- * compared with companyKeyForEntry, so one company is not picked twice in a market. Nothing
- * measured in an earlier run is carried over as today's: see fallbackItem.
+ * Picks for the markets of `pools`, for a market that could not be ranked and has no earlier picks: five
+ * per list, rotated from the top of its pool. Pool entries may be names or objects with name and ticker
+ * (pools-trendy.json). An entry whose ticker cannot be found from the maps is left out, because every
+ * published item needs one, and so is one of KOSPI or KOSDAQ without a Korean ticker. Companies are
+ * compared with companyKeyForEntry, so one company is not picked twice in a market. A market without a
+ * usable entry is left out.
  */
-export function rotateFromPools(pools, prevData, { seed = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' }) } = {}) {
+export function rotateFromPools(pools, { seed = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' }) } = {}) {
   const out = {};
-  for (const [market, buckets] of Object.entries(prevData || {})) {
-    if (market === 'lastUpdated' || !buckets || typeof buckets !== 'object' || Array.isArray(buckets)) continue;
-    out[market] = { safe: previousItems(buckets.safe), aggressive: previousItems(buckets.aggressive) };
-  }
   for (const [market, buckets] of Object.entries(pools || {})) {
     if (!hasAnyCandidates(buckets)) continue;
     const rotated = {};
@@ -1075,6 +1126,7 @@ export function rotateFromPools(pools, prevData, { seed = new Date().toLocaleDat
         const ticker = own ? canonSymbol(own) : symbolForCompanyName(market, name, null);
         const key = companyKeyForEntry(market, entry);
         if (!ticker || !key || chosenKeys.has(key) || candidates.some(c => c.key === key)) return;
+        if (MARKETS[market]?.country === 'KR' && !/^[0-9A-Z]{6}\.K[SQ]$/.test(ticker)) return;
         candidates.push({ name, ticker, key, idx, score: poolScore(market, name) });
       });
       // Prioritize higher-scoring names, then rotate deterministically within the top window.
@@ -1085,16 +1137,15 @@ export function rotateFromPools(pools, prevData, { seed = new Date().toLocaleDat
         if (sb !== sa) return sb - sa;
         return a.idx - b.idx;
       });
-      const topPoolSize = Math.max(5, Number(process.env.ROTATION_TOP_POOL || 12));
-      const picked = pickDeterministic(candidates.slice(0, topPoolSize), 5, `${seed}:${market}:${bucket}`);
+      const topPoolSize = Math.max(LIST_SIZE, Number(process.env.ROTATION_TOP_POOL || 12));
+      const picked = pickDeterministic(candidates.slice(0, topPoolSize), LIST_SIZE, `${seed}:${market}:${bucket}`);
       for (const c of picked) chosenKeys.add(c.key);
-      rotated[bucket] = picked.map(c => fallbackItem({
+      rotated[bucket] = picked.map(c => unrankedItem(market, {
         name: INDEX_NAME[c.ticker] || c.name,
         ticker: c.ticker,
         sector: INDEX_SECTOR[c.ticker] || null,
       }));
     }
-    // A market whose pool gives no usable pick keeps the previous file's picks.
     if (chosenKeys.size > 0) out[market] = rotated;
   }
   return out;
@@ -1107,9 +1158,11 @@ function hasAnyCandidates(buckets) {
   return (s + a) > 0;
 }
 
+// Leaves out the US markets without picks. KOSPI and KOSDAQ always stay, because other programs read
+// them: with empty lists the file fails its check (tools/validate-recs.js), and the last good one stays.
 function pruneEmptyMarkets(out) {
   for (const m of Object.keys(out)) {
-    if (m === 'lastUpdated') continue;
+    if (m === 'lastUpdated' || MARKETS[m]?.country === 'KR') continue;
     const s = out[m]?.safe?.length || 0;
     const a = out[m]?.aggressive?.length || 0;
     if ((s + a) === 0) delete out[m];
@@ -1524,8 +1577,12 @@ function reasonsOf(market, { ticker, name }) {
   };
 }
 
-/** A scored row of a market table as an item of recommendations.json, still without its price. */
-export function recommendationItem(row, { name = row.name, searchUrl = null, reasons = null } = {}) {
+/**
+ * A scored row of a market table as an item of recommendations.json, still without its prices.
+ * oneClass is true for a share class of a company that has others: Naver gives the market cap of the
+ * class alone, which is good enough to rank by size but is not the value of the company, so it is left out.
+ */
+export function recommendationItem(row, { name = row.name, searchUrl = null, reasons = null, oneClass = false } = {}) {
   const share = value => (value === null ? null : Math.round(value * 100));
   return {
     name,
@@ -1540,7 +1597,8 @@ export function recommendationItem(row, { name = row.name, searchUrl = null, rea
       ret60: roundedReturn(row.ret60),
       fromHigh: rounded(row.fromHigh),
       vol60: rounded(row.vol60),
-      marketCap: row.marketCap,
+      marketCap: oneClass ? null : row.marketCap,
+      loss: row.loss,
       per: row.per,
       forwardPer: row.forwardPer,
       pbr: row.pbr,
@@ -1550,7 +1608,21 @@ export function recommendationItem(row, { name = row.name, searchUrl = null, rea
     },
     flags: row.flags,
     reasons,
+    ...noPrices(row.ticker),
   };
+}
+
+// Tells the rows whose market cap is that of one share class: the ticker names a class (BRK.B), or the
+// lists hold two classes of the company (GOOG and GOOGL).
+function shareClassCheck(tables) {
+  const tickers = new Map(); // company -> its tickers
+  for (const [market, rows] of Object.entries(tables)) {
+    for (const row of rows) {
+      const company = companyKeyForEntry(market, row);
+      tickers.set(company, new Set(tickers.get(company)).add(row.ticker));
+    }
+  }
+  return (market, row) => /[.-][A-Z]$/.test(row.ticker) || tickers.get(companyKeyForEntry(market, row)).size > 1;
 }
 
 /**
@@ -1570,11 +1642,17 @@ export async function recommendFromTables(tables, previous, {
 } = {}) {
   const data = {};
   const trends = {};
+  const isOneClass = shareClassCheck(tables);
   for (const [market, rows] of Object.entries(tables)) {
     const problem = coverageProblem(rows);
     if (problem) {
       warn(`[TABLE] ${market}: ${problem}; the previous picks are kept without a score`);
-      data[market] = await unscoredLists(market, rows, previous?.[market], { returnsOf, loadPoolsFor });
+      data[market] = await unrankedLists(market, previous?.[market], loadPoolsFor);
+      const measured = new Map(rows.filter(row => row.ret20 !== null).map(row => [row.ticker, row]));
+      for (const item of [...data[market].safe, ...data[market].aggressive]) {
+        const returns = measured.get(item.ticker) ?? await returnsOf(item.ticker);
+        Object.assign(item, { ret5: roundedReturn(returns.ret5), ret20: roundedReturn(returns.ret20) });
+      }
       continue;
     }
     const rules = rulesOf(market);
@@ -1589,7 +1667,7 @@ export async function recommendFromTables(tables, previous, {
       for (const row of picks) {
         // One after the other: each new link is stored in ticker-cache.json.
         const searchUrl = await searchUrlOf(nameOf(row));
-        data[market][bucket].push(recommendationItem(row, { name: nameOf(row), searchUrl, reasons: reasonsOf(market, row) }));
+        data[market][bucket].push(recommendationItem(row, { name: nameOf(row), searchUrl, reasons: reasonsOf(market, row), oneClass: isOneClass(market, row) }));
       }
       log(`[SELECTED] ${market} ${bucket}: ${data[market][bucket].map(item => `${item.name} ${item.score}`).join(', ')}`);
     }
@@ -1599,21 +1677,23 @@ export async function recommendFromTables(tables, previous, {
 }
 
 // The previous picks of a market that could not be ranked, or picks from its pool when it has none.
-async function unscoredLists(market, rows, previousMarket, { returnsOf, loadPoolsFor }) {
-  let lists = { safe: previousItems(previousMarket?.safe), aggressive: previousItems(previousMarket?.aggressive) };
-  if (!lists.safe.length && !lists.aggressive.length) {
-    const pool = (await loadPoolsFor())?.[market];
-    lists = rotateFromPools({ [market]: pool }, null)[market] ?? lists;
-  }
-  const measured = new Map(rows.filter(row => row.ret20 !== null).map(row => [row.ticker, row]));
-  for (const item of [...lists.safe, ...lists.aggressive]) {
-    const returns = measured.get(item.ticker) ?? await returnsOf(item.ticker);
-    Object.assign(item, {
-      ret5: roundedReturn(returns.ret5), ret20: roundedReturn(returns.ret20),
-      factors: null, figures: null, flags: [], reasons: reasonsOf(market, item),
-    });
-  }
-  return lists;
+async function unrankedLists(market, previousMarket, loadPoolsFor) {
+  const lists = { safe: previousItems(market, previousMarket?.safe), aggressive: previousItems(market, previousMarket?.aggressive) };
+  if (lists.safe.length || lists.aggressive.length) return lists;
+  const pool = (await loadPoolsFor())?.[market];
+  return rotateFromPools({ [market]: pool })[market] ?? lists;
+}
+
+/**
+ * The lists of a run that failed before it could rank anything, as { data, scoreVersion }. Every market
+ * keeps the picks of the previous file, and only one without any takes them from its pool: a fault of
+ * the script or of a source is no reason to show other companies. A previous file of SCORE_VERSION
+ * passes its version on, so the next run holds on to its picks as if this one had not failed.
+ */
+export async function keptLists(previous, { loadPoolsFor = async () => null } = {}) {
+  const data = {};
+  for (const market of Object.keys(MARKETS)) data[market] = await unrankedLists(market, previous?.[market], loadPoolsFor);
+  return { data, scoreVersion: previous?.scoreVersion === SCORE_VERSION ? SCORE_VERSION : undefined };
 }
 
 /**
@@ -1629,6 +1709,11 @@ export function trendsFile(trends, previous, lastUpdated) {
   }
   return { lastUpdated, markets };
 }
+
+// The last close of every member with current bars, by ticker, for settledPriceFields.
+const lastClosesOf = tables => new Map(Object.entries(tables).flatMap(([market, rows]) => rows
+  .filter(row => row.close !== null)
+  .map(row => [row.ticker, { close: row.close, day: row.day, country: MARKETS[market].country }])));
 
 // Measures the markets, picks the lists and adds the prices of the picks.
 async function buildRecommendations() {
@@ -1648,20 +1733,26 @@ async function buildRecommendations() {
     searchUrlOf: name => fetchSearchUrl(name, cache),
     loadPoolsFor: loadPools,
   });
-  try {
-    await attachPrices(data, cache);
-  } catch (e) {
-    console.warn('[PRICE] Failed to enrich price data:', e?.message || e);
-  }
+  await addPrices(data, cache, { lastCloses: lastClosesOf(tables) });
   return { data, trends };
 }
 
-// The output file: the markets that have picks, in name order, and the time of this run.
-function recommendationsFile(data, extra = {}) {
+// attachPrices, whose failure leaves the prices unknown and never stops the lists.
+async function addPrices(data, cache, options) {
+  try {
+    await attachPrices(data, cache, options);
+  } catch (e) {
+    console.warn('[PRICE] Failed to enrich price data:', e?.message || e);
+  }
+}
+
+// The output file: the markets in name order, the score version (none when undefined) and the time of
+// this run.
+function recommendationsFile(data, scoreVersion) {
   const markets = sortData(data);
   pruneEmptyMarkets(markets);
   if (totalCount(markets) === 0) throw new Error('No recommendations produced (all markets empty)');
-  return { ...markets, ...extra, lastUpdated: nowKSTISO() };
+  return { ...markets, scoreVersion, lastUpdated: nowKSTISO() };
 }
 
 async function writeTrends(trends, lastUpdated) {
@@ -1696,14 +1787,14 @@ async function main() {
   let trends = {};
   try {
     const built = await buildRecommendations();
-    out = recommendationsFile(built.data, { scoreVersion: SCORE_VERSION });
+    out = recommendationsFile(built.data, SCORE_VERSION);
     trends = built.trends;
   } catch (e) {
     console.warn('[FETCH ERROR]:', e?.message || e);
-    // Fallback: rotation from the pools. Nothing was measured, so every score and return is unknown
-    // (see rotateFromPools), and the picks were not chosen by the rules of SCORE_VERSION.
-    out = recommendationsFile(rotateFromPools(await loadPools(), await loadJsonSafe(OUT_FILE)));
-    console.log('[FALLBACK] Used rotated selection due to fetch error');
+    const kept = await keptLists(await loadJsonSafe(OUT_FILE), { loadPoolsFor: loadPools });
+    await addPrices(kept.data, await loadCache());
+    out = recommendationsFile(kept.data, kept.scoreVersion);
+    console.log('[FALLBACK] Nothing could be ranked: the previous picks stay, without a score');
   }
   await writeAtomically(OUT_FILE, JSON.stringify(out, null, 2));
   console.log(`[SUCCESS] Wrote recommendations at ${out.lastUpdated}`);

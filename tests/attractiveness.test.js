@@ -58,7 +58,7 @@ test('a sector needs three members with a known return', () => {
 // --- Score ------------------------------------------------------------------------------------------
 
 const UNKNOWN = {
-  sector: null, sessions: 270, ret5: null, ret20: null, ret60: null, fromHigh: null, vol60: null, surge: null, flow: null,
+  sector: null, sessions: 270, ret5: null, ret20: null, ret60: null, fromHigh: null, vol20: null, vol60: null, surge: null, flow: null,
   marketCap: null, earningsYield: null, per: null, forwardPer: null, pbr: null, dividendYield: null, targetUpside: null,
   naverPopularity: null, googleNewsCount: null,
 };
@@ -104,6 +104,15 @@ test('there is no trend without both returns, and no score without trend and sta
   assert.ok(young.stability !== null && young.value !== null, 'the known components stay');
   assert.deepEqual([noVolatility.stability, noVolatility.composite, noVolatility.score], [null, null, null]);
   assert.deepEqual([nothing.trend, nothing.value, nothing.stability, nothing.attention, nothing.composite, nothing.score], [null, null, null, null, null, null]);
+});
+
+test('a price that has stood still for 20 days has no trend and no score', () => {
+  const scoresAt = vol20 => scoreMembers([{ ...A, vol20 }, { ...B, vol20: 40 }, C], KOSPI);
+  const [frozen, other] = scoresAt(4.99);
+  assert.deepEqual([frozen.trend, frozen.composite, frozen.score], [null, null, null]);
+  assert.ok(frozen.stability !== null && frozen.value !== null && frozen.attention !== null, 'the other components stay');
+  assert.deepEqual([scoresAt(5)[0].score, scoresAt(null)[0].score], [100, 100], 'at the limit, and when it is unknown');
+  assert.equal(other.score, scoresAt(5)[1].score, 'the others are not affected');
 });
 
 test('value needs two figures, and a company that pays no dividend counts as paying none', () => {
@@ -242,6 +251,20 @@ test('a large company that surged, is newly listed or fell deeply can be a 공�
     assert.ok(!tickers(lists.safe).includes('BIG'), JSON.stringify(fields));
     assert.equal(lists.aggressive[0].ticker, 'BIG', JSON.stringify(fields));
   }
+});
+
+test('a large company at a takeover price is in no list, however calm it looks', () => {
+  // Forty large members of a falling market. The offer for K came more than 60 sessions ago, so K has held
+  // its price best and moved least.
+  const table = vol20 => Array.from({ length: 40 }, (_, i) => member(`k${i}`, {
+    sector: `S${i}`, ret20: -(i % 9), ret60: -((i * 7) % 30), fromHigh: -5 - (i % 20), vol20: 30, vol60: 30 + i, marketCap: (50 - i) * 1e12, surge: 1 + (i % 5) / 5,
+  })).concat(member('K', { sector: 'K', ret20: 0.1, ret60: 0.4, fromHigh: -0.3, vol20, vol60: 3, marketCap: 60e12, surge: 1.5 }));
+  const listed = vol20 => {
+    const { safe, aggressive } = selectLists(scoreMembers(table(vol20), KOSPI), KOSPI);
+    return { safe: tickers(safe).includes('K'), aggressive: tickers(aggressive).includes('K') };
+  };
+  assert.deepEqual(listed(6), { safe: true, aggressive: false }, 'the same company with a live price');
+  assert.deepEqual(listed(2), { safe: false, aggressive: false });
 });
 
 test('안전주 are ranked by the composite plus a quarter of the stability, 공격주 plus a quarter of the trend', () => {

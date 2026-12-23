@@ -192,7 +192,7 @@ test('a missing score is allowed', () => {
 // A pick with the fields of scoreVersion 2, as fetchStockInfo.js writes it.
 const DETAILS = {
   factors: { trend: 73, value: null, stability: 0, attention: 100 },
-  figures: { ret60: 12.3, fromHigh: -3.1, vol60: 40.2, marketCap: 2.1e13, per: null, forwardPer: 8.1, pbr: 0.9, dividendYield: 0, targetUpside: 12.5, sectorRet20: 8.8 },
+  figures: { ret60: 12.3, fromHigh: -3.1, vol60: 40.2, marketCap: 2.1e13, loss: true, per: null, forwardPer: 8.1, pbr: 0.9, dividendYield: 0, targetUpside: 12.5, sectorRet20: 8.8 },
   flags: ['hot', 'new'],
 };
 // Errors of a file whose first pick has these fields.
@@ -227,6 +227,13 @@ test('a figure must be a finite number or null', () => {
     assert.match(errorsWith({ figures: { ...DETAILS.figures, per: value } })[0], /figures\.per must be a finite number or null/, String(value));
   }
   for (const figures of [[1], 'x', 5]) assert.match(errorsWith({ figures })[0], /figures must be null or an object/);
+});
+
+test('the mark of a loss is true, false or null', () => {
+  for (const loss of [true, false, null]) assert.deepEqual(errorsWith({ figures: { ...DETAILS.figures, loss } }), [], String(loss));
+  for (const loss of [0, 1, 'true', -1129, {}]) {
+    assert.match(errorsWith({ figures: { ...DETAILS.figures, loss } })[0], /figures\.loss must be true, false or null/, String(loss));
+  }
 });
 
 test('only known flags are accepted', () => {

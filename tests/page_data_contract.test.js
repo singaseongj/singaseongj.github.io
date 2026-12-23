@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readerContractViolations } from './helpers/readerContract.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const HANGUL = /[ㄱ-ㆎ가-힣]/;
@@ -66,13 +67,56 @@ test('recommendations.json: lastUpdated parses and each market has safe and aggr
         } else if (item?.score != null && (item.score < 80 || item.score > 100)) {
           v.push(`${where}.score must be from 80 to 100, got ${JSON.stringify(item.score)}`);
         }
-        if (item?.searchUrl !== undefined && typeof item.searchUrl !== 'string') {
-          v.push(`${where}.searchUrl must be a string when present, got ${JSON.stringify(item.searchUrl)}`);
+        // A pick from the pools has no link yet, which is null.
+        if (item?.searchUrl != null && typeof item.searchUrl !== 'string') {
+          v.push(`${where}.searchUrl must be a string or null when present, got ${JSON.stringify(item.searchUrl)}`);
         }
       });
     }
   }
   assertNoViolations('recommendations.json', v);
+});
+
+test('recommendations.json keeps the names, types and ticker shapes that other programs read', () => {
+  assertNoViolations('recommendations.json', readerContractViolations(readJson('recommendations.json')));
+
+  // The check itself, on a file that breaks one rule at a time.
+  const pick = (fields = {}) => ({ name: '회사', ticker: '005930.KS', score: 91, currentPrice: 178100, ...fields });
+  const file = (fields = {}, item = {}) => ({
+    lastUpdated: '2026-12-23T21:01:05+09:00',
+    KOSPI: { safe: [pick(item)], aggressive: [pick({ ticker: '0126Z0.KS' })] },
+    KOSDAQ: { safe: [], aggressive: [pick({ ticker: '247540.KQ', score: null, currentPrice: null })] },
+    ...fields,
+  });
+  assert.deepEqual(readerContractViolations(file()), []);
+  const without = field => {
+    const { [field]: removed, ...rest } = pick();
+    return { KOSPI: { safe: [rest], aggressive: [] } };
+  };
+  const broken = [
+    [file({ lastUpdated: '2026-12-23T21:01:05' }), /^lastUpdated must be a time with its offset/],
+    [file({ lastUpdated: '2026-12-23T12:01:05Z' }), /^lastUpdated/],
+    [file({ lastUpdated: '2026-12-23 21:01' }), /^lastUpdated/],
+    [file({ lastUpdated: 1787500000 }), /^lastUpdated/],
+    [file({ KOSDAQ: { safe: [] } }), /^KOSDAQ\.aggressive must be an array/],
+    [file({ KOSPI: { safe: Array(6).fill(pick()), aggressive: [] } }), /^KOSPI\.safe must have at most 5 picks, got 6/],
+    [file({}, { ticker: '005930' }), /^KOSPI\.safe\[0\]\.ticker must be a Korean ticker/],
+    [file({}, { ticker: 'AAPL' }), /ticker must be/],
+    [file({}, { ticker: '005930.kq' }), /ticker must be/],
+    [file({}, { name: ' ' }), /name must be a non-empty string/],
+    [file({}, { score: '91' }), /score must be a number or null, got "91"/],
+    [file({}, { currentPrice: 0 }), /currentPrice must be a number above 0 or null/],
+    [file(without('score')), /score must be a number or null, got undefined/],
+    [file(without('currentPrice')), /currentPrice must be/],
+  ];
+  for (const [data, expected] of broken) {
+    const found = readerContractViolations(data);
+    assert.equal(found.length, 1, JSON.stringify(found));
+    assert.match(found[0], expected);
+  }
+  const noKosdaq = file();
+  delete noKosdaq.KOSDAQ;
+  assert.match(readerContractViolations(noKosdaq)[0], /^KOSDAQ must be an object/);
 });
 
 // Fields that a pick carries since 매력점수 v2 (top level "scoreVersion": 2). An older file has none of them.

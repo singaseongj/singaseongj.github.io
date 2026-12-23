@@ -123,11 +123,7 @@ test('the fallback rotation takes names and objects, gives every pick a ticker, 
       aggressive: [{ name: 'Cisco', ticker: 'CSCO' }, { name: 'Moderna', ticker: 'MRNA' }, 'No Ticker Anywhere Co'],
     },
   };
-  const previous = {
-    lastUpdated: '2026-12-19T05:55:38+09:00',
-    KOSPI: { safe: [{ name: '삼성전자', ticker: '005930.KS', score: 88, ret5: 1.2, ret20: 3.4, sector: '정보기술' }], aggressive: [{ name: 'No ticker', score: 85 }] },
-  };
-  const out = rotateFromPools(pools, previous, { seed: '2026-12-20' });
+  const out = rotateFromPools(pools, { seed: '2026-12-20' });
   const nasdaq = out['NASDAQ 100'];
   const tickers = [...nasdaq.safe, ...nasdaq.aggressive].map(item => item.ticker);
   // Intel, Cisco and Alphabet once each across both lists, Moderna in 공격주, and no item without a ticker.
@@ -136,15 +132,16 @@ test('the fallback rotation takes names and objects, gives every pick a ticker, 
   assert.equal(tickers.filter(ticker => ticker === 'GOOG' || ticker === 'GOOGL').length, 1);
   for (const item of [...nasdaq.safe, ...nasdaq.aggressive]) {
     assert.equal(typeof item.name, 'string');
-    assert.deepEqual([item.score, item.ret5, item.ret20], [null, null, null]);
+    assert.deepEqual([item.score, item.ret5, item.ret20, item.factors, item.figures, item.flags], [null, null, null, null, null, []]);
   }
-  // A market carried over from the previous file keeps its picks, without its old figures.
-  const carried = {
-    safe: [{ name: '삼성전자', ticker: '005930.KS', sector: '정보기술', searchUrl: null, score: null, ret5: null, ret20: null }],
-    aggressive: [],
-  };
-  assert.deepEqual(out.KOSPI, carried);
-  // So does a market whose pool has candidates but none with a ticker.
-  const noTickers = rotateFromPools({ KOSPI: { safe: ['No Ticker Anywhere Co'], aggressive: [] } }, previous, { seed: '2026-12-20' });
-  assert.deepEqual(noTickers.KOSPI, carried);
+  // A market whose pool has candidates but none with a ticker gives no picks.
+  assert.deepEqual(rotateFromPools({ KOSPI: { safe: ['No Ticker Anywhere Co'], aggressive: [] } }, { seed: '2026-12-20' }), {});
+});
+
+test('a pick for KOSPI or KOSDAQ has a Korean ticker, also from the pools', () => {
+  // "ZQXW" is in no list, so the name reader takes it for a US ticker.
+  const pool = { safe: ['ZQXW', { name: '삼성전자', ticker: '005930.KS' }], aggressive: [{ name: 'Apple', ticker: 'AAPL' }] };
+  const out = rotateFromPools({ KOSPI: pool, 'S&P 500': pool }, { seed: '2026-12-20' });
+  assert.deepEqual([...out.KOSPI.safe, ...out.KOSPI.aggressive].map(item => item.ticker), ['005930.KS']);
+  assert.ok(out['S&P 500'].safe.some(item => item.ticker === 'ZQXW'));
 });

@@ -156,9 +156,50 @@ export function parseIndustryNames(json) {
   return Object.keys(names).length ? names : null;
 }
 
+// Naver writes the name of an industry without a space. These join several words, and are shown with
+// spaces. Every other name is one word and stays as it is (list of 79 industries, 2026-12-23).
+const INDUSTRY_LABELS = Object.freeze({
+  '가정용기기와용품': '가정용기기와 용품',
+  '건강관리업체및서비스': '건강관리업체 및 서비스',
+  '건강관리장비와용품': '건강관리장비와 용품',
+  '게임엔터테인먼트': '게임 엔터테인먼트',
+  '다각화된소비자서비스': '다각화된 소비자서비스',
+  '다각화된통신서비스': '다각화된 통신서비스',
+  '도로와철도운송': '도로와 철도운송',
+  '디스플레이장비및부품': '디스플레이장비 및 부품',
+  '레저용장비와제품': '레저용장비와 제품',
+  '무역회사와판매업체': '무역회사와 판매업체',
+  '반도체와반도체장비': '반도체와 반도체장비',
+  '방송과엔터테인먼트': '방송과 엔터테인먼트',
+  '백화점과일반상점': '백화점과 일반상점',
+  '상업서비스와공급품': '상업서비스와 공급품',
+  '생명과학도구및서비스': '생명과학도구 및 서비스',
+  '석유와가스': '석유와 가스',
+  '섬유,의류,신발,호화품': '섬유, 의류, 신발, 호화품',
+  '식품과기본식료품소매': '식품과 기본식료품 소매',
+  '양방향미디어와서비스': '양방향미디어와 서비스',
+  '에너지장비및서비스': '에너지장비 및 서비스',
+  '우주항공과국방': '우주항공과 국방',
+  '인터넷과카탈로그소매': '인터넷과 카탈로그 소매',
+  '전자장비와기기': '전자장비와 기기',
+  '종이와목재': '종이와 목재',
+  '컴퓨터와주변기기': '컴퓨터와 주변기기',
+  '항공화물운송과물류': '항공화물운송과 물류',
+  '호텔,레스토랑,레저': '호텔, 레스토랑, 레저',
+});
+// Naver's group for listings without an industry, such as ETFs and ETNs.
+const NO_INDUSTRY = '기타';
+
+/** Naver's industry names by number as the site shows them, without the group that names no industry. */
+export function industryLabels(names) {
+  return Object.fromEntries(Object.entries(names)
+    .filter(([, name]) => name !== NO_INDUSTRY)
+    .map(([number, name]) => [number, Object.hasOwn(INDUSTRY_LABELS, name) ? INDUSTRY_LABELS[name] : name]));
+}
+
 const EXCHANGES = {
-  KR: { timeZone: 'Asia/Seoul', closeMinutes: 15 * 60 + 30 },
-  US: { timeZone: 'America/New_York', closeMinutes: 16 * 60 },
+  KR: { timeZone: 'Asia/Seoul', openMinutes: 9 * 60, closeMinutes: 15 * 60 + 30 },
+  US: { timeZone: 'America/New_York', openMinutes: 9 * 60 + 30, closeMinutes: 16 * 60 },
 };
 const clockFormats = Object.fromEntries(Object.entries(EXCHANGES).map(([country, { timeZone }]) => [country, new Intl.DateTimeFormat('en-US', {
   timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
@@ -177,6 +218,16 @@ export function exchangeClock(country, nowMs) {
     offsetSeconds: local - Math.floor(nowMs / 1000),
     closeMinutes: EXCHANGES[country].closeMinutes,
   };
+}
+
+/**
+ * The time a session ("YYYY-MM-DD") opens at the exchange, as an ISO string: 09:00 in Seoul is midnight
+ * UTC, 09:30 in New York is 14:30 UTC, or 13:30 in summer. Yahoo stamps its daily bars with it.
+ */
+export function sessionOpen(country, day) {
+  // The clock changes on Sundays at night, so at this time of day the offset is the one of the opening.
+  const asUtc = Date.parse(`${day}T00:00:00Z`) + EXCHANGES[country].openMinutes * 60_000;
+  return new Date(asUtc - exchangeClock(country, asUtc).offsetSeconds * 1000).toISOString();
 }
 
 /**
@@ -199,12 +250,15 @@ export function parseBars(json, country, nowMs) {
 
 // ---------- Requests ----------
 
-/** Milliseconds that all requests of a run may take together, from NAVER_BUDGET_MS. */
-export function naverBudgetMs(env = process.env) {
-  const text = String(env?.NAVER_BUDGET_MS ?? '').trim();
+/** The milliseconds in a setting such as NAVER_BUDGET_MS, or `fallback` when it is missing or no number of 0 or more. */
+export function budgetSetting(name, fallback, env = process.env) {
+  const text = String(env?.[name] ?? '').trim();
   const ms = Number(text);
-  return text && Number.isFinite(ms) && ms >= 0 ? ms : DEFAULT_BUDGET_MS;
+  return text && Number.isFinite(ms) && ms >= 0 ? ms : fallback;
 }
+
+/** Milliseconds that all requests of a run may take together, from NAVER_BUDGET_MS. */
+export const naverBudgetMs = env => budgetSetting('NAVER_BUDGET_MS', DEFAULT_BUDGET_MS, env);
 
 /**
  * A client whose getJson(url) gives the parsed answer, or null when there is none: the request
@@ -376,14 +430,16 @@ export async function stockFigures(client, symbol, code, cache) {
 }
 
 /**
- * Names of Naver's industries by number. Names younger than 20 hours are used without a request,
- * and older ones when the request fails. {} when they are unknown.
+ * The industries of Korean stocks by number, named as the site shows them (industryLabels). Names
+ * younger than 20 hours are used without a request, and older ones when the request fails. {} when
+ * they are unknown. The cache holds the names as Naver writes them.
  */
 export async function industryNames(client, cache) {
-  if (usable(cache.industries, FIGURES_FRESH_MS, client.now())) return cache.industries.names;
-  const names = parseIndustryNames(await client.getJson('https://m.stock.naver.com/api/stocks/industry?page=1&pageSize=100'));
-  if (names) cache.industries = { fetchedAt: new Date(client.now()).toISOString(), names };
-  return cache.industries?.names ?? {};
+  if (!usable(cache.industries, FIGURES_FRESH_MS, client.now())) {
+    const names = parseIndustryNames(await client.getJson('https://m.stock.naver.com/api/stocks/industry?page=1&pageSize=100'));
+    if (names) cache.industries = { fetchedAt: new Date(client.now()).toISOString(), names };
+  }
+  return industryLabels(cache.industries?.names ?? {});
 }
 
 /**

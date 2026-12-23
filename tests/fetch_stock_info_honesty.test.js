@@ -207,3 +207,97 @@ test('a carried price expires after 14 days, measured from the run time', () => 
   const expired = mod.lastGoodPriceFields({ currentPrice: null }, { currentPrice: 100, priceAsOf: new Date(RUN_AT_MS - 15 * 86400000).toISOString() }, RUN_AT_MS);
   assert.equal(expired, null);
 });
+
+// --- The last close of the table as a price ----------------------------------------------------------------
+
+test('a price belongs to the session that was the newest at its time', () => {
+  // Daily bars: midnight UTC names the day, for KIS also that of a US stock; 09:30 in New York is Yahoo's.
+  assert.equal(mod.newestSessionOf('2026-12-23T00:00:00.000Z', 'KR'), '2026-12-23');
+  assert.equal(mod.newestSessionOf('2026-12-22T00:00:00.000Z', 'US'), '2026-12-22');
+  assert.equal(mod.newestSessionOf('2026-12-22T14:30:00.000Z', 'US'), '2026-12-22');
+  // Any other time: the session of that day once it has opened, an earlier one before.
+  assert.equal(mod.newestSessionOf('2026-12-23T05:00:00.000Z', 'KR'), '2026-12-23', '14:00 in Seoul');
+  assert.equal(mod.newestSessionOf('2026-12-22T23:30:00.000Z', 'KR'), '2026-12-22', '08:30 in Seoul on the 23rd');
+  assert.equal(mod.newestSessionOf('2026-12-22T14:29:59.000Z', 'US'), '2026-12-21', 'a second before the opening');
+  assert.equal(mod.newestSessionOf('2026-12-23T02:00:00.000Z', 'US'), '2026-12-22', '21:00 in New York');
+  assert.equal(mod.newestSessionOf('2026-07-01T13:30:00.000Z', 'US'), '2026-07-01', 'summer time');
+});
+
+const KR_CLOSE = { close: 70000, day: '2026-12-23', country: 'KR' };
+const US_CLOSE = { close: 258.65, day: '2026-12-22', country: 'US' };
+const SETTLED_AT = Date.parse('2026-12-23T12:00:00.000Z');
+const settle = (info, options) => {
+  const fields = mod.settledPriceFields(info, { nowMs: SETTLED_AT, ...options });
+  return fields && mod.currentPriceFields({ ...info, ...fields });
+};
+const found = (currentPrice, currentPriceAsOf) => ({ currentPrice, currentPriceAsOf, priceAsOf: currentPriceAsOf });
+
+test('a pick without a price takes the last close of its bars, dated like a daily bar', () => {
+  assert.deepEqual(settle({}, { lastClose: KR_CLOSE }), { currentPrice: 70000, priceAsOf: '2026-12-23T00:00:00.000Z' });
+  assert.deepEqual(settle({ currentPrice: null, previousClose: 69000 }, { lastClose: US_CLOSE }), { currentPrice: 258.65, priceAsOf: '2026-12-22T14:30:00.000Z' });
+  assert.deepEqual(settle({}, { lastClose: { ...US_CLOSE, day: '2026-07-01' } }), { currentPrice: 258.65, priceAsOf: '2026-07-01T13:30:00.000Z' });
+  assert.equal(settle({}, {}), null, 'without any source the price stays unknown');
+});
+
+test('a price from an earlier session than the bars is replaced, and a newer one never is', () => {
+  const korean = [
+    ['2026-12-22T00:00:00.000Z', true, 'the daily bar of the day before'],
+    ['2026-12-22T23:30:00.000Z', true, 'fetched before the opening'],
+    ['2026-12-23T00:00:00.000Z', false, 'the official close of the same day'],
+    ['2026-12-23T11:59:00.000Z', false, 'a quote of this run'],
+    ['2026-12-24T00:00:00.000Z', false, 'a later bar'],
+    [null, false, 'a price without a time cannot be compared'],
+  ];
+  for (const [asOf, replaced, label] of korean) {
+    const expected = replaced ? { currentPrice: 70000, priceAsOf: '2026-12-23T00:00:00.000Z' } : null;
+    assert.deepEqual(settle(found(69000, asOf), { lastClose: KR_CLOSE }), expected, label);
+  }
+  const american = [
+    ['2026-12-21T14:30:00.000Z', true, 'Yahoo is a day behind'],
+    ['2026-12-22T14:00:00.000Z', true, 'fetched half an hour before the opening'],
+    ['2026-12-22T14:30:00.000Z', false, 'the bar of the same day'],
+    ['2026-12-22T00:00:00.000Z', false, 'the same day from KIS'],
+    ['2026-12-23T11:59:00.000Z', false, 'a quote of this morning is the close of the 22nd'],
+  ];
+  for (const [asOf, replaced, label] of american) {
+    assert.equal(settle(found(255.56, asOf), { lastClose: US_CLOSE })?.currentPrice ?? null, replaced ? 258.65 : null, label);
+  }
+});
+
+test('the last close comes before the price of an earlier run, unless that one is newer', () => {
+  const carriedFrom = priceAsOf => settle({ currentPrice: null }, { lastClose: KR_CLOSE, previous: { currentPrice: 68000, priceAsOf } });
+  const fromTable = { currentPrice: 70000, priceAsOf: '2026-12-23T00:00:00.000Z' };
+  assert.deepEqual(carriedFrom('2026-12-22T00:00:00.000Z'), fromTable);
+  assert.deepEqual(carriedFrom('2026-12-23T00:00:00.000Z'), fromTable, 'the same session, read earlier');
+  // The table is behind: the earlier run saw a later session.
+  assert.deepEqual(settle({}, { lastClose: { ...KR_CLOSE, day: '2026-12-22' }, previous: { currentPrice: 68000, priceAsOf: '2026-12-23T00:00:00.000Z' } }), { currentPrice: 68000, priceAsOf: '2026-12-23T00:00:00.000Z' });
+  // A market without a table keeps the price with its own time, as before.
+  assert.deepEqual(settle({}, { previous: { currentPrice: 68000, priceAsOf: '2026-12-20T00:00:00.000Z' } }), { currentPrice: 68000, priceAsOf: '2026-12-20T00:00:00.000Z' });
+});
+
+test('the price budget ends the waiting and says so once', async () => {
+  const warnings = [];
+  const original = console.warn;
+  console.warn = message => warnings.push(message);
+  try {
+    const quick = mod.createPriceBudget(60_000);
+    let done = false;
+    await quick.wait(async () => { done = true; });
+    assert.deepEqual([done, quick.spent()], [true, false]);
+    assert.ok(quick.msLeft() > 50_000);
+    await assert.rejects(quick.wait(async () => { throw new Error('a lookup failed'); }), /a lookup failed/);
+
+    const budget = mod.createPriceBudget(20);
+    let finish;
+    await budget.wait(() => new Promise(resolve => { finish = resolve; })); // it hangs, and the run goes on
+    while (!budget.spent()) await new Promise(resolve => setTimeout(resolve, 1));
+    finish();
+    assert.equal(budget.msLeft(), 0);
+    let asked = false;
+    await budget.wait(async () => { asked = true; });
+    assert.equal(asked, false, 'nothing is started after the budget');
+  } finally {
+    console.warn = original;
+  }
+  assert.deepEqual(warnings, ['[PRICE] the budget of 0 s is used up; the lookups that are left are skipped']);
+});

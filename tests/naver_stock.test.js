@@ -7,9 +7,9 @@ import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  createNaverClient, exchangeClock, industryNames, naverBudgetMs, parseBars, parseIndustryNames, parseKrFigures,
-  parseNumber, parseUsCode, parseUsFigures, parseWonAmount, readFundamentals, stockBars, stockCode, stockFigures,
-  writeFundamentals,
+  budgetSetting, createNaverClient, exchangeClock, industryLabels, industryNames, naverBudgetMs, parseBars, parseIndustryNames,
+  parseKrFigures, parseNumber, parseUsCode, parseUsFigures, parseWonAmount, readFundamentals, sessionOpen, stockBars, stockCode,
+  stockFigures, writeFundamentals,
 } from '../src/data/naverStock.js';
 
 const HOUR = 3_600_000;
@@ -148,10 +148,38 @@ test('parseIndustryNames maps numbers to names', () => {
   for (const json of [null, {}, { groups: [] }]) assert.equal(parseIndustryNames(json), null);
 });
 
+test('the industry names are shown with spaces, and the group without an industry is none', async () => {
+  // The answer of /api/stocks/industry on 2026-12-23: all 79 groups, with their number and name.
+  const names = parseIndustryNames(JSON.parse(await readFile(new URL('./fixtures/naver_industries.json', import.meta.url), 'utf8')));
+  assert.equal(Object.keys(names).length, 79);
+  const labels = industryLabels(names);
+  assert.deepEqual([labels[278], labels[284], labels[262], labels[281], labels[285], labels[274]], [
+    '반도체와 반도체장비', '우주항공과 국방', '생명과학도구 및 서비스', '건강관리장비와 용품', '방송과 엔터테인먼트', '섬유, 의류, 신발, 호화품',
+  ]);
+  assert.deepEqual(Object.keys(names).filter(number => !Object.hasOwn(labels, number)), ['25'], names[25]);
+  for (const [number, label] of Object.entries(labels)) {
+    assert.equal(label.replaceAll(' ', ''), names[number], 'only spaces are added');
+    // 와, 과 and 및 between two words, and a comma, are followed by a space (생명과학 is one word).
+    assert.doesNotMatch(label, /[가-힣]{2}(?:와|과(?!학)|및)[가-힣]{2}|,\S/, label);
+  }
+  assert.equal(new Set(Object.values(labels)).size, 78, 'two industries never share a name');
+  // A name that is not in the list of today passes through.
+  assert.deepEqual(industryLabels({ 900: '새업종', 901: '기타' }), { 900: '새업종' });
+  assert.deepEqual(industryLabels({}), {});
+});
+
 test('exchangeClock gives the day and time at the exchange, with daylight saving time in New York', () => {
   assert.deepEqual(exchangeClock('KR', NOW), { day: '20261223', minutes: 20 * 60 + 30, offsetSeconds: 9 * 3600, closeMinutes: 930 });
   assert.deepEqual(exchangeClock('US', NOW), { day: '20261223', minutes: 6 * 60 + 30, offsetSeconds: -5 * 3600, closeMinutes: 960 });
   assert.deepEqual(exchangeClock('US', Date.parse('2026-07-02T02:00:00Z')), { day: '20260701', minutes: 22 * 60, offsetSeconds: -4 * 3600, closeMinutes: 960 });
+});
+
+test('a session opens at 09:00 in Seoul and at 09:30 in New York, on both sides of the clock changes', () => {
+  assert.equal(sessionOpen('KR', '2026-12-23'), '2026-12-23T00:00:00.000Z');
+  assert.equal(sessionOpen('KR', '2026-07-01'), '2026-07-01T00:00:00.000Z');
+  // The clocks in New York changed on Sunday 2026-03-08 and on Sunday 2026-11-01.
+  const opens = { '2026-12-22': '14:30', '2026-03-06': '14:30', '2026-03-09': '13:30', '2026-07-01': '13:30', '2026-10-30': '13:30', '2026-11-02': '14:30' };
+  for (const [day, time] of Object.entries(opens)) assert.equal(sessionOpen('US', day), `${day}T${time}:00.000Z`);
 });
 
 test('parseBars dates each bar at noon of its session, and passes prices and volumes on as they came', () => {
@@ -253,6 +281,8 @@ test('the budget comes from NAVER_BUDGET_MS, with 150 seconds for a missing or i
   for (const text of ['', ' ', 'abc', '-1']) assert.equal(naverBudgetMs({ NAVER_BUDGET_MS: text }), 150_000);
   assert.equal(naverBudgetMs({ NAVER_BUDGET_MS: '90000' }), 90_000);
   assert.equal(naverBudgetMs({ NAVER_BUDGET_MS: '0' }), 0);
+  assert.equal(budgetSetting('PRICE_BUDGET_MS', 120_000, { NAVER_BUDGET_MS: '5' }), 120_000, 'another setting');
+  assert.equal(budgetSetting('PRICE_BUDGET_MS', 120_000, { PRICE_BUDGET_MS: ' 45000 ' }), 45_000);
 });
 
 // --- Codes, figures and bars ----------------------------------------------------------------------
@@ -349,10 +379,11 @@ test('a stored code that Naver no longer knows is forgotten, but not when the re
 test('industry names are asked for again after 20 hours, and old ones stand in for a failed request', async () => {
   const cache = { ...emptyCache(), industries: { fetchedAt: new Date(NOW - 40 * DAY).toISOString(), names: { 278: '반도체와반도체장비' } } };
   const down = setup(() => answer(503));
-  assert.deepEqual(await industryNames(down.client, cache), { 278: '반도체와반도체장비' });
-  const up = setup(() => answer(200, { groups: [{ no: 261, name: '제약' }] }));
-  assert.deepEqual(await industryNames(up.client, cache), { 261: '제약' });
-  assert.deepEqual(await industryNames(up.client, cache), { 261: '제약' });
+  assert.deepEqual(await industryNames(down.client, cache), { 278: '반도체와 반도체장비' });
+  assert.deepEqual(cache.industries.names, { 278: '반도체와반도체장비' }, 'the cache holds what Naver sent');
+  const up = setup(() => answer(200, { groups: [{ no: 261, name: '제약' }, { no: 284, name: '우주항공과국방' }] }));
+  assert.deepEqual(await industryNames(up.client, cache), { 261: '제약', 284: '우주항공과 국방' });
+  assert.deepEqual(await industryNames(up.client, cache), { 261: '제약', 284: '우주항공과 국방' });
   assert.equal(up.calls.length, 1);
 });
 
