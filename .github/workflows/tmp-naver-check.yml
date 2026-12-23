@@ -1,0 +1,36 @@
+# Temporary check on the development branch only; removed before merging.
+name: "Temp: can the runner read Naver stock data?"
+on:
+  push:
+    branches: [claude/dreamy-faraday-gough6]
+    paths: ['.github/workflows/tmp-naver-check.yml']
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Read figures and daily bars for a sample of members
+        run: |
+          cat > /tmp/c.mjs <<'JS'
+          import fs from 'node:fs';
+          const L=n=>JSON.parse(fs.readFileSync('data/indexes/'+n+'.json')).map(x=>x.symbol);
+          const kr=[...L('kospi200').slice(0,120),...L('kosdaq100').slice(0,60)], us=L('sp500').slice(0,150);
+          const UA='Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0 Safari/537.36';
+          const n={};const add=(k,s)=>{n[k]??={};n[k][s]=(n[k][s]||0)+1;};
+          const get=async(k,u)=>{try{const r=await fetch(u,{headers:{'user-agent':UA},signal:AbortSignal.timeout(8000)});add(k,r.status);return r.ok?await r.json():null;}catch(e){add(k,e.name);return null;}};
+          const run=async(items,f)=>{const q=[...items];const t=Date.now();await Promise.all(Array.from({length:10},async()=>{while(q.length)await f(q.shift());}));return Math.round((Date.now()-t)/100)/10;};
+          const t1=await run(kr,s=>get('kr figures m.stock','https://m.stock.naver.com/api/stock/'+s.slice(0,6)+'/integration'));
+          const t2=await run(kr,s=>get('kr bars api.stock','https://api.stock.naver.com/chart/domestic/item/'+s.slice(0,6)+'/day?startDateTime=202511200000&endDateTime=202612240000'));
+          const codes=[];
+          const t3=await run(us,async s=>{const a=await get('us code ac.stock','https://ac.stock.naver.com/ac?q='+s+'&target=stock');const h=(a?.items||[]).find(i=>i.nationCode==='USA'&&i.code===s);if(h)codes.push(h.reutersCode);});
+          const t4=await run(codes,c=>get('us figures api.stock','https://api.stock.naver.com/stock/'+c+'/basic'));
+          const t5=await run(codes,c=>get('us bars api.stock','https://api.stock.naver.com/chart/foreign/item/'+c+'/day?startDateTime=202511200000&endDateTime=202612240000'));
+          console.log('RESULT',JSON.stringify({n,seconds:{t1,t2,t3,t4,t5},kr:kr.length,us:us.length,codes:codes.length}));
+          JS
+          node /tmp/c.mjs
