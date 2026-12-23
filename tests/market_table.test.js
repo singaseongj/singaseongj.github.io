@@ -54,6 +54,21 @@ test('vol60 is the deviation of the last 60 daily log returns, annualised', () =
   near(figuresOf(flat(80)).vol60, 0, 'no movement');
 });
 
+test('vol20 is the same figure of the last 20 returns alone', () => {
+  // A takeover: moves of 2 % a day, a jump of 30 %, then 20 sessions that move by 0.1 % in turn.
+  const closes = [100];
+  for (let i = 1; i <= 70; i += 1) closes.push(closes.at(-1) * Math.exp(i % 2 ? 0.02 : -0.02));
+  closes.push(closes.at(-1) * 1.3);
+  for (let i = 1; i <= 20; i += 1) closes.push(closes.at(-1) * Math.exp(i % 2 ? 0.001 : -0.001));
+  const figures = figuresOf(closes);
+  near(figures.vol20, 0.1 * Math.sqrt(252), 'after the jump');
+  assert.ok(figures.vol60 > 50, 'the jump is among the last 60 returns');
+  // One session earlier the jump is still among the last 20 returns.
+  assert.ok(figuresOf(closes.slice(0, -1)).vol20 > 90);
+  // 21 closes are enough for it, unlike vol60.
+  assert.deepEqual([figuresOf(flat(21)).vol20, figuresOf(flat(21)).vol60], [0, null]);
+});
+
 test('surge compares the trading value of the last 5 sessions with that of the last 60', () => {
   const volumes = [...Array(200).fill(9999), ...Array(55).fill(100), ...Array(5).fill(400)];
   near(figuresOf(flat(260), { volumes }).surge, 400 / ((55 * 100 + 5 * 400) / 60));
@@ -104,7 +119,7 @@ test('a new listing has the figures its bars are enough for', () => {
 });
 
 test('bars that are not current, or miss a recent close, give no figure at all', () => {
-  const unknown = { close: null, day: null, sessions: null, ret5: null, ret20: null, ret60: null, fromHigh: null, vol60: null, surge: null };
+  const unknown = { close: null, day: null, sessions: null, ret5: null, ret20: null, ret60: null, fromHigh: null, vol20: null, vol60: null, surge: null };
   const check = (figures, reason) => assert.deepEqual(figures, { ...unknown, unknownReason: reason });
   check(barFigures(null, { now: NOW, country: 'KR' }), 'no bars');
   check(figuresOf(flat(270), { lastDay: '2026-12-10' }), 'the last bar is from 2026-12-10');
@@ -168,14 +183,15 @@ test('the buying flow is unknown with a missing day or value, without a size, an
   assert.equal(flow({}, null), null);
 });
 
-const BARS = { close: 200, day: '2026-12-23', sessions: 270, ret5: 1, ret20: 2, ret60: 3, fromHigh: -4, vol60: 30, surge: 1.5, unknownReason: null };
+const BARS = { close: 200, day: '2026-12-23', sessions: 270, ret5: 1, ret20: 2, ret60: 3, fromHigh: -4, vol20: 25, vol60: 30, surge: 1.5, unknownReason: null };
 const FIGURES = { fetchedAt: '2026-12-23T00:00:00.000Z', marketCap: 5e12, per: 10, eps: 20, forwardPer: 8, pbr: 0.9, dividendYield: 2.5, target: 250, industry: '278', flows: buyingDays() };
 
 test('a member row holds the figures of its bars and its answer', () => {
-  const row = memberRow({ symbol: '005930.KS', name: '삼성전자', sector: '정보기술' }, { country: 'KR', bars: BARS, figures: FIGURES, industries: { 278: '반도체와반도체장비' }, attention: { naverPopularity: 0.1, googleNewsCount: 12 } });
-  assert.deepEqual([row.ticker, row.name, row.sector], ['005930.KS', '삼성전자', '정보기술']);
+  const row = memberRow({ symbol: '005930.KS', name: '삼성전자', sector: '정보기술' }, { country: 'KR', bars: BARS, figures: FIGURES, industries: { 278: '반도체와 반도체장비' }, attention: { naverPopularity: 0.1, googleNewsCount: 12 } });
+  assert.deepEqual([row.ticker, row.name, row.sector], ['005930.KS', '삼성전자', '반도체와 반도체장비']);
   assert.deepEqual([row.close, row.ret20, row.marketCap, row.per, row.forwardPer, row.pbr, row.dividendYield], [200, 2, 5e12, 10, 8, 0.9, 2.5]);
   near(row.earningsYield, 0.1);
+  assert.equal(row.loss, false);
   near(row.targetUpside, 25);
   assert.ok(row.flow > 0);
   assert.deepEqual([row.naverPopularity, row.googleNewsCount], [0.1, 12]);
@@ -183,7 +199,7 @@ test('a member row holds the figures of its bars and its answer', () => {
 
 test('a failed request leaves every figure unknown: nothing becomes a zero', () => {
   const row = memberRow({ symbol: '005930.KS', name: '삼성전자', sector: null }, { country: 'KR', bars: BARS, figures: null });
-  for (const field of ['sector', 'figuresAt', 'marketCap', 'earningsYield', 'per', 'forwardPer', 'pbr', 'dividendYield', 'targetUpside', 'flow', 'naverPopularity', 'googleNewsCount']) {
+  for (const field of ['sector', 'figuresAt', 'marketCap', 'earningsYield', 'loss', 'per', 'forwardPer', 'pbr', 'dividendYield', 'targetUpside', 'flow', 'naverPopularity', 'googleNewsCount']) {
     assert.equal(row[field], null, field);
   }
   const [scored] = scoreMembers([row], MARKET_RULES.KOSPI);
@@ -199,16 +215,37 @@ test('a multiple of a loss or of negative equity is unknown, and so is a dividen
   assert.equal(memberRow({ symbol: 'BRK.B', name: 'Berkshire' }, { country: 'US', bars: { ...BARS, close: 584 }, figures: { ...FIGURES, per: 0.01, eps: 56209.28 } }).per, null);
 });
 
+test('a loss is told apart from unknown earnings, whatever the currency or share class of the figure', () => {
+  const lossOf = figures => memberRow({ symbol: 'X', name: 'X' }, { country: 'US', bars: BARS, figures: { ...FIGURES, ...figures } }).loss;
+  assert.equal(lossOf({ eps: -1129, per: null }), true);
+  assert.equal(lossOf({ eps: 0, per: null }), false);
+  assert.equal(lossOf({ eps: null, per: 9.2 }), false, 'a PER above 0 needs earnings');
+  assert.equal(lossOf({ eps: null, per: null }), null);
+  assert.equal(lossOf({ eps: null, per: -4 }), null);
+  // Berkshire B with the earnings of a class A share: too large to use, but no loss.
+  assert.equal(lossOf({ eps: 56209.28, per: 0.01 }), false);
+});
+
 test('searches and buying by foreigners are used for Korean members only', () => {
   const row = memberRow({ symbol: 'AAPL', name: 'Apple', sector: 'Information Technology' }, { country: 'US', bars: BARS, figures: FIGURES, attention: { naverPopularity: 0.9, googleNewsCount: 0 } });
   assert.deepEqual([row.naverPopularity, row.flow, row.googleNewsCount], [null, null, null]);
 });
 
-test('the sector comes from the member list first, then from Naver (Korea) or the S&P 500 list (US)', () => {
-  const sectorOf = (sector, country, extra = {}) => memberRow({ symbol: 'X', name: 'X', sector }, { country, bars: BARS, figures: FIGURES, industries: { 278: '반도체와반도체장비' }, ...extra }).sector;
-  assert.equal(sectorOf('정보기술', 'KR'), '정보기술');
-  assert.equal(sectorOf(null, 'KR'), '반도체와반도체장비');
-  assert.equal(sectorOf(' ', 'KR', { industries: {} }), null);
+test('the sector of a Korean stock is its industry at Naver, and the label of the member list only without one', () => {
+  const sectorOf = (sector, extra = {}) => memberRow({ symbol: 'X', name: 'X', sector }, { country: 'KR', bars: BARS, figures: FIGURES, industries: { 278: '반도체와 반도체장비' }, ...extra }).sector;
+  // Two stocks of one industry get one label, also when the member list has a sector for one of them only.
+  assert.equal(sectorOf('정보기술'), '반도체와 반도체장비');
+  assert.equal(sectorOf(null), '반도체와 반도체장비');
+  for (const unknown of [{ industries: {} }, { figures: null }, { figures: { ...FIGURES, industry: null } }, { figures: { ...FIGURES, industry: '999' } }]) {
+    assert.equal(sectorOf(' 정보기술 ', unknown), '정보기술', JSON.stringify(unknown));
+    assert.equal(sectorOf(null, unknown), null);
+  }
+  assert.equal(sectorOf(' ', { industries: {} }), null);
+});
+
+test('the sector of a US stock is the one of its member list, then of the S&P 500 list', () => {
+  const sectorOf = (sector, country, extra = {}) => memberRow({ symbol: 'X', name: 'X', sector }, { country, bars: BARS, figures: FIGURES, industries: { 278: '반도체와 반도체장비' }, ...extra }).sector;
+  assert.equal(sectorOf('Utilities', 'US', { gicsSector: 'Energy' }), 'Utilities');
   assert.equal(sectorOf(null, 'US', { gicsSector: 'Energy' }), 'Energy');
   assert.equal(sectorOf(null, 'US'), null, 'a US company has no Naver industry name');
   // One name for one sector, whichever list a member comes from.
@@ -237,14 +274,16 @@ test('loadMembers reads the four lists, and an unreadable list gives no members'
   }
 });
 
-test('buildMarketTables asks once per stock, bars before figures, and keeps failures unknown', async () => {
+const total = values => Object.entries(values).map(([code, value]) => ({ code, value }));
+const emptyCache = () => ({ figures: {}, codes: {}, industries: null });
+
+test('buildMarketTables fills the rows, and keeps failures unknown', async () => {
   const members = {
-    KOSPI: [{ symbol: '005930.KS', name: '삼성전자', sector: null }, { symbol: '000660.KS', name: 'SK하이닉스', sector: '정보기술' }],
+    KOSPI: [{ symbol: '005930.KS', name: '삼성전자', sector: '정보기술' }, { symbol: '000660.KS', name: 'SK하이닉스', sector: '정보기술' }],
     KOSDAQ: [],
     'NASDAQ 100': [{ symbol: 'AAPL', name: 'Apple', sector: 'Technology' }],
     'S&P 500': [{ symbol: 'AAPL', name: 'Apple', sector: 'Information Technology' }, { symbol: 'ZZZZ', name: 'Unknown', sector: 'Energy' }],
   };
-  const total = values => Object.entries(values).map(([code, value]) => ({ code, value }));
   const json = {
     '/chart/domestic/item/005930/': chart(flat(100, 50)),
     '/chart/foreign/item/AAPL.O/': chart(flat(100, 300), { lastDay: '2026-12-22' }),
@@ -265,27 +304,102 @@ test('buildMarketTables asks once per stock, bars before figures, and keeps fail
     now: () => NOW, sleep: async () => {}, log: () => {}, budgetMs: 60_000,
   });
   const lines = [];
-  const cache = { figures: {}, codes: {}, industries: null };
+  const cache = emptyCache();
   const tables = await buildMarketTables(members, { client, cache, attentionOf: (market, { symbol }) => ({ naverPopularity: symbol === '005930.KS' ? 0.2 : null }), log: line => lines.push(line) });
 
   assert.deepEqual(Object.keys(tables), Object.keys(MARKETS));
   const [samsung, hynix] = tables.KOSPI;
-  assert.deepEqual([samsung.close, samsung.ret20, samsung.marketCap, samsung.per, samsung.sector, samsung.naverPopularity], [50, 0, 1.065e15, 5.73, '반도체와반도체장비', 0.2]);
+  assert.deepEqual([samsung.close, samsung.ret20, samsung.marketCap, samsung.per, samsung.sector, samsung.naverPopularity], [50, 0, 1.065e15, 5.73, '반도체와 반도체장비', 0.2]);
   assert.deepEqual([hynix.close, hynix.ret20, hynix.vol60, hynix.marketCap, hynix.unknownReason], [null, null, null, 8.38e14, 'no bars'], 'the bars failed, the figures did not');
+  assert.equal(hynix.sector, '정보기술', 'Naver gave no industry');
   assert.equal(tables['NASDAQ 100'][0].sector, 'Information Technology');
   assert.equal(tables['NASDAQ 100'][0].close, 300);
+  assert.deepEqual([tables['S&P 500'][0].close, tables['S&P 500'][0].marketCap], [300, 4963321440280], 'known from the NASDAQ 100');
   const unknown = tables['S&P 500'][1];
   assert.deepEqual([unknown.ticker, unknown.close, unknown.marketCap, unknown.sector], ['ZZZZ', null, null, 'Energy']);
   assert.deepEqual(tables.KOSDAQ, []);
-
-  const once = new Set(urls);
-  assert.equal(urls.filter(url => url.includes('AAPL.O/day')).length, 1);
-  assert.equal(urls.length - once.size, 2, 'only the failed bars were asked for again');
-  const lastBars = Math.max(...urls.map((url, i) => (url.includes('/chart/') ? i : -1)));
-  const firstFigures = urls.findIndex(url => url.includes('/integration') || url.includes('/basic'));
-  assert.ok(lastBars < firstFigures);
+  assert.equal(urls.length - new Set(urls).size, 2, 'only the failed bars were asked for again');
   assert.deepEqual(Object.keys(cache.figures).sort(), ['000660.KS', '005930.KS', 'AAPL']);
   assert.match(lines[0], /KOSPI: 2 members, 1 measured, 2 with a market cap; unknown: 000660\.KS \(no bars\)/);
+});
+
+// Five members per market. Two of the S&P 500 (N1, N2) are in the NASDAQ 100 as well.
+const fiveOf = (from, suffix) => Array.from({ length: 5 }, (_, i) => ({ symbol: `${from + i}.${suffix}`, name: `회사 ${from + i}`, sector: null }));
+const usStock = symbol => ({ symbol, name: symbol, sector: 'Energy' });
+const FIVE_EACH = {
+  KOSPI: fiveOf(100001, 'KS'),
+  KOSDAQ: fiveOf(200001, 'KQ'),
+  'NASDAQ 100': ['N1', 'N2', 'N3', 'N4', 'N5'].map(usStock),
+  'S&P 500': ['N1', 'N2', 'S1', 'S2', 'S3'].map(usStock),
+};
+
+// Builds the tables from a Naver that knows every stock and takes `msPerAnswer` of a fake clock for each
+// answer. `asked` lists its requests in order, each as [market, what was asked for, stock].
+async function measured(members, { msPerAnswer = 0, budgetMs = 60_000 } = {}) {
+  let now = NOW;
+  const asked = [];
+  const marketOf = code => (/^1/.test(code) ? 'KOSPI' : /^2/.test(code) ? 'KOSDAQ' : /^N/.test(code) ? 'NASDAQ 100' : 'S&P 500');
+  const client = createNaverClient({
+    fetch: async address => {
+      now += msPerAnswer;
+      const url = new URL(address);
+      const [, code] = /\/(?:item|stock)\/([^/]+)\//.exec(url.pathname) ?? [];
+      const ask = (stock, what) => asked.push([marketOf(stock), what, stock.replace('.O', '')]);
+      const answer = body => ({ ok: true, status: 200, json: async () => body });
+      if (url.pathname.startsWith('/chart/')) {
+        ask(code, 'bars');
+        return answer(chart(flat(100, 50)));
+      }
+      if (url.pathname.endsWith('/integration')) {
+        ask(code, 'figures');
+        return answer({ industryCode: 278, totalInfos: total({ marketValue: '1조' }), dealTrendInfos: [] });
+      }
+      if (url.pathname.endsWith('/basic')) {
+        ask(code, 'figures');
+        return answer({ marketValueFullRaw: '5', stockItemTotalInfos: total({ per: '9배' }) });
+      }
+      if (url.hostname === 'ac.stock.naver.com') {
+        const symbol = url.searchParams.get('q');
+        ask(symbol, 'code');
+        return answer({ items: [{ code: symbol, reutersCode: `${symbol}.O`, nationCode: 'USA' }] });
+      }
+      return answer({ groups: [{ no: 278, name: '반도체와반도체장비' }] });
+    },
+    now: () => now, sleep: async () => {}, log: () => {}, budgetMs, concurrency: 1,
+  });
+  const cache = emptyCache();
+  const tables = await buildMarketTables(members, { client, cache, log: () => {} });
+  return { tables, asked, cache };
+}
+
+test('the markets are measured one after the other, each stock once: codes, bars, figures', async () => {
+  const { asked, tables } = await measured(FIVE_EACH);
+  const steps = asked.map(([market, what]) => `${market} ${what}`).filter((step, i, all) => step !== all[i - 1]);
+  assert.deepEqual(steps, [
+    'KOSPI bars', 'KOSPI figures', 'KOSDAQ bars', 'KOSDAQ figures',
+    'NASDAQ 100 code', 'NASDAQ 100 bars', 'NASDAQ 100 figures', 'S&P 500 code', 'S&P 500 bars', 'S&P 500 figures',
+  ]);
+  assert.equal(new Set(asked.map(String)).size, asked.length, 'nothing is asked for twice');
+  assert.equal(asked.length, 2 * 5 * 2 + 3 * (5 + 3));
+  for (const [market, rows] of Object.entries(tables)) {
+    assert.ok(rows.length === 5 && rows.every(row => row.close === 50 && row.marketCap !== null), market);
+  }
+});
+
+test('when Naver is slow, the first markets are complete and only the last ones are not', async () => {
+  // One request a second. KOSPI needs 11 with the industry names, KOSDAQ 10, the NASDAQ 100 15, the S&P 500 9.
+  const complete = async budgetMs => {
+    const { tables } = await measured(FIVE_EACH, { msPerAnswer: 1000, budgetMs });
+    return Object.entries(tables).filter(([, rows]) => rows.every(row => row.ret20 !== null && row.marketCap !== null)).map(([market]) => market);
+  };
+  assert.deepEqual(await complete(11_000), ['KOSPI']);
+  assert.deepEqual(await complete(20_000), ['KOSPI']);
+  assert.deepEqual(await complete(21_000), ['KOSPI', 'KOSDAQ']);
+  assert.deepEqual(await complete(36_000), ['KOSPI', 'KOSDAQ', 'NASDAQ 100']);
+  assert.deepEqual(await complete(45_000), ['KOSPI', 'KOSDAQ', 'NASDAQ 100', 'S&P 500']);
+  // The codes that were found are kept, so the next run needs fewer requests.
+  const { cache } = await measured(FIVE_EACH, { msPerAnswer: 1000, budgetMs: 30_000 });
+  assert.deepEqual(Object.keys(cache.codes), ['N1', 'N2', 'N3', 'N4', 'N5']);
 });
 
 // --- Market trends -------------------------------------------------------------------------------------------
@@ -304,6 +418,13 @@ test('the trends of a market count its risers and rank its sectors and leaders',
   assert.deepEqual(trends.sectors, [{ name: '금융', members: 3, ret20: 21, ret60: 1 }, { name: '건설', members: 3, ret20: 2, ret60: 1 }]);
   assert.deepEqual(trends.leaders.map(leader => leader.ticker), ['B', 'A', 'G', 'F', 'E', 'D']);
   assert.deepEqual(trends.leaders[0], { name: 'Company B', ticker: 'B', sector: '건설', score: 90, trend: 90, ret5: 1.23, ret20: 2, ret60: 5, fromHigh: -1, per: 9.2, flags: ['hot'] });
+});
+
+test('a stock that stands still at a takeover price is no leader', () => {
+  const rows = Array.from({ length: 5 }, (_, i) => ({ ...BARS, ticker: `T${i}`, name: `T${i}`, sector: null, ret60: 10 * i, vol20: i === 4 ? 4.99 : 25 }));
+  const { leaders, measured: count } = marketTrends(scoreMembers(rows, MARKET_RULES['S&P 500']));
+  assert.deepEqual(leaders.map(leader => leader.ticker), ['T3', 'T2', 'T1', 'T0'], 'T4 rose most and has moved by less than 5 % a year since');
+  assert.equal(count, 5, 'its return still counts for the market');
 });
 
 test('the leaders are at most 20, one per company, best first', () => {

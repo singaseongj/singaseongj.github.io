@@ -44,12 +44,14 @@ function standIn() {
       })));
     }
     if (url.pathname.endsWith('/integration')) {
-      return json({ industryCode: 278, totalInfos: total({ marketValue: `${1 + seed % 900}조`, per: `${5 + seed % 40}배`, eps: '40원', pbr: '1.5배' }), dealTrendInfos: [] });
+      return json({ industryCode: 270 + seed % 20, totalInfos: total({ marketValue: `${1 + seed % 900}조`, per: `${5 + seed % 40}배`, eps: '40원', pbr: '1.5배' }), dealTrendInfos: [] });
     }
     if (url.pathname.endsWith('/basic')) {
       return json({ marketValueFullRaw: String((1 + seed % 900) * 1e9), stockItemTotalInfos: total({ per: '20배', eps: '50', pbr: '2배' }) });
     }
-    if (url.pathname === '/api/stocks/industry') return json({ groups: [{ no: 278, name: '반도체와반도체장비' }] });
+    if (url.pathname === '/api/stocks/industry') {
+      return json({ groups: Array.from({ length: 20 }, (_, i) => ({ no: 270 + i, name: i === 8 ? '반도체와반도체장비' : `업종${i}` })) });
+    }
     if (url.pathname === '/v7/finance/quote') {
       return json({ quoteResponse: { result: url.searchParams.get('symbols').split(',').map(symbol => ({ symbol, regularMarketPrice: 123 })) } });
     }

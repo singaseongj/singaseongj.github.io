@@ -13,8 +13,8 @@
 // than 공격주, and that the lists change little from day to day.
 //
 // A row has these fields, each a finite number or null for unknown, percent where noted:
-//   ret5, ret20, ret60, fromHigh, vol60, targetUpside, dividendYield (%), sessions, surge, flow,
-//   marketCap, earningsYield, per, forwardPer, pbr, naverPopularity (0-1), googleNewsCount
+//   ret5, ret20, ret60, fromHigh, vol20, vol60, targetUpside, dividendYield (%), sessions, surge,
+//   flow, marketCap, earningsYield, per, forwardPer, pbr, naverPopularity (0-1), googleNewsCount
 // and ticker, name and sector (a string or null). Unknown is never read as zero.
 import { SCORE_MIN, SCORE_MAX } from '../../tools/validate-recs.js';
 
@@ -42,6 +42,10 @@ export const MARKET_RULES = Object.freeze({
 const SAFE_MIN_SESSIONS = 240; // about a year of trading: a newer stock is no 안전주
 const SAFE_MAX_FALL = -60; // % from the highest close
 const AGGRESSIVE_MIN_TREND = 0.5;
+// Below this volatility over 20 days (%, annualised) a price does not follow its market any more. It is
+// the price of a takeover offer: the stock jumped once and has stood still since. Among all members
+// since early 2025 only such a stock and a suspended one were below it, and the next calmest was above 5.
+const MIN_LIVE_VOLATILITY = 5;
 
 const isNumber = value => typeof value === 'number' && Number.isFinite(value);
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
@@ -147,8 +151,9 @@ function rankedDividend(row) {
 /**
  * The rows of one market with sectorRet20 (%), the components trend, value, stability and attention
  * (0-1 or null), the composite, the 매력점수 (80-100 or null) and the flags.
- * There is no trend without ret20 and ret60, no value with fewer than two figures, no stability
- * without vol60, and no score without trend and stability.
+ * There is no trend without ret20 and ret60 or for a price that stands still (MIN_LIVE_VOLATILITY), no
+ * value with fewer than two figures, no stability without vol60, and no score without trend and
+ * stability. A stock without a trend is in no list and among no leaders.
  */
 export function scoreMembers(rows, rules) {
   const { hot } = rules;
@@ -174,7 +179,8 @@ export function scoreMembers(rows, rules) {
   };
   return rows.map((row, i) => {
     let trend = null;
-    if (isNumber(row.ret20) && isNumber(row.ret60)) {
+    const frozen = isNumber(row.vol20) && row.vol20 < MIN_LIVE_VOLATILITY;
+    if (isNumber(row.ret20) && isNumber(row.ret60) && !frozen) {
       trend = weightedMean([[0.30, p.ret60[i]], [0.20, p.ret20[i]], [0.20, p.fromHigh[i]], [0.20, p.sector[i]], [0.10, p.flow[i]]]).value;
       trend *= 1 - 0.5 * clamp((row.ret20 - hot) / hot, 0, 1);
     }

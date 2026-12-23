@@ -12,8 +12,9 @@ import { alignSeries, isPositivePrice, measureSeries, MAX_BAR_AGE_DAYS } from '.
 import { FIGURES_FRESH_MS, exchangeClock, industryNames, stockBars, stockCode, stockFigures } from './naverStock.js';
 import { median, sectorMedians } from '../scoring/attractiveness.js';
 
-// The markets of the page, in the order they are fetched: when the time budget runs out, the first
-// ones are complete. country gives the exchange clock and the currency.
+// The markets of the page, in the order they are measured. Each one is finished before the next one
+// starts, so when the time budget runs out the first ones are complete. country gives the exchange
+// clock and the currency.
 export const MARKETS = Object.freeze({
   KOSPI: Object.freeze({ list: 'kospi200', country: 'KR' }),
   KOSDAQ: Object.freeze({ list: 'kosdaq100', country: 'KR' }),
@@ -26,6 +27,7 @@ const HIGH_SESSIONS = 250;
 const LONG_SESSIONS = 60;
 // Sessions of the last 60 that a volatility or a mean trading value needs.
 const MIN_LONG_SESSIONS = 40;
+const MONTH_SESSIONS = 20;
 const RECENT_SESSIONS = 5;
 // The day's volume is taken as final half an hour after the close, because the feed is delayed.
 const SETTLE_MINUTES = 30;
@@ -35,6 +37,12 @@ const isNumber = value => typeof value === 'number' && Number.isFinite(value);
 const positive = value => (isNumber(value) && value > 0 ? value : null);
 const mean = values => values.reduce((sum, value) => sum + value, 0) / values.length;
 const dayOf = seconds => new Date(seconds * 1000).toISOString().slice(0, 10);
+
+// Standard deviation of daily log returns, annualised, in %.
+function volatility(returns) {
+  const average = mean(returns);
+  return Math.sqrt(mean(returns.map(r => (r - average) ** 2))) * Math.sqrt(252) * 100;
+}
 
 /** Start of the bar window, 13 months before a time in milliseconds. */
 export function windowStart(nowMs) {
@@ -46,7 +54,7 @@ export function windowStart(nowMs) {
 // ---------- Figures from the bars ----------
 
 const NO_BAR_FIGURES = Object.freeze({
-  close: null, day: null, sessions: null, ret5: null, ret20: null, ret60: null, fromHigh: null, vol60: null, surge: null,
+  close: null, day: null, sessions: null, ret5: null, ret20: null, ret60: null, fromHigh: null, vol20: null, vol60: null, surge: null,
 });
 
 /**
@@ -55,7 +63,7 @@ const NO_BAR_FIGURES = Object.freeze({
  *   sessions        number of bars with a close
  *   ret5/20/60      change of the last close against the close 5, 20 and 60 sessions earlier, %
  *   fromHigh        last close against the highest close of the last 250 sessions, %
- *   vol60           standard deviation of the last 60 daily log returns, annualised, %
+ *   vol20, vol60    standard deviation of the last 20 and 60 daily log returns, annualised, %
  *   surge           mean trading value of the last 5 completed sessions over that of the last 60
  * Every figure is null, with the reason in unknownReason, when the bars are not current or a close
  * of the last 21 sessions is missing (measureSeries). The running session counts, with its price so
@@ -81,11 +89,6 @@ export function barFigures(series, { now, country }) {
   for (let i = Math.max(1, n - LONG_SESSIONS); i < n; i += 1) {
     if (isPositivePrice(c[i]) && isPositivePrice(c[i - 1])) returns.push(Math.log(c[i] / c[i - 1]));
   }
-  let vol60 = null;
-  if (returns.length >= MIN_LONG_SESSIONS) {
-    const average = mean(returns);
-    vol60 = Math.sqrt(mean(returns.map(r => (r - average) ** 2))) * Math.sqrt(252) * 100;
-  }
 
   const running = isToday(n - 1) && clock.minutes < clock.closeMinutes + SETTLE_MINUTES;
   const done = running ? n - 1 : n;
@@ -102,7 +105,9 @@ export function barFigures(series, { now, country }) {
     ret20: measured.ret20,
     ret60: isPositivePrice(before) ? (close / before - 1) * 100 : null,
     fromHigh: (close / Math.max(...c.slice(-HIGH_SESSIONS).filter(isPositivePrice)) - 1) * 100,
-    vol60,
+    // The last 21 closes are all there (measureSeries), so these are the returns of the last 20 sessions.
+    vol20: volatility(returns.slice(-MONTH_SESSIONS)),
+    vol60: returns.length >= MIN_LONG_SESSIONS ? volatility(returns) : null,
     surge: recent.length === RECENT_SESSIONS && usual > 0 ? mean(recent) / usual : null,
     unknownReason: null,
   };
@@ -140,16 +145,27 @@ export function buyingFlow({ flows, marketCap } = {}, lastDay) {
 // The US lists name some sectors differently for the same thing.
 const GICS_NAMES = { Technology: 'Information Technology', Telecommunications: 'Communication Services', 'Basic Materials': 'Materials' };
 
+// True for a company with a loss, false for one without, null when neither the earnings per share nor
+// a PER above 0 is known. The sign holds in every currency and for every share class.
+function hasLoss({ eps, per }) {
+  if (isNumber(eps)) return eps < 0;
+  return positive(per) === null ? null : false;
+}
+
 /**
  * One row of a market table. bars is the result of barFigures, figures of stockFigures (or null),
  * industries the industry names by number. attention gives { naverPopularity, googleNewsCount },
  * each null when it was not measured. gicsSector is the sector of a US member in the S&P 500 list.
+ *
+ * The sector of a Korean stock is its industry at Naver. The member lists have a sector for some of
+ * them only, with other and broader names, so the two would split an industry: it is used only for a
+ * stock without an industry. The sector of a US stock is the one of its member list.
  */
 export function memberRow(member, { country, bars, figures, industries = {}, attention = {}, gicsSector = null }) {
   const known = figures ?? {};
   const yieldNow = earningsYield(known, bars.close);
   const own = typeof member.sector === 'string' && member.sector.trim() ? member.sector.trim() : null;
-  const sector = own ?? (country === 'KR' ? industries[known.industry] : gicsSector) ?? null;
+  const sector = (country === 'KR' ? industries[known.industry] ?? own : own ?? gicsSector) ?? null;
   return {
     ...bars,
     ticker: member.symbol,
@@ -158,6 +174,7 @@ export function memberRow(member, { country, bars, figures, industries = {}, att
     figuresAt: known.fetchedAt ?? null,
     marketCap: positive(known.marketCap),
     earningsYield: yieldNow,
+    loss: hasLoss(known),
     // A PER that belongs to a fault in the earnings is no figure to show either.
     per: yieldNow === null ? null : positive(known.per),
     forwardPer: positive(known.forwardPer),
@@ -189,24 +206,31 @@ export async function loadMembers(dir) {
 }
 
 /**
- * The table of every market: { market: rows }. Each stock is asked for once, also when it is in two
- * indexes. The bars come before the figures, because figures of earlier days can stand in for them.
+ * The table of every market: { market: rows }. The markets are measured one after the other, in the
+ * order of MARKETS: a slow Naver then leaves the last ones unknown, not a part of each. A stock that is
+ * in two indexes is asked for once. Within a market the bars come before the figures, because figures
+ * of earlier days can stand in for them.
  * attentionOf(market, member) gives { naverPopularity, googleNewsCount }.
  */
 export async function buildMarketTables(members, { client, cache, attentionOf = () => ({}), log = message => console.log(message) }) {
-  const symbols = [...new Set(Object.keys(MARKETS).flatMap(market => (members[market] ?? []).map(member => member.symbol)))];
-  const each = async ask => new Map(await Promise.all(symbols.map(async symbol => [symbol, await ask(symbol)])));
   const startMs = windowStart(client.now());
-  const codes = await each(symbol => stockCode(client, symbol, cache));
-  const bars = await each(symbol => stockBars(client, symbol, codes.get(symbol), cache, { startMs }));
-  const industries = await industryNames(client, cache);
-  const figures = await each(symbol => stockFigures(client, symbol, codes.get(symbol), cache));
-
-  const now = client.now();
+  const industriesByNumber = industryNames(client, cache); // one request, made along with the first market's
   const gics = new Map((members['S&P 500'] ?? []).map(member => [member.symbol, member.sector]));
+  const codes = new Map();
+  const bars = new Map();
+  const figures = new Map();
   const tables = {};
   for (const [market, { country }] of Object.entries(MARKETS)) {
-    tables[market] = (members[market] ?? []).map(member => {
+    const list = members[market] ?? [];
+    const symbols = [...new Set(list.map(member => member.symbol))].filter(symbol => !codes.has(symbol));
+    const each = (answers, ask) => Promise.all(symbols.map(async symbol => answers.set(symbol, await ask(symbol))));
+    await each(codes, symbol => stockCode(client, symbol, cache));
+    await each(bars, symbol => stockBars(client, symbol, codes.get(symbol), cache, { startMs }));
+    await each(figures, symbol => stockFigures(client, symbol, codes.get(symbol), cache));
+    const industries = await industriesByNumber;
+
+    const now = client.now();
+    tables[market] = list.map(member => {
       const series = bars.get(member.symbol);
       return memberRow(member, {
         country,
