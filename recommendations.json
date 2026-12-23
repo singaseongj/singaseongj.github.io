@@ -2,130 +2,205 @@
   "KOSDAQ": {
     "safe": [
       {
-        "name": "DK센텔리안",
-        "sector": null,
-        "ticker": "086450.KQ",
-        "searchUrl": "https://www.google.com/search?q=DK%EC%84%BC%ED%85%94%EB%A6%AC%EC%95%88",
-        "score": 89,
-        "ret5": -5.15,
-        "ret20": 1.57,
+        "name": "레인보우로보틱스",
+        "sector": "기계",
+        "ticker": "277810.KQ",
+        "searchUrl": "https://www.google.com/search?q=%EB%A0%88%EC%9D%B8%EB%B3%B4%EC%9A%B0%EB%A1%9C%EB%B3%B4%ED%8B%B1%EC%8A%A4",
+        "score": 93,
+        "ret5": -6.24,
+        "ret20": 15.6,
+        "factors": {
+          "trend": 64,
+          "value": 19,
+          "stability": 65,
+          "attention": 65
+        },
+        "figures": {
+          "ret60": 24.5,
+          "fromHigh": -40.23,
+          "vol60": 97.56,
+          "marketCap": 10204300000000,
+          "loss": true,
+          "per": null,
+          "forwardPer": null,
+          "pbr": 77.98,
+          "dividendYield": null,
+          "targetUpside": 18.82,
+          "sectorRet20": 15.6
+        },
+        "flags": [],
         "reasons": {
           "reputationScore": 0,
           "topKeywords": [],
           "signals": {
             "sentiment": 0,
             "blog": 0,
-            "naver": 1
+            "naver": 0.11
           }
         },
-        "currentPrice": 25800,
+        "currentPrice": 525000,
         "priceAsOf": "2026-12-23T00:00:00.000Z",
-        "price1yAgo": 17690,
+        "price1yAgo": 482500,
         "price1yDate": "2025-12-24T00:00:00.000Z",
         "priceCurrency": "KRW"
       },
       {
-        "name": "다우데이타",
-        "sector": null,
-        "ticker": "032190.KQ",
-        "searchUrl": "https://www.google.com/search?q=%EB%8B%A4%EC%9A%B0%EB%8D%B0%EC%9D%B4%ED%83%80",
+        "name": "메지온",
+        "sector": "식품",
+        "ticker": "140410.KQ",
+        "searchUrl": "https://www.google.com/search?q=%EB%A9%94%EC%A7%80%EC%98%A8",
+        "score": 92,
+        "ret5": 21.89,
+        "ret20": 20.69,
+        "factors": {
+          "trend": 56,
+          "value": 14,
+          "stability": 78,
+          "attention": 64
+        },
+        "figures": {
+          "ret60": -6.73,
+          "fromHigh": -57.44,
+          "vol60": 69.11,
+          "marketCap": 2270200000000,
+          "loss": true,
+          "per": null,
+          "forwardPer": null,
+          "pbr": 48.29,
+          "dividendYield": null,
+          "targetUpside": null,
+          "sectorRet20": null
+        },
+        "flags": [],
+        "reasons": {
+          "reputationScore": 0,
+          "topKeywords": [],
+          "signals": {
+            "sentiment": 0,
+            "blog": 0,
+            "naver": 0.23
+          }
+        },
+        "currentPrice": 73500,
+        "priceAsOf": "2026-12-23T00:00:00.000Z",
+        "price1yAgo": 78700,
+        "price1yDate": "2025-12-24T00:00:00.000Z",
+        "priceCurrency": "KRW"
+      },
+      {
+        "name": "셀트리온제약",
+        "sector": "제약",
+        "ticker": "068760.KQ",
+        "searchUrl": "https://www.google.com/search?q=%EC%85%80%ED%8A%B8%EB%A6%AC%EC%98%A8%EC%A0%9C%EC%95%BD",
+        "score": 92,
+        "ret5": 2.2,
+        "ret20": 2.08,
+        "factors": {
+          "trend": 46,
+          "value": 59,
+          "stability": 88,
+          "attention": 40
+        },
+        "figures": {
+          "ret60": 6.51,
+          "fromHigh": -44.85,
+          "vol60": 35.81,
+          "marketCap": 1853800000000,
+          "loss": false,
+          "per": 37.82,
+          "forwardPer": null,
+          "pbr": 3.95,
+          "dividendYield": 0.48,
+          "targetUpside": null,
+          "sectorRet20": 10.82
+        },
+        "flags": [],
+        "reasons": {
+          "reputationScore": 0,
+          "topKeywords": [],
+          "signals": {
+            "sentiment": 0,
+            "blog": 0,
+            "naver": 0.23
+          }
+        },
+        "currentPrice": 41850,
+        "priceAsOf": "2026-12-23T00:00:00.000Z",
+        "price1yAgo": 60294.1171875,
+        "price1yDate": "2025-12-24T00:00:00.000Z",
+        "priceCurrency": "KRW"
+      },
+      {
+        "name": "펄어비스",
+        "sector": "게임 엔터테인먼트",
+        "ticker": "263750.KQ",
+        "searchUrl": "https://www.google.com/search?q=%ED%8E%84%EC%96%B4%EB%B9%84%EC%8A%A4",
+        "score": 92,
+        "ret5": -11.8,
+        "ret20": 4.48,
+        "factors": {
+          "trend": 31,
+          "value": 80,
+          "stability": 80,
+          "attention": 67
+        },
+        "figures": {
+          "ret60": -11.93,
+          "fromHigh": -59.51,
+          "vol60": 56.1,
+          "marketCap": 1831900000000,
+          "loss": false,
+          "per": 7.35,
+          "forwardPer": 6.31,
+          "pbr": 1.76,
+          "dividendYield": null,
+          "targetUpside": 52.09,
+          "sectorRet20": null
+        },
+        "flags": [],
+        "reasons": {
+          "reputationScore": 0,
+          "topKeywords": [],
+          "signals": {
+            "sentiment": 0,
+            "blog": 0,
+            "naver": 0.2
+          }
+        },
+        "currentPrice": 29150,
+        "priceAsOf": "2026-12-23T00:00:00.000Z",
+        "price1yAgo": 37350,
+        "price1yDate": "2025-12-24T00:00:00.000Z",
+        "priceCurrency": "KRW"
+      },
+      {
+        "name": "휴젤",
+        "sector": "생물공학",
+        "ticker": "145020.KQ",
+        "searchUrl": "https://www.google.com/search?q=%ED%9C%B4%EC%A0%A4",
         "score": 91,
-        "ret5": 21.51,
-        "ret20": 47.19,
-        "reasons": {
-          "reputationScore": 0,
-          "topKeywords": [],
-          "signals": {
-            "sentiment": 0,
-            "blog": 0,
-            "naver": 0.95
-          }
+        "ret5": -2.41,
+        "ret20": -2.64,
+        "factors": {
+          "trend": 46,
+          "value": 64,
+          "stability": 93,
+          "attention": 14
         },
-        "currentPrice": 23050,
-        "priceAsOf": "2026-12-23T00:00:00.000Z",
-        "price1yAgo": 19670,
-        "price1yDate": "2025-12-24T00:00:00.000Z",
-        "priceCurrency": "KRW"
-      },
-      {
-        "name": "비에이치아이",
-        "sector": null,
-        "ticker": "083650.KQ",
-        "searchUrl": "https://www.google.com/search?q=%EB%B9%84%EC%97%90%EC%9D%B4%EC%B9%98%EC%95%84%EC%9D%B4",
-        "score": 91,
-        "ret5": 23.39,
-        "ret20": 44.68,
-        "reasons": {
-          "reputationScore": 0,
-          "topKeywords": [],
-          "signals": {
-            "sentiment": 0,
-            "blog": 0,
-            "naver": 0.92
-          }
+        "figures": {
+          "ret60": 9.05,
+          "fromHigh": -31.7,
+          "vol60": 39.56,
+          "marketCap": 2473600000000,
+          "loss": false,
+          "per": 20.08,
+          "forwardPer": 19.55,
+          "pbr": 2.08,
+          "dividendYield": null,
+          "targetUpside": 36.79,
+          "sectorRet20": 10.34
         },
-        "currentPrice": 46950,
-        "priceAsOf": "2026-12-23T00:00:00.000Z",
-        "price1yAgo": 53800,
-        "price1yDate": "2025-12-24T00:00:00.000Z",
-        "priceCurrency": "KRW"
-      },
-      {
-        "name": "안랩",
-        "sector": "정보기술",
-        "ticker": "053800.KQ",
-        "searchUrl": "https://www.google.com/search?q=%EC%95%88%EB%9E%A9",
-        "score": 90,
-        "ret5": 44.9,
-        "ret20": 124.83,
-        "reasons": {
-          "reputationScore": 0,
-          "topKeywords": [],
-          "signals": {
-            "sentiment": 0,
-            "blog": 0,
-            "naver": 0.63
-          }
-        },
-        "currentPrice": 355000,
-        "priceAsOf": "2026-12-23T00:00:00.000Z",
-        "price1yAgo": 63600,
-        "price1yDate": "2025-12-24T00:00:00.000Z",
-        "priceCurrency": "KRW"
-      },
-      {
-        "name": "프로티나",
-        "sector": null,
-        "ticker": "468530.KQ",
-        "searchUrl": "https://www.google.com/search?q=%ED%94%84%EB%A1%9C%ED%8B%B0%EB%82%98",
-        "score": 91,
-        "ret5": 29.4,
-        "ret20": 42.94,
-        "reasons": {
-          "reputationScore": 0,
-          "topKeywords": [],
-          "signals": {
-            "sentiment": 0,
-            "blog": 0,
-            "naver": 0.73
-          }
-        },
-        "currentPrice": 94200,
-        "priceAsOf": "2026-12-23T00:00:00.000Z",
-        "price1yAgo": 107500,
-        "price1yDate": "2025-12-24T00:00:00.000Z",
-        "priceCurrency": "KRW"
-      }
-    ],
-    "aggressive": [
-      {
-        "name": "고영",
-        "sector": "정보기술",
-        "ticker": "098460.KQ",
-        "searchUrl": "https://www.google.com/search?q=%EA%B3%A0%EC%98%81",
-        "score": 88,
-        "ret5": -0.98,
-        "ret20": 14.84,
+        "flags": [],
         "reasons": {
           "reputationScore": 0,
           "topKeywords": [],
@@ -135,43 +210,132 @@
             "naver": 0.04
           }
         },
-        "currentPrice": 25150,
+        "currentPrice": 202500,
         "priceAsOf": "2026-12-23T00:00:00.000Z",
-        "price1yAgo": 23200,
+        "price1yAgo": 231500,
         "price1yDate": "2025-12-24T00:00:00.000Z",
         "priceCurrency": "KRW"
-      },
+      }
+    ],
+    "aggressive": [
       {
-        "name": "제이앤티씨",
-        "sector": null,
-        "ticker": "204270.KQ",
-        "searchUrl": "https://www.google.com/search?q=%EC%A0%9C%EC%9D%B4%EC%95%A4%ED%8B%B0%EC%94%A8",
-        "score": 90,
-        "ret5": 15.79,
-        "ret20": 60.05,
+        "name": "루닛",
+        "sector": "건강관리기술",
+        "ticker": "328130.KQ",
+        "searchUrl": "https://www.google.com/search?q=%EB%A3%A8%EB%8B%9B",
+        "score": 92,
+        "ret5": -7.7,
+        "ret20": 1.17,
+        "factors": {
+          "trend": 73,
+          "value": 21,
+          "stability": 36,
+          "attention": 59
+        },
+        "figures": {
+          "ret60": 46.3,
+          "fromHigh": -28.54,
+          "vol60": 105.52,
+          "marketCap": 1223300000000,
+          "loss": true,
+          "per": null,
+          "forwardPer": null,
+          "pbr": 4.5,
+          "dividendYield": null,
+          "targetUpside": null,
+          "sectorRet20": null
+        },
+        "flags": [],
         "reasons": {
           "reputationScore": 0,
           "topKeywords": [],
           "signals": {
             "sentiment": 0,
             "blog": 0,
-            "naver": 0.46
+            "naver": 0.3
           }
         },
-        "currentPrice": 24200,
+        "currentPrice": 18210,
         "priceAsOf": "2026-12-23T00:00:00.000Z",
-        "price1yAgo": 19220,
+        "price1yAgo": 20806.33203125,
         "price1yDate": "2025-12-24T00:00:00.000Z",
         "priceCurrency": "KRW"
       },
       {
-        "name": "주성엔지니어링",
-        "sector": "정보기술",
-        "ticker": "036930.KQ",
-        "searchUrl": "https://www.google.com/search?q=%EC%A3%BC%EC%84%B1%EC%97%94%EC%A7%80%EB%8B%88%EC%96%B4%EB%A7%81",
-        "score": 87,
-        "ret5": -6.09,
-        "ret20": 5.73,
+        "name": "삼현",
+        "sector": "자동차부품",
+        "ticker": "437730.KQ",
+        "searchUrl": "https://www.google.com/search?q=%EC%82%BC%ED%98%84",
+        "score": 94,
+        "ret5": -4.27,
+        "ret20": 30.65,
+        "factors": {
+          "trend": 83,
+          "value": 20,
+          "stability": 44,
+          "attention": 60
+        },
+        "figures": {
+          "ret60": 51.39,
+          "fromHigh": -12.3,
+          "vol60": 111.24,
+          "marketCap": 2482100000000,
+          "loss": true,
+          "per": null,
+          "forwardPer": null,
+          "pbr": 21.04,
+          "dividendYield": 0.06,
+          "targetUpside": -17.43,
+          "sectorRet20": null
+        },
+        "flags": [
+          "hot"
+        ],
+        "reasons": {
+          "reputationScore": 0,
+          "topKeywords": [],
+          "signals": {
+            "sentiment": 0,
+            "blog": 0,
+            "naver": 0.2
+          }
+        },
+        "currentPrice": 76000,
+        "priceAsOf": "2026-12-23T00:00:00.000Z",
+        "price1yAgo": 57500,
+        "price1yDate": "2025-12-24T00:00:00.000Z",
+        "priceCurrency": "KRW"
+      },
+      {
+        "name": "올릭스",
+        "sector": "생명과학도구 및 서비스",
+        "ticker": "226950.KQ",
+        "searchUrl": "https://www.google.com/search?q=%EC%98%AC%EB%A6%AD%EC%8A%A4",
+        "score": 92,
+        "ret5": -4.36,
+        "ret20": 36.2,
+        "factors": {
+          "trend": 65,
+          "value": 25,
+          "stability": 54,
+          "attention": 58
+        },
+        "figures": {
+          "ret60": 3.96,
+          "fromHigh": -48.02,
+          "vol60": 102.3,
+          "marketCap": 2461600000000,
+          "loss": true,
+          "per": null,
+          "forwardPer": null,
+          "pbr": 10.49,
+          "dividendYield": null,
+          "targetUpside": null,
+          "sectorRet20": 42.65
+        },
+        "flags": [
+          "hot"
+        ],
         "reasons": {
           "reputationScore": 0,
           "topKeywords": [],
@@ -181,55 +345,97 @@
             "naver": 0.17
           }
         },
-        "currentPrice": 140300,
+        "currentPrice": 106500,
         "priceAsOf": "2026-12-23T00:00:00.000Z",
-        "price1yAgo": 27300,
+        "price1yAgo": 129300,
         "price1yDate": "2025-12-24T00:00:00.000Z",
         "priceCurrency": "KRW"
       },
       {
-        "name": "큐리옥스바이오시스템즈",
-        "sector": null,
-        "ticker": "445680.KQ",
-        "searchUrl": "https://www.google.com/search?q=%ED%81%90%EB%A6%AC%EC%98%A5%EC%8A%A4%EB%B0%94%EC%9D%B4%EC%98%A4%EC%8B%9C%EC%8A%A4%ED%85%9C%EC%A6%88",
-        "score": 90,
-        "ret5": 21.56,
-        "ret20": 42.15,
+        "name": "와이씨",
+        "sector": "반도체와 반도체장비",
+        "ticker": "232140.KQ",
+        "searchUrl": "https://www.google.com/search?q=%EC%99%80%EC%9D%B4%EC%94%A8",
+        "score": 92,
+        "ret5": 1.55,
+        "ret20": 16.52,
+        "factors": {
+          "trend": 71,
+          "value": 46,
+          "stability": 32,
+          "attention": 58
+        },
+        "figures": {
+          "ret60": 19.33,
+          "fromHigh": -30.97,
+          "vol60": 110.16,
+          "marketCap": 1342300000000,
+          "loss": false,
+          "per": 42.27,
+          "forwardPer": 39.23,
+          "pbr": 3.27,
+          "dividendYield": null,
+          "targetUpside": 27.93,
+          "sectorRet20": 12.05
+        },
+        "flags": [],
         "reasons": {
           "reputationScore": 0,
           "topKeywords": [],
           "signals": {
             "sentiment": 0,
             "blog": 0,
-            "naver": 0.54
+            "naver": 0.27
           }
         },
-        "currentPrice": 57500,
+        "currentPrice": 16220,
         "priceAsOf": "2026-12-23T00:00:00.000Z",
-        "price1yAgo": 98800,
+        "price1yAgo": 13560,
         "price1yDate": "2025-12-24T00:00:00.000Z",
         "priceCurrency": "KRW"
       },
       {
-        "name": "하림지주",
-        "sector": null,
-        "ticker": "003380.KQ",
-        "searchUrl": "https://www.google.com/search?q=%ED%95%98%EB%A6%BC%EC%A7%80%EC%A3%BC",
-        "score": 89,
-        "ret5": 3.52,
-        "ret20": 18.88,
+        "name": "피에스케이홀딩스",
+        "sector": "반도체와 반도체장비",
+        "ticker": "031980.KQ",
+        "searchUrl": "https://www.google.com/search?q=%ED%94%BC%EC%97%90%EC%8A%A4%EC%BC%80%EC%9D%B4%ED%99%80%EB%94%A9%EC%8A%A4",
+        "score": 92,
+        "ret5": 16.4,
+        "ret20": 34.52,
+        "factors": {
+          "trend": 64,
+          "value": 55,
+          "stability": 34,
+          "attention": 55
+        },
+        "figures": {
+          "ret60": -7.31,
+          "fromHigh": -29.68,
+          "vol60": 126.11,
+          "marketCap": 3335700000000,
+          "loss": false,
+          "per": 30.87,
+          "forwardPer": 23.88,
+          "pbr": 5.92,
+          "dividendYield": 0.7,
+          "targetUpside": 66.45,
+          "sectorRet20": 12.05
+        },
+        "flags": [
+          "hot"
+        ],
         "reasons": {
           "reputationScore": 0,
           "topKeywords": [],
           "signals": {
             "sentiment": 0,
             "blog": 0,
-            "naver": 0.51
+            "naver": 0.38
           }
         },
-        "currentPrice": 12340,
+        "currentPrice": 153500,
         "priceAsOf": "2026-12-23T00:00:00.000Z",
-        "price1yAgo": 10800,
+        "price1yAgo": 45350,
         "price1yDate": "2025-12-24T00:00:00.000Z",
         "priceCurrency": "KRW"
       }
@@ -238,234 +444,438 @@
   "KOSPI": {
     "safe": [
       {
-        "name": "LG에너지솔루션",
-        "sector": "산업재",
-        "ticker": "373220.KS",
-        "searchUrl": "https://www.google.com/search?q=LG%EC%97%90%EB%84%88%EC%A7%80%EC%86%94%EB%A3%A8%EC%85%98",
-        "score": 92,
-        "ret5": -2.78,
-        "ret20": 13.29,
+        "name": "HMM",
+        "sector": "해운사",
+        "ticker": "011200.KS",
+        "searchUrl": "https://www.google.com/search?q=HMM",
+        "score": 96,
+        "ret5": 6.18,
+        "ret20": 9.82,
+        "factors": {
+          "trend": 79,
+          "value": 57,
+          "stability": 78,
+          "attention": 43
+        },
+        "figures": {
+          "ret60": 12.65,
+          "fromHigh": -2.83,
+          "vol60": 39.72,
+          "marketCap": 22684900000000,
+          "loss": false,
+          "per": 8.51,
+          "forwardPer": 7.29,
+          "pbr": 0.85,
+          "dividendYield": 2.96,
+          "targetUpside": 8.8,
+          "sectorRet20": null
+        },
+        "flags": [],
         "reasons": {
-          "reputationScore": 0.55,
+          "reputationScore": 0,
           "topKeywords": [],
           "signals": {
-            "sentiment": 0.15,
-            "blog": 1,
-            "naver": 0.05
+            "sentiment": -0.15,
+            "blog": 0,
+            "naver": 0.29
           }
         },
-        "currentPrice": 349500,
+        "currentPrice": 24050,
         "priceAsOf": "2026-12-23T00:00:00.000Z",
-        "price1yAgo": 390500,
+        "price1yAgo": 20650,
         "price1yDate": "2025-12-24T00:00:00.000Z",
         "priceCurrency": "KRW"
       },
       {
-        "name": "SK하이닉스",
-        "sector": "정보기술",
-        "ticker": "000660.KS",
-        "searchUrl": "https://www.google.com/search?q=SK%ED%95%98%EC%9D%B4%EB%8B%89%EC%8A%A4",
-        "score": 92,
-        "ret5": 0.09,
-        "ret20": 14.27,
+        "name": "기아",
+        "sector": "자동차",
+        "ticker": "000270.KS",
+        "searchUrl": "https://www.google.com/search?q=%EA%B8%B0%EC%95%84",
+        "score": 95,
+        "ret5": 14,
+        "ret20": 15.93,
+        "factors": {
+          "trend": 55,
+          "value": 74,
+          "stability": 72,
+          "attention": 73
+        },
+        "figures": {
+          "ret60": -6.15,
+          "fromHigh": -46.65,
+          "vol60": 45.66,
+          "marketCap": 42906400000000,
+          "loss": false,
+          "per": 6.21,
+          "forwardPer": 6.17,
+          "pbr": 0.69,
+          "dividendYield": 6.36,
+          "targetUpside": 40.81,
+          "sectorRet20": null
+        },
+        "flags": [],
         "reasons": {
           "reputationScore": 0.55,
+          "topKeywords": [],
+          "signals": {
+            "sentiment": 0.1,
+            "blog": 1,
+            "naver": 0.74
+          }
+        },
+        "currentPrice": 109900,
+        "priceAsOf": "2026-12-23T00:00:00.000Z",
+        "price1yAgo": 121000,
+        "price1yDate": "2025-12-24T00:00:00.000Z",
+        "priceCurrency": "KRW"
+      },
+      {
+        "name": "메리츠금융지주",
+        "sector": "증권",
+        "ticker": "138040.KS",
+        "searchUrl": "https://www.google.com/search?q=%EB%A9%94%EB%A6%AC%EC%B8%A0%EA%B8%88%EC%9C%B5%EC%A7%80%EC%A3%BC",
+        "score": 94,
+        "ret5": 13.04,
+        "ret20": 9.39,
+        "factors": {
+          "trend": 70,
+          "value": 40,
+          "stability": 78,
+          "attention": 51
+        },
+        "figures": {
+          "ret60": 2.04,
+          "fromHigh": -7.52,
+          "vol60": 39.54,
+          "marketCap": 22625400000000,
+          "loss": false,
+          "per": 10.38,
+          "forwardPer": 10.01,
+          "pbr": 1.92,
+          "dividendYield": null,
+          "targetUpside": 13.17,
+          "sectorRet20": 19.91
+        },
+        "flags": [],
+        "reasons": {
+          "reputationScore": 0,
           "topKeywords": [],
           "signals": {
             "sentiment": 0,
-            "blog": 1,
-            "naver": 0.11
+            "blog": 0,
+            "naver": 0.27
           }
         },
-        "currentPrice": 1177000,
+        "currentPrice": 135300,
         "priceAsOf": "2026-12-23T00:00:00.000Z",
-        "price1yAgo": 588000,
+        "price1yAgo": 109300,
         "price1yDate": "2025-12-24T00:00:00.000Z",
         "priceCurrency": "KRW"
       },
       {
-        "name": "삼성전자",
-        "sector": "정보기술",
-        "ticker": "005930.KS",
-        "searchUrl": "https://www.google.com/search?q=%EC%82%BC%EC%84%B1%EC%A0%84%EC%9E%90",
-        "score": 92,
-        "ret5": 3.91,
-        "ret20": 5.92,
+        "name": "현대글로비스",
+        "sector": "항공화물운송과 물류",
+        "ticker": "086280.KS",
+        "searchUrl": "https://www.google.com/search?q=%ED%98%84%EB%8C%80%EA%B8%80%EB%A1%9C%EB%B9%84%EC%8A%A4",
+        "score": 97,
+        "ret5": 7.98,
+        "ret20": 13.86,
+        "factors": {
+          "trend": 79,
+          "value": 50,
+          "stability": 69,
+          "attention": 75
+        },
+        "figures": {
+          "ret60": 16.1,
+          "fromHigh": -20.83,
+          "vol60": 45.24,
+          "marketCap": 17250000000000,
+          "loss": false,
+          "per": 10.01,
+          "forwardPer": 10.02,
+          "pbr": 1.57,
+          "dividendYield": 2.54,
+          "targetUpside": 34.03,
+          "sectorRet20": null
+        },
+        "flags": [],
         "reasons": {
-          "reputationScore": 0.55,
+          "reputationScore": 0,
           "topKeywords": [],
           "signals": {
-            "sentiment": 0.3,
-            "blog": 1,
-            "naver": 0.15
+            "sentiment": 0,
+            "blog": 0,
+            "naver": 0.62
           }
         },
-        "currentPrice": 180800,
+        "currentPrice": 231500,
         "priceAsOf": "2026-12-23T00:00:00.000Z",
-        "price1yAgo": 111100,
+        "price1yAgo": 179800,
         "price1yDate": "2025-12-24T00:00:00.000Z",
         "priceCurrency": "KRW"
       },
       {
-        "name": "셀트리온",
-        "sector": "헬스케어",
-        "ticker": "068270.KS",
-        "searchUrl": "https://www.google.com/search?q=%EC%85%80%ED%8A%B8%EB%A6%AC%EC%98%A8",
-        "score": 92,
-        "ret5": 1.65,
-        "ret20": -0.46,
+        "name": "현대모비스",
+        "sector": "자동차부품",
+        "ticker": "012330.KS",
+        "searchUrl": "https://www.google.com/search?q=%ED%98%84%EB%8C%80%EB%AA%A8%EB%B9%84%EC%8A%A4",
+        "score": 97,
+        "ret5": 17.11,
+        "ret20": 28.43,
+        "factors": {
+          "trend": 82,
+          "value": 50,
+          "stability": 56,
+          "attention": 82
+        },
+        "figures": {
+          "ret60": 19.78,
+          "fromHigh": -42.06,
+          "vol60": 62.19,
+          "marketCap": 39970200000000,
+          "loss": false,
+          "per": 12.23,
+          "forwardPer": 11.07,
+          "pbr": 0.79,
+          "dividendYield": 1.44,
+          "targetUpside": 31.84,
+          "sectorRet20": 27.6
+        },
+        "flags": [],
         "reasons": {
-          "reputationScore": 0.55,
+          "reputationScore": 0,
           "topKeywords": [],
           "signals": {
-            "sentiment": 0.05,
-            "blog": 1,
-            "naver": 0.41
+            "sentiment": 0.06,
+            "blog": 0,
+            "naver": 0.6
           }
         },
-        "currentPrice": 216000,
+        "currentPrice": 444500,
         "priceAsOf": "2026-12-23T00:00:00.000Z",
-        "price1yAgo": 173333.328125,
-        "price1yDate": "2025-12-24T00:00:00.000Z",
-        "priceCurrency": "KRW"
-      },
-      {
-        "name": "카카오",
-        "sector": "커뮤니케이션서비스",
-        "ticker": "035720.KS",
-        "searchUrl": "https://www.google.com/search?q=%EC%B9%B4%EC%B9%B4%EC%98%A4",
-        "score": 92,
-        "ret5": 4.07,
-        "ret20": -0.97,
-        "reasons": {
-          "reputationScore": 0.55,
-          "topKeywords": [],
-          "signals": {
-            "sentiment": 0.05,
-            "blog": 1,
-            "naver": 0.23
-          }
-        },
-        "currentPrice": 30700,
-        "priceAsOf": "2026-12-23T00:00:00.000Z",
-        "price1yAgo": 59800,
+        "price1yAgo": 365000,
         "price1yDate": "2025-12-24T00:00:00.000Z",
         "priceCurrency": "KRW"
       }
     ],
     "aggressive": [
       {
-        "name": "HL만도",
-        "sector": "경기소비재",
-        "ticker": "204320.KS",
-        "searchUrl": "https://www.google.com/search?q=HL%EB%A7%8C%EB%8F%84",
-        "score": 90,
-        "ret5": 12.92,
-        "ret20": 34.67,
+        "name": "삼성E&A",
+        "sector": "건설",
+        "ticker": "028050.KS",
+        "searchUrl": "https://www.google.com/search?q=%EC%82%BC%EC%84%B1E%26A",
+        "score": 94,
+        "ret5": 9.98,
+        "ret20": 23.24,
+        "factors": {
+          "trend": 87,
+          "value": 30,
+          "stability": 46,
+          "attention": 48
+        },
+        "figures": {
+          "ret60": 43.49,
+          "fromHigh": -1.24,
+          "vol60": 66.54,
+          "marketCap": 14033600000000,
+          "loss": false,
+          "per": 18.98,
+          "forwardPer": 16.09,
+          "pbr": 2.76,
+          "dividendYield": 1.1,
+          "targetUpside": 16.18,
+          "sectorRet20": 22.43
+        },
+        "flags": [],
         "reasons": {
           "reputationScore": 0,
           "topKeywords": [],
           "signals": {
             "sentiment": 0,
             "blog": 0,
-            "naver": 0.59
+            "naver": 0.39
           }
         },
-        "currentPrice": 45450,
+        "currentPrice": 71700,
         "priceAsOf": "2026-12-23T00:00:00.000Z",
-        "price1yAgo": 54300,
+        "price1yAgo": 24750,
         "price1yDate": "2025-12-24T00:00:00.000Z",
         "priceCurrency": "KRW"
       },
       {
-        "name": "LIG디펜스앤에어로스페이스",
-        "sector": "산업재",
-        "ticker": "079550.KS",
-        "searchUrl": "https://www.google.com/search?q=LIG%EB%94%94%ED%8E%9C%EC%8A%A4%EC%95%A4%EC%97%90%EC%96%B4%EB%A1%9C%EC%8A%A4%ED%8E%98%EC%9D%B4%EC%8A%A4",
-        "score": 90,
-        "ret5": 9.25,
-        "ret20": 12.92,
+        "name": "에스엘",
+        "sector": "자동차부품",
+        "ticker": "005850.KS",
+        "searchUrl": "https://www.google.com/search?q=%EC%97%90%EC%8A%A4%EC%97%98",
+        "score": 94,
+        "ret5": 0.58,
+        "ret20": 37.71,
+        "factors": {
+          "trend": 71,
+          "value": 62,
+          "stability": 34,
+          "attention": 67
+        },
+        "figures": {
+          "ret60": 4.17,
+          "fromHigh": -31.23,
+          "vol60": 61.01,
+          "marketCap": 2433900000000,
+          "loss": false,
+          "per": 7.93,
+          "forwardPer": 7.4,
+          "pbr": 0.93,
+          "dividendYield": 5.22,
+          "targetUpside": 33.31,
+          "sectorRet20": 27.6
+        },
+        "flags": [
+          "hot"
+        ],
         "reasons": {
           "reputationScore": 0,
           "topKeywords": [],
           "signals": {
-            "sentiment": 0,
+            "sentiment": -0.05,
             "blog": 0,
-            "naver": 0.91
+            "naver": 0.3
           }
         },
-        "currentPrice": 437000,
+        "currentPrice": 52300,
         "priceAsOf": "2026-12-23T00:00:00.000Z",
-        "price1yAgo": 414000,
+        "price1yAgo": 42900,
         "price1yDate": "2025-12-24T00:00:00.000Z",
         "priceCurrency": "KRW"
       },
       {
-        "name": "SK네트웍스",
-        "sector": null,
-        "ticker": "001740.KS",
-        "searchUrl": "https://www.google.com/search?q=SK%EB%84%A4%ED%8A%B8%EC%9B%8D%EC%8A%A4",
-        "score": 88,
-        "ret5": 5.84,
-        "ret20": 20.93,
+        "name": "포스코인터내셔널",
+        "sector": "무역회사와 판매업체",
+        "ticker": "047050.KS",
+        "searchUrl": "https://www.google.com/search?q=%ED%8F%AC%EC%8A%A4%EC%BD%94%EC%9D%B8%ED%84%B0%EB%82%B4%EC%85%94%EB%84%90",
+        "score": 94,
+        "ret5": 14.64,
+        "ret20": 21.8,
+        "factors": {
+          "trend": 67,
+          "value": 61,
+          "stability": 53,
+          "attention": 66
+        },
+        "figures": {
+          "ret60": -2.28,
+          "fromHigh": -36.31,
+          "vol60": 55.84,
+          "marketCap": 9781300000000,
+          "loss": false,
+          "per": 9.59,
+          "forwardPer": 9.36,
+          "pbr": 1.41,
+          "dividendYield": 5.04,
+          "targetUpside": 58.75,
+          "sectorRet20": null
+        },
+        "flags": [],
         "reasons": {
           "reputationScore": 0,
           "topKeywords": [],
           "signals": {
             "sentiment": 0,
             "blog": 0,
-            "naver": 0.15
+            "naver": 0.25
           }
         },
-        "currentPrice": 5980,
+        "currentPrice": 54700,
         "priceAsOf": "2026-12-23T00:00:00.000Z",
-        "price1yAgo": 4545,
+        "price1yAgo": 51300,
         "price1yDate": "2025-12-24T00:00:00.000Z",
         "priceCurrency": "KRW"
       },
       {
-        "name": "이수스페셜티케미컬",
-        "sector": "에너지/화학",
-        "ticker": "457190.KS",
-        "searchUrl": "https://www.google.com/search?q=%EC%9D%B4%EC%88%98%EC%8A%A4%ED%8E%98%EC%85%9C%ED%8B%B0%EC%BC%80%EB%AF%B8%EC%BB%AC",
-        "score": 88,
-        "ret5": -0.56,
-        "ret20": 12.99,
+        "name": "한온시스템",
+        "sector": "자동차부품",
+        "ticker": "018880.KS",
+        "searchUrl": "https://www.google.com/search?q=%ED%95%9C%EC%98%A8%EC%8B%9C%EC%8A%A4%ED%85%9C",
+        "score": 95,
+        "ret5": 11.02,
+        "ret20": 27.6,
+        "factors": {
+          "trend": 86,
+          "value": 18,
+          "stability": 45,
+          "attention": 67
+        },
+        "figures": {
+          "ret60": 19.82,
+          "fromHigh": -31.41,
+          "vol60": 57.2,
+          "marketCap": 4033200000000,
+          "loss": true,
+          "per": null,
+          "forwardPer": 29.55,
+          "pbr": 1.14,
+          "dividendYield": null,
+          "targetUpside": 21.09,
+          "sectorRet20": 27.6
+        },
+        "flags": [],
         "reasons": {
           "reputationScore": 0,
           "topKeywords": [],
           "signals": {
             "sentiment": 0,
             "blog": 0,
-            "naver": 0.36
+            "naver": 0.47
           }
         },
-        "currentPrice": 88700,
+        "currentPrice": 3925,
         "priceAsOf": "2026-12-23T00:00:00.000Z",
-        "price1yAgo": 55400,
+        "price1yAgo": 2985,
         "price1yDate": "2025-12-24T00:00:00.000Z",
         "priceCurrency": "KRW"
       },
       {
-        "name": "현대오토에버",
-        "sector": "정보기술",
-        "ticker": "307950.KS",
-        "searchUrl": "https://www.google.com/search?q=%ED%98%84%EB%8C%80%EC%98%A4%ED%86%A0%EC%97%90%EB%B2%84",
-        "score": 90,
-        "ret5": 11.3,
-        "ret20": 25.82,
+        "name": "현대해상",
+        "sector": "손해보험",
+        "ticker": "001450.KS",
+        "searchUrl": "https://www.google.com/search?q=%ED%98%84%EB%8C%80%ED%95%B4%EC%83%81",
+        "score": 94,
+        "ret5": 18.53,
+        "ret20": 35.64,
+        "factors": {
+          "trend": 65,
+          "value": 67,
+          "stability": 46,
+          "attention": 71
+        },
+        "figures": {
+          "ret60": -5.25,
+          "fromHigh": -13.93,
+          "vol60": 55.72,
+          "marketCap": 3925700000000,
+          "loss": false,
+          "per": 5.36,
+          "forwardPer": 3.88,
+          "pbr": 0.58,
+          "dividendYield": null,
+          "targetUpside": 18.6,
+          "sectorRet20": 11.35
+        },
+        "flags": [
+          "hot"
+        ],
         "reasons": {
-          "reputationScore": 0,
+          "reputationScore": 0.55,
           "topKeywords": [],
           "signals": {
-            "sentiment": 0,
-            "blog": 0,
-            "naver": 0.65
+            "sentiment": 0.24,
+            "blog": 1,
+            "naver": 0.54
           }
         },
-        "currentPrice": 458000,
+        "currentPrice": 46100,
         "priceAsOf": "2026-12-23T00:00:00.000Z",
-        "price1yAgo": 287500,
+        "price1yAgo": 31450,
         "price1yDate": "2025-12-24T00:00:00.000Z",
         "priceCurrency": "KRW"
       }
@@ -474,57 +884,428 @@
   "NASDAQ 100": {
     "safe": [
       {
-        "name": "Anthropic",
-        "sector": "Technology",
-        "ticker": "ANT",
-        "searchUrl": "https://www.google.com/search?q=Anthropic",
-        "score": null,
-        "ret5": null,
-        "ret20": null,
+        "name": "Amazon",
+        "sector": "Consumer Discretionary",
+        "ticker": "AMZN",
+        "searchUrl": "https://www.google.com/search?q=Amazon",
+        "score": 97,
+        "ret5": 8.75,
+        "ret20": 6.83,
+        "factors": {
+          "trend": 77,
+          "value": 63,
+          "stability": 75,
+          "attention": 59
+        },
+        "figures": {
+          "ret60": 10.84,
+          "fromHigh": -3.94,
+          "vol60": 35.92,
+          "marketCap": 2950148524025,
+          "loss": false,
+          "per": 21.57,
+          "forwardPer": null,
+          "pbr": 4.81,
+          "dividendYield": null,
+          "targetUpside": null,
+          "sectorRet20": 3.59
+        },
+        "flags": [],
         "reasons": {
           "reputationScore": 0,
           "topKeywords": [],
           "signals": {
             "sentiment": 0,
             "blog": 0,
-            "naver": 0.61
+            "naver": 0.43
           }
         },
-        "currentPrice": 137.85,
-        "priceAsOf": "2026-12-23T13:10:26.743Z",
+        "currentPrice": 272.83,
+        "priceAsOf": "2026-12-23T14:21:16.179Z",
+        "price1yAgo": 232.13999938964844,
+        "price1yDate": "2025-12-23T14:30:00.000Z",
         "priceCurrency": "USD"
       },
       {
-        "name": "CrowdStrike",
-        "sector": "Information Technology",
-        "ticker": "CRWD",
-        "searchUrl": "https://www.google.com/search?q=CrowdStrike",
-        "score": null,
-        "ret5": null,
-        "ret20": null,
+        "name": "Amgen",
+        "sector": "Health Care",
+        "ticker": "AMGN",
+        "searchUrl": "https://www.google.com/search?q=Amgen",
+        "score": 99,
+        "ret5": 0.62,
+        "ret20": 3.99,
+        "factors": {
+          "trend": 79,
+          "value": 48,
+          "stability": 79,
+          "attention": 86
+        },
+        "figures": {
+          "ret60": 11.68,
+          "fromHigh": -3.79,
+          "vol60": 27.88,
+          "marketCap": 252584029370,
+          "loss": false,
+          "per": 25.83,
+          "forwardPer": null,
+          "pbr": 17.6,
+          "dividendYield": 2.26,
+          "targetUpside": null,
+          "sectorRet20": 3.99
+        },
+        "flags": [],
         "reasons": {
           "reputationScore": 0,
           "topKeywords": [],
           "signals": {
             "sentiment": 0,
             "blog": 0,
-            "naver": 0.9
+            "naver": 0.25
           }
         },
-        "currentPrice": 253.46,
-        "priceAsOf": "2026-12-23T13:10:26.743Z",
-        "price1yAgo": 119.70999908447266,
+        "currentPrice": 466.96,
+        "priceAsOf": "2026-12-23T14:21:16.179Z",
+        "price1yAgo": 331.489990234375,
+        "price1yDate": "2025-12-23T14:30:00.000Z",
+        "priceCurrency": "USD"
+      },
+      {
+        "name": "Automatic Data Processing",
+        "sector": "Industrials",
+        "ticker": "ADP",
+        "searchUrl": "https://www.google.com/search?q=Automatic%20Data%20Processing",
+        "score": 97,
+        "ret5": 3.87,
+        "ret20": 3.39,
+        "factors": {
+          "trend": 77,
+          "value": 43,
+          "stability": 76,
+          "attention": 79
+        },
+        "figures": {
+          "ret60": 19.31,
+          "fromHigh": -2.96,
+          "vol60": 23.95,
+          "marketCap": 123307056179,
+          "loss": false,
+          "per": 26.82,
+          "forwardPer": null,
+          "pbr": 24.27,
+          "dividendYield": 2.43,
+          "targetUpside": null,
+          "sectorRet20": 3.12
+        },
+        "flags": [],
+        "reasons": {
+          "reputationScore": 0,
+          "topKeywords": [],
+          "signals": {
+            "sentiment": 0,
+            "blog": 0,
+            "naver": 0.21
+          }
+        },
+        "currentPrice": 312.36,
+        "priceAsOf": "2026-12-23T14:21:16.179Z",
+        "price1yAgo": 257.010009765625,
+        "price1yDate": "2025-12-23T14:30:00.000Z",
+        "priceCurrency": "USD"
+      },
+      {
+        "name": "Linde plc",
+        "sector": "Materials",
+        "ticker": "LIN",
+        "searchUrl": "https://www.google.com/search?q=Linde%20plc",
+        "score": 95,
+        "ret5": 3.01,
+        "ret20": -2.79,
+        "factors": {
+          "trend": 56,
+          "value": 59,
+          "stability": 91,
+          "attention": 64
+        },
+        "figures": {
+          "ret60": 6.47,
+          "fromHigh": -8.06,
+          "vol60": 18.01,
+          "marketCap": 230717143974,
+          "loss": false,
+          "per": 28.47,
+          "forwardPer": null,
+          "pbr": 5.85,
+          "dividendYield": 1.27,
+          "targetUpside": null,
+          "sectorRet20": null
+        },
+        "flags": [],
+        "reasons": {
+          "reputationScore": 0,
+          "topKeywords": [],
+          "signals": {
+            "sentiment": 0,
+            "blog": 0,
+            "naver": 0.05
+          }
+        },
+        "currentPrice": 502.56,
+        "priceAsOf": "2026-12-23T14:21:16.179Z",
+        "price1yAgo": 425.1000061035156,
+        "price1yDate": "2025-12-23T14:30:00.000Z",
+        "priceCurrency": "USD"
+      },
+      {
+        "name": "Marriott International",
+        "sector": "Consumer Discretionary",
+        "ticker": "MAR",
+        "searchUrl": "https://www.google.com/search?q=Marriott%20International",
+        "score": 96,
+        "ret5": 0.61,
+        "ret20": -3.66,
+        "factors": {
+          "trend": 66,
+          "value": 43,
+          "stability": 79,
+          "attention": 75
+        },
+        "figures": {
+          "ret60": 11.67,
+          "fromHigh": -7.33,
+          "vol60": 22.36,
+          "marketCap": 103109910646,
+          "loss": false,
+          "per": 39.71,
+          "forwardPer": null,
+          "pbr": null,
+          "dividendYield": 0.73,
+          "targetUpside": null,
+          "sectorRet20": 3.59
+        },
+        "flags": [],
+        "reasons": {
+          "reputationScore": 0,
+          "topKeywords": [],
+          "signals": {
+            "sentiment": 0,
+            "blog": 0,
+            "naver": 0.3
+          }
+        },
+        "currentPrice": 400.42,
+        "priceAsOf": "2026-12-23T14:21:16.179Z",
+        "price1yAgo": 314.07000732421875,
+        "price1yDate": "2025-12-23T14:30:00.000Z",
+        "priceCurrency": "USD"
+      }
+    ],
+    "aggressive": [
+      {
+        "name": "Broadcom",
+        "sector": "Information Technology",
+        "ticker": "AVGO",
+        "searchUrl": "https://www.google.com/search?q=Broadcom",
+        "score": 93,
+        "ret5": 11.14,
+        "ret20": 24.04,
+        "factors": {
+          "trend": 57,
+          "value": 33,
+          "stability": 50,
+          "attention": 94
+        },
+        "figures": {
+          "ret60": 11.26,
+          "fromHigh": -19.24,
+          "vol60": 64.35,
+          "marketCap": 1860679743288,
+          "loss": false,
+          "per": 41.46,
+          "forwardPer": null,
+          "pbr": 16.54,
+          "dividendYield": 0.74,
+          "targetUpside": null,
+          "sectorRet20": -1.15
+        },
+        "flags": [
+          "hot"
+        ],
+        "reasons": {
+          "reputationScore": 0,
+          "topKeywords": [],
+          "signals": {
+            "sentiment": 0,
+            "blog": 0,
+            "naver": 0.39
+          }
+        },
+        "currentPrice": 388.94,
+        "priceAsOf": "2026-12-23T14:21:16.179Z",
+        "price1yAgo": 349.32000732421875,
+        "price1yDate": "2025-12-23T14:30:00.000Z",
+        "priceCurrency": "USD"
+      },
+      {
+        "name": "Cisco",
+        "sector": "Information Technology",
+        "ticker": "CSCO",
+        "searchUrl": "https://www.google.com/search?q=Cisco",
+        "score": 94,
+        "ret5": 10.28,
+        "ret20": 34.94,
+        "factors": {
+          "trend": 51,
+          "value": 48,
+          "stability": 59,
+          "attention": 95
+        },
+        "figures": {
+          "ret60": 22.37,
+          "fromHigh": -0.67,
+          "vol60": 46.43,
+          "marketCap": 514962581794,
+          "loss": false,
+          "per": 33.17,
+          "forwardPer": null,
+          "pbr": 9.96,
+          "dividendYield": 1.29,
+          "targetUpside": null,
+          "sectorRet20": -1.15
+        },
+        "flags": [
+          "hot"
+        ],
+        "reasons": {
+          "reputationScore": 0,
+          "topKeywords": [],
+          "signals": {
+            "sentiment": 0,
+            "blog": 0,
+            "naver": 0.41
+          }
+        },
+        "currentPrice": 130.62,
+        "priceAsOf": "2026-12-23T14:21:16.179Z",
+        "price1yAgo": 78.0199966430664,
+        "price1yDate": "2025-12-23T14:30:00.000Z",
+        "priceCurrency": "USD"
+      },
+      {
+        "name": "Idexx Laboratories",
+        "sector": "Health Care",
+        "ticker": "IDXX",
+        "searchUrl": "https://www.google.com/search?q=Idexx%20Laboratories",
+        "score": 94,
+        "ret5": 4.98,
+        "ret20": 5.52,
+        "factors": {
+          "trend": 89,
+          "value": 19,
+          "stability": 36,
+          "attention": 65
+        },
+        "figures": {
+          "ret60": 37.03,
+          "fromHigh": 0,
+          "vol60": 48.43,
+          "marketCap": 57116102811,
+          "loss": false,
+          "per": 48.67,
+          "forwardPer": null,
+          "pbr": 30.56,
+          "dividendYield": null,
+          "targetUpside": null,
+          "sectorRet20": 3.99
+        },
+        "flags": [],
+        "reasons": {
+          "reputationScore": 0,
+          "topKeywords": [],
+          "signals": {
+            "sentiment": 0,
+            "blog": 0,
+            "naver": 0.57
+          }
+        },
+        "currentPrice": 724.95,
+        "priceAsOf": "2026-12-23T14:21:16.179Z",
+        "price1yAgo": 682.3099975585938,
+        "price1yDate": "2025-12-23T14:30:00.000Z",
+        "priceCurrency": "USD"
+      },
+      {
+        "name": "Medline Inc.",
+        "sector": "Health Care",
+        "ticker": "MDLN",
+        "searchUrl": "https://www.google.com/search?q=Medline%20Inc.",
+        "score": 96,
+        "ret5": 0.41,
+        "ret20": 7.29,
+        "factors": {
+          "trend": 77,
+          "value": 52,
+          "stability": 36,
+          "attention": 96
+        },
+        "figures": {
+          "ret60": 17.88,
+          "fromHigh": -17.3,
+          "vol60": 47.41,
+          "marketCap": 54375388081,
+          "loss": false,
+          "per": 31.54,
+          "forwardPer": null,
+          "pbr": 4.61,
+          "dividendYield": null,
+          "targetUpside": null,
+          "sectorRet20": 3.99
+        },
+        "flags": [],
+        "reasons": {
+          "reputationScore": 0,
+          "topKeywords": [],
+          "signals": {
+            "sentiment": 0,
+            "blog": 0,
+            "naver": 0.63
+          }
+        },
+        "currentPrice": 41.34,
+        "priceAsOf": "2026-12-23T14:21:16.179Z",
+        "price1yAgo": 43.630001068115234,
         "price1yDate": "2025-12-23T14:30:00.000Z",
         "priceCurrency": "USD"
       },
       {
         "name": "SpaceX",
-        "sector": "Telecommunications",
+        "sector": "Communication Services",
         "ticker": "SPCX",
         "searchUrl": "https://www.google.com/search?q=SpaceX",
-        "score": null,
-        "ret5": null,
-        "ret20": null,
+        "score": 93,
+        "ret5": 0.74,
+        "ret20": 12.75,
+        "factors": {
+          "trend": 64,
+          "value": 14,
+          "stability": 52,
+          "attention": 89
+        },
+        "figures": {
+          "ret60": 3.35,
+          "fromHigh": -25.5,
+          "vol60": 61.18,
+          "marketCap": 2041912928648,
+          "loss": true,
+          "per": null,
+          "forwardPer": null,
+          "pbr": 15.57,
+          "dividendYield": null,
+          "targetUpside": null,
+          "sectorRet20": 8.78
+        },
+        "flags": [
+          "new"
+        ],
         "reasons": {
           "reputationScore": 0,
           "topKeywords": [],
@@ -535,170 +1316,9 @@
           }
         },
         "currentPrice": 150.35,
-        "priceAsOf": "2026-12-23T13:10:26.743Z",
-        "priceCurrency": "USD"
-      },
-      {
-        "name": "Tesla, Inc.",
-        "sector": "Consumer Discretionary",
-        "ticker": "TSLA",
-        "searchUrl": "https://www.google.com/search?q=Tesla%2C%20Inc.",
-        "score": null,
-        "ret5": null,
-        "ret20": null,
-        "reasons": {
-          "reputationScore": 0,
-          "topKeywords": [],
-          "signals": {
-            "sentiment": 0,
-            "blog": 0,
-            "naver": 0.55
-          }
-        },
-        "currentPrice": 392.16,
-        "priceAsOf": "2026-12-23T13:10:26.743Z",
-        "price1yAgo": 485.55999755859375,
-        "price1yDate": "2025-12-23T14:30:00.000Z",
-        "priceCurrency": "USD"
-      },
-      {
-        "name": "Walmart",
-        "sector": "Consumer Staples",
-        "ticker": "WMT",
-        "searchUrl": "https://www.google.com/search?q=Walmart",
-        "score": null,
-        "ret5": null,
-        "ret20": null,
-        "reasons": {
-          "reputationScore": 0,
-          "topKeywords": [],
-          "signals": {
-            "sentiment": 0,
-            "blog": 0,
-            "naver": 0.71
-          }
-        },
-        "currentPrice": 122.94,
-        "priceAsOf": "2026-12-23T13:10:26.743Z",
-        "price1yAgo": 110.9000015258789,
-        "price1yDate": "2025-12-23T14:30:00.000Z",
-        "priceCurrency": "USD"
-      }
-    ],
-    "aggressive": [
-      {
-        "name": "Coca-Cola Europacific Partners",
-        "sector": "Consumer Staples",
-        "ticker": "CCEP",
-        "searchUrl": "https://www.google.com/search?q=Coca-Cola%20Europacific%20Partners",
-        "score": null,
-        "ret5": null,
-        "ret20": null,
-        "reasons": {
-          "reputationScore": 0,
-          "topKeywords": [],
-          "signals": {
-            "sentiment": 0,
-            "blog": 0,
-            "naver": 0.8
-          }
-        },
-        "currentPrice": 115.1,
-        "priceAsOf": "2026-12-23T13:10:26.743Z",
-        "price1yAgo": 91.56999969482422,
-        "price1yDate": "2025-12-23T14:30:00.000Z",
-        "priceCurrency": "USD"
-      },
-      {
-        "name": "Copart",
-        "sector": "Industrials",
-        "ticker": "CPRT",
-        "searchUrl": "https://www.google.com/search?q=Copart",
-        "score": null,
-        "ret5": null,
-        "ret20": null,
-        "reasons": {
-          "reputationScore": 0,
-          "topKeywords": [],
-          "signals": {
-            "sentiment": 0,
-            "blog": 0,
-            "naver": 1
-          }
-        },
-        "currentPrice": 33.58,
-        "priceAsOf": "2026-12-23T13:10:26.743Z",
-        "price1yAgo": 39.150001525878906,
-        "price1yDate": "2025-12-23T14:30:00.000Z",
-        "priceCurrency": "USD"
-      },
-      {
-        "name": "Intel",
-        "sector": "Information Technology",
-        "ticker": "INTC",
-        "searchUrl": "https://www.google.com/search?q=Intel",
-        "score": null,
-        "ret5": null,
-        "ret20": null,
-        "reasons": {
-          "reputationScore": 0,
-          "topKeywords": [],
-          "signals": {
-            "sentiment": 0,
-            "blog": 0,
-            "naver": 0.57
-          }
-        },
-        "currentPrice": 56.87,
-        "priceAsOf": "2026-12-23T13:10:26.743Z",
-        "price1yAgo": 36.349998474121094,
-        "price1yDate": "2025-12-23T14:30:00.000Z",
-        "priceCurrency": "USD"
-      },
-      {
-        "name": "O'Reilly Automotive",
-        "sector": "Consumer Discretionary",
-        "ticker": "ORLY",
-        "searchUrl": "https://www.google.com/search?q=O'Reilly%20Automotive",
-        "score": null,
-        "ret5": null,
-        "ret20": null,
-        "reasons": {
-          "reputationScore": 0,
-          "topKeywords": [],
-          "signals": {
-            "sentiment": 0,
-            "blog": 0,
-            "naver": 0.72
-          }
-        },
-        "currentPrice": 88.13,
-        "priceAsOf": "2026-12-23T13:10:26.743Z",
-        "price1yAgo": 92.06999969482422,
-        "price1yDate": "2025-12-23T14:30:00.000Z",
-        "priceCurrency": "USD"
-      },
-      {
-        "name": "Teradyne",
-        "sector": "Technology",
-        "ticker": "TER",
-        "searchUrl": "https://www.google.com/search?q=Teradyne",
-        "score": null,
-        "ret5": null,
-        "ret20": null,
-        "reasons": {
-          "reputationScore": 0,
-          "topKeywords": [],
-          "signals": {
-            "sentiment": 0,
-            "blog": 0,
-            "naver": 0.76
-          }
-        },
-        "currentPrice": 223.92,
-        "priceAsOf": "2026-12-23T13:10:26.743Z",
-        "price1yAgo": 198.5,
-        "price1yDate": "2025-12-23T14:30:00.000Z",
+        "priceAsOf": "2026-12-23T14:21:16.179Z",
+        "price1yAgo": null,
+        "price1yDate": null,
         "priceCurrency": "USD"
       }
     ]
@@ -706,238 +1326,441 @@
   "S&P 500": {
     "safe": [
       {
-        "name": "Copart",
+        "name": "Berkshire Hathaway",
+        "sector": "Financials",
+        "ticker": "BRK.B",
+        "searchUrl": "https://www.google.com/search?q=Berkshire%20Hathaway",
+        "score": 100,
+        "ret5": 5.4,
+        "ret20": 2.06,
+        "factors": {
+          "trend": 64,
+          "value": null,
+          "stability": 99,
+          "attention": 97
+        },
+        "figures": {
+          "ret60": 16.12,
+          "fromHigh": -1.48,
+          "vol60": 15.78,
+          "marketCap": null,
+          "loss": false,
+          "per": null,
+          "forwardPer": null,
+          "pbr": null,
+          "dividendYield": null,
+          "targetUpside": null,
+          "sectorRet20": -3.05
+        },
+        "flags": [],
+        "reasons": {
+          "reputationScore": 0,
+          "topKeywords": [],
+          "signals": {
+            "sentiment": 0,
+            "blog": 0,
+            "naver": 0.29
+          }
+        },
+        "currentPrice": 584.17,
+        "priceAsOf": "2026-12-23T14:21:16.179Z",
+        "price1yAgo": 500.510009765625,
+        "price1yDate": "2025-12-23T14:30:00.000Z",
+        "priceCurrency": "USD"
+      },
+      {
+        "name": "General Dynamics",
         "sector": "Industrials",
-        "ticker": "CPRT",
-        "searchUrl": "https://www.google.com/search?q=Copart",
-        "score": null,
-        "ret5": null,
-        "ret20": null,
+        "ticker": "GD",
+        "searchUrl": "https://www.google.com/search?q=General%20Dynamics",
+        "score": 98,
+        "ret5": 4.03,
+        "ret20": 8.76,
+        "factors": {
+          "trend": 75,
+          "value": 51,
+          "stability": 85,
+          "attention": 82
+        },
+        "figures": {
+          "ret60": 13.21,
+          "fromHigh": -4.46,
+          "vol60": 21.41,
+          "marketCap": 102228331351,
+          "loss": false,
+          "per": 22.26,
+          "forwardPer": null,
+          "pbr": 3.75,
+          "dividendYield": 1.68,
+          "targetUpside": null,
+          "sectorRet20": 0.38
+        },
+        "flags": [],
         "reasons": {
           "reputationScore": 0,
           "topKeywords": [],
           "signals": {
             "sentiment": 0,
             "blog": 0,
-            "naver": 0.96
+            "naver": 0.08
           }
         },
-        "currentPrice": 33.58,
-        "priceAsOf": "2026-12-23T13:10:26.743Z",
-        "price1yAgo": 39.150001525878906,
+        "currentPrice": 378.31,
+        "priceAsOf": "2026-12-23T14:21:16.179Z",
+        "price1yAgo": 343.8399963378906,
         "price1yDate": "2025-12-23T14:30:00.000Z",
         "priceCurrency": "USD"
       },
       {
-        "name": "CrowdStrike",
-        "sector": "Information Technology",
-        "ticker": "CRWD",
-        "searchUrl": "https://www.google.com/search?q=CrowdStrike",
-        "score": null,
-        "ret5": null,
-        "ret20": null,
+        "name": "Verizon",
+        "sector": "Communication Services",
+        "ticker": "VZ",
+        "searchUrl": "https://www.google.com/search?q=Verizon",
+        "score": 99,
+        "ret5": 5.46,
+        "ret20": 8.53,
+        "factors": {
+          "trend": 82,
+          "value": 85,
+          "stability": 68,
+          "attention": 74
+        },
+        "figures": {
+          "ret60": 7.99,
+          "fromHigh": -2.02,
+          "vol60": 30.9,
+          "marketCap": 208929202117,
+          "loss": false,
+          "per": 10.84,
+          "forwardPer": null,
+          "pbr": 1.97,
+          "dividendYield": 5.61,
+          "targetUpside": null,
+          "sectorRet20": 8.86
+        },
+        "flags": [],
         "reasons": {
           "reputationScore": 0,
           "topKeywords": [],
           "signals": {
             "sentiment": 0,
             "blog": 0,
-            "naver": 0.87
+            "naver": 0.35
           }
         },
-        "currentPrice": 253.46,
-        "priceAsOf": "2026-12-23T13:10:26.743Z",
-        "price1yAgo": 119.70999908447266,
+        "currentPrice": 50.41,
+        "priceAsOf": "2026-12-23T14:21:16.179Z",
+        "price1yAgo": 39.91999816894531,
         "price1yDate": "2025-12-23T14:30:00.000Z",
         "priceCurrency": "USD"
       },
       {
-        "name": "Gilead Sciences",
-        "sector": "Health Care",
-        "ticker": "GILD",
-        "searchUrl": "https://www.google.com/search?q=Gilead%20Sciences",
-        "score": null,
-        "ret5": null,
-        "ret20": null,
+        "name": "Walt Disney Company (The)",
+        "sector": "Communication Services",
+        "ticker": "DIS",
+        "searchUrl": "https://www.google.com/search?q=Walt%20Disney%20Company%20(The)",
+        "score": 100,
+        "ret5": 1.87,
+        "ret20": 9.88,
+        "factors": {
+          "trend": 95,
+          "value": 61,
+          "stability": 82,
+          "attention": 93
+        },
+        "figures": {
+          "ret60": 25.15,
+          "fromHigh": -0.77,
+          "vol60": 23.63,
+          "marketCap": 225716120626,
+          "loss": false,
+          "per": 21.03,
+          "forwardPer": null,
+          "pbr": 2.05,
+          "dividendYield": 1.51,
+          "targetUpside": null,
+          "sectorRet20": 8.86
+        },
+        "flags": [],
         "reasons": {
           "reputationScore": 0,
           "topKeywords": [],
           "signals": {
             "sentiment": 0,
             "blog": 0,
-            "naver": 0.79
+            "naver": 0.2
           }
         },
-        "currentPrice": 161.51,
-        "priceAsOf": "2026-12-23T13:10:26.743Z",
-        "price1yAgo": 125.19000244140625,
+        "currentPrice": 132.15,
+        "priceAsOf": "2026-12-23T14:21:16.179Z",
+        "price1yAgo": 113.22000122070312,
         "price1yDate": "2025-12-23T14:30:00.000Z",
         "priceCurrency": "USD"
       },
       {
-        "name": "Home Depot (The)",
-        "sector": "Consumer Discretionary",
-        "ticker": "HD",
-        "searchUrl": "https://www.google.com/search?q=Home%20Depot%20(The)",
-        "score": null,
-        "ret5": null,
-        "ret20": null,
+        "name": "Welltower",
+        "sector": "Real Estate",
+        "ticker": "WELL",
+        "searchUrl": "https://www.google.com/search?q=Welltower",
+        "score": 99,
+        "ret5": 2.89,
+        "ret20": 7.35,
+        "factors": {
+          "trend": 81,
+          "value": 25,
+          "stability": 87,
+          "attention": 92
+        },
+        "figures": {
+          "ret60": 11.03,
+          "fromHigh": 0,
+          "vol60": 21.97,
+          "marketCap": 189748191064,
+          "loss": true,
+          "per": null,
+          "forwardPer": null,
+          "pbr": 3.9,
+          "dividendYield": 1.23,
+          "targetUpside": null,
+          "sectorRet20": 2.96
+        },
+        "flags": [],
         "reasons": {
           "reputationScore": 0,
           "topKeywords": [],
           "signals": {
             "sentiment": 0,
             "blog": 0,
-            "naver": 0.74
+            "naver": 0.44
           }
         },
-        "currentPrice": 330.44,
-        "priceAsOf": "2026-12-23T13:10:26.743Z",
-        "price1yAgo": 344.9700012207031,
-        "price1yDate": "2025-12-23T14:30:00.000Z",
-        "priceCurrency": "USD"
-      },
-      {
-        "name": "Walmart",
-        "sector": "Consumer Staples",
-        "ticker": "WMT",
-        "searchUrl": "https://www.google.com/search?q=Walmart",
-        "score": null,
-        "ret5": null,
-        "ret20": null,
-        "reasons": {
-          "reputationScore": 0,
-          "topKeywords": [],
-          "signals": {
-            "sentiment": 0,
-            "blog": 0,
-            "naver": 0.69
-          }
-        },
-        "currentPrice": 122.94,
-        "priceAsOf": "2026-12-23T13:10:26.743Z",
-        "price1yAgo": 110.9000015258789,
+        "currentPrice": 258.65,
+        "priceAsOf": "2026-12-23T14:21:16.179Z",
+        "price1yAgo": 186.86000061035156,
         "price1yDate": "2025-12-23T14:30:00.000Z",
         "priceCurrency": "USD"
       }
     ],
     "aggressive": [
       {
-        "name": "Dollar Tree",
-        "sector": "Consumer Staples",
-        "ticker": "DLTR",
-        "searchUrl": "https://www.google.com/search?q=Dollar%20Tree",
-        "score": null,
-        "ret5": null,
-        "ret20": null,
+        "name": "Biogen",
+        "sector": "Health Care",
+        "ticker": "BIIB",
+        "searchUrl": "https://www.google.com/search?q=Biogen",
+        "score": 97,
+        "ret5": 1.29,
+        "ret20": 16.16,
+        "factors": {
+          "trend": 88,
+          "value": 40,
+          "stability": 32,
+          "attention": 91
+        },
+        "figures": {
+          "ret60": 30.39,
+          "fromHigh": -3.26,
+          "vol60": 45.38,
+          "marketCap": 44078512296,
+          "loss": false,
+          "per": 31.83,
+          "forwardPer": null,
+          "pbr": 2.33,
+          "dividendYield": null,
+          "targetUpside": null,
+          "sectorRet20": 1.09
+        },
+        "flags": [],
         "reasons": {
           "reputationScore": 0,
           "topKeywords": [],
           "signals": {
             "sentiment": 0,
             "blog": 0,
-            "naver": 0.79
+            "naver": 0.47
           }
         },
-        "currentPrice": 147.02,
-        "priceAsOf": "2026-12-23T13:10:26.743Z",
-        "price1yAgo": 119.52999877929688,
+        "currentPrice": 298.19,
+        "priceAsOf": "2026-12-23T14:21:16.179Z",
+        "price1yAgo": 174.82000732421875,
         "price1yDate": "2025-12-23T14:30:00.000Z",
         "priceCurrency": "USD"
       },
       {
-        "name": "Qnity Electronics",
+        "name": "CDW Corporation",
         "sector": "Information Technology",
-        "ticker": "Q",
-        "searchUrl": "https://www.google.com/search?q=Qnity%20Electronics",
-        "score": null,
-        "ret5": null,
-        "ret20": null,
+        "ticker": "CDW",
+        "searchUrl": "https://www.google.com/search?q=CDW%20Corporation",
+        "score": 95,
+        "ret5": 7.54,
+        "ret20": 7.71,
+        "factors": {
+          "trend": 93,
+          "value": 47,
+          "stability": 20,
+          "attention": 65
+        },
+        "figures": {
+          "ret60": 40.55,
+          "fromHigh": -1.57,
+          "vol60": 52.01,
+          "marketCap": 22862571787,
+          "loss": false,
+          "per": 18.28,
+          "forwardPer": null,
+          "pbr": 8.69,
+          "dividendYield": 1.48,
+          "targetUpside": null,
+          "sectorRet20": 3.32
+        },
+        "flags": [],
         "reasons": {
           "reputationScore": 0,
           "topKeywords": [],
           "signals": {
             "sentiment": 0,
             "blog": 0,
-            "naver": 0.91
+            "naver": 0.28
           }
         },
-        "currentPrice": 109.35,
-        "priceAsOf": "2026-12-23T13:10:26.743Z",
-        "price1yAgo": 83.16999816894531,
+        "currentPrice": 183.18,
+        "priceAsOf": "2026-12-23T14:21:16.179Z",
+        "price1yAgo": 138.13999938964844,
         "price1yDate": "2025-12-23T14:30:00.000Z",
         "priceCurrency": "USD"
       },
       {
-        "name": "Raymond James Financial",
-        "sector": "Financials",
-        "ticker": "RJF",
-        "searchUrl": "https://www.google.com/search?q=Raymond%20James%20Financial",
-        "score": null,
-        "ret5": null,
-        "ret20": null,
+        "name": "Cheniere Energy",
+        "sector": "Energy",
+        "ticker": "LNG",
+        "searchUrl": "https://www.google.com/search?q=Cheniere%20Energy",
+        "score": 97,
+        "ret5": 2.39,
+        "ret20": 5.41,
+        "factors": {
+          "trend": 80,
+          "value": 37,
+          "stability": 48,
+          "attention": 100
+        },
+        "figures": {
+          "ret60": 15.5,
+          "fromHigh": -5.72,
+          "vol60": 36.04,
+          "marketCap": 63597266976,
+          "loss": false,
+          "per": 21.57,
+          "forwardPer": null,
+          "pbr": 9.74,
+          "dividendYield": 0.8,
+          "targetUpside": null,
+          "sectorRet20": 3.19
+        },
+        "flags": [],
         "reasons": {
           "reputationScore": 0,
           "topKeywords": [],
           "signals": {
             "sentiment": 0,
             "blog": 0,
-            "naver": 0.83
+            "naver": 0.16
           }
         },
-        "currentPrice": 153.22,
-        "priceAsOf": "2026-12-23T13:10:26.743Z",
-        "price1yAgo": 165.77000427246094,
+        "currentPrice": 311.44,
+        "priceAsOf": "2026-12-23T14:21:16.179Z",
+        "price1yAgo": 191.6999969482422,
         "price1yDate": "2025-12-23T14:30:00.000Z",
         "priceCurrency": "USD"
       },
       {
-        "name": "Snap-on",
-        "sector": "Industrials",
-        "ticker": "SNA",
-        "searchUrl": "https://www.google.com/search?q=Snap-on",
-        "score": null,
-        "ret5": null,
-        "ret20": null,
+        "name": "Comcast",
+        "sector": "Communication Services",
+        "ticker": "CMCSA",
+        "searchUrl": "https://www.google.com/search?q=Comcast",
+        "score": 99,
+        "ret5": 4.42,
+        "ret20": 8.94,
+        "factors": {
+          "trend": 82,
+          "value": 95,
+          "stability": 57,
+          "attention": 78
+        },
+        "figures": {
+          "ret60": 23.59,
+          "fromHigh": -17.09,
+          "vol60": 33.53,
+          "marketCap": 95628600601,
+          "loss": false,
+          "per": 8.34,
+          "forwardPer": null,
+          "pbr": 1.06,
+          "dividendYield": 4.9,
+          "targetUpside": null,
+          "sectorRet20": 8.86
+        },
+        "flags": [],
         "reasons": {
           "reputationScore": 0,
           "topKeywords": [],
           "signals": {
             "sentiment": 0,
             "blog": 0,
-            "naver": 0.66
+            "naver": 0.1
           }
         },
-        "currentPrice": 346.95,
-        "priceAsOf": "2026-12-23T13:10:26.743Z",
-        "price1yAgo": 352.010009765625,
+        "currentPrice": 26.93,
+        "priceAsOf": "2026-12-23T14:21:16.179Z",
+        "price1yAgo": 27.535144805908203,
         "price1yDate": "2025-12-23T14:30:00.000Z",
         "priceCurrency": "USD"
       },
       {
-        "name": "Williams-Sonoma, Inc.",
-        "sector": "Consumer Discretionary",
-        "ticker": "WSM",
-        "searchUrl": "https://www.google.com/search?q=Williams-Sonoma%2C%20Inc.",
-        "score": null,
-        "ret5": null,
-        "ret20": null,
+        "name": "International Business Machines Corporation",
+        "sector": "Information Technology",
+        "ticker": "IBM",
+        "searchUrl": "https://www.google.com/search?q=International%20Business%20Machines%20Corporation",
+        "score": 98,
+        "ret5": 5.69,
+        "ret20": 20.5,
+        "factors": {
+          "trend": 84,
+          "value": 36,
+          "stability": 62,
+          "attention": 95
+        },
+        "figures": {
+          "ret60": 27.23,
+          "fromHigh": -14.72,
+          "vol60": 34.26,
+          "marketCap": 265352117211,
+          "loss": false,
+          "per": 29.05,
+          "forwardPer": null,
+          "pbr": 7.68,
+          "dividendYield": 2.41,
+          "targetUpside": null,
+          "sectorRet20": 3.32
+        },
+        "flags": [
+          "hot"
+        ],
         "reasons": {
           "reputationScore": 0,
           "topKeywords": [],
           "signals": {
             "sentiment": 0,
             "blog": 0,
-            "naver": 1
+            "naver": 0.32
           }
         },
-        "currentPrice": 175.41,
-        "priceAsOf": "2026-12-23T13:10:26.743Z",
-        "price1yAgo": 188.11000061035156,
+        "currentPrice": 280.76,
+        "priceAsOf": "2026-12-23T14:21:16.179Z",
+        "price1yAgo": 303.7799987792969,
         "price1yDate": "2025-12-23T14:30:00.000Z",
         "priceCurrency": "USD"
       }
     ]
   },
-  "lastUpdated": "2026-12-23T22:10:35+09:00"
+  "scoreVersion": 2,
+  "lastUpdated": "2026-12-23T23:21:25+09:00"
 }
