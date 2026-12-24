@@ -11,9 +11,13 @@ const REQ_TIMEOUT_MS = Number(process.env.REQ_TIMEOUT_MS || 12000);
 
 // Credential query values must never reach logs or error text. Applied to every URL and
 // provider message before it is built or printed (the CI logs come from fetchStockInfo.js).
-const SECRET_PARAM_RE = /(?<![A-Za-z0-9_])(token|apikey|api_key|serviceKey|authkey)=[^&\s#"'<>]*/gi;
+const SECRET_PARAM_RE = /(?<![A-Za-z0-9_])(token|apikey|api_key|serviceKey|authkey|crtfc_key)=[^&\s#"'<>]*/gi;
+// The Bank of Korea has the key in the path: /api/StatisticSearch/{key}/json/...
+const SECRET_PATH_RE = /(ecos\.bok\.or\.kr\/api\/\w+\/)[^/\s"'<>]+/gi;
 export function redactSecrets(text) {
-  return String(text ?? '').replace(SECRET_PARAM_RE, (_m, name) => `${name}=REDACTED`);
+  return String(text ?? '')
+    .replace(SECRET_PARAM_RE, (_m, name) => `${name}=REDACTED`)
+    .replace(SECRET_PATH_RE, (_m, start) => `${start}REDACTED`);
 }
 
 function toTicker(s) { return String(s || '').trim().toUpperCase(); }
