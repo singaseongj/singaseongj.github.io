@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  cleanTitle, dartFilings, dartKey, filingGroup, newestResult, parseCorpCodes, readCorpCodeAnswer, readDart, reportsToAsk, startOf,
+  cleanTitle, dartFilings, dartKey, filingGroup, newestResult, parseCorpCodes, readCorpCodeAnswer, readDart, reportRounds, startOf,
 } from '../src/data/dart.js';
 import { accountRows as rowsOf, codeEntry, codesArchive, codesXml, dartAnswer, filingRow as row, FILINGS, LISTED } from './helpers/reportServices.js';
 import { zipOf } from './helpers/zip.js';
@@ -273,12 +273,22 @@ test('the start of a period is worked out from its end', () => {
   assert.equal(startOf('2027-03-31', 12), '2026-04-01');
 });
 
-test('all reports of this year and the last are asked for', () => {
-  const asked = reportsToAsk('2027-01-02').map(({ year, code }) => `${year} ${code}`);
-  assert.deepEqual(asked.sort(), ['2026 11011', '2026 11012', '2026 11013', '2026 11014', '2027 11011', '2027 11012', '2027 11013', '2027 11014']);
+test('the last two quarters are asked for first, in the report of a December year, then every other report', () => {
+  const rounds = today => reportRounds(today).map(({ end, reports }) => [end, reports.map(({ year, code }) => `${year} ${code}`)]);
+  assert.deepEqual(rounds('2026-12-24'), [
+    ['2026-09-30', ['2026 11014']],
+    ['2026-06-30', ['2026 11012']],
+    [null, ['2026 11011', '2026 11013', '2025 11011', '2025 11012', '2025 11013', '2025 11014']],
+  ]);
+  assert.deepEqual(rounds('2027-01-02').slice(0, 2), [['2026-12-31', ['2026 11011']], ['2026-09-30', ['2026 11014']]]);
+  assert.deepEqual(rounds('2027-04-20').slice(0, 2), [['2027-03-31', ['2027 11013']], ['2026-12-31', ['2026 11011']]]);
+  assert.deepEqual(rounds('2026-09-30').slice(0, 2), [['2026-06-30', ['2026 11012']], ['2026-03-31', ['2026 11013']]]); // the quarter is not over
+  for (const today of ['2026-12-24', '2027-01-02', '2027-04-20', '2027-07-31']) {
+    const all = rounds(today).flatMap(([, reports]) => reports);
+    assert.equal(all.length, 8);
+    assert.equal(new Set(all).size, 8);
+  }
 });
-
-// --- Key and company numbers ----------------------------------------------------------------------
 
 test('an empty key is no key', () => {
   assert.equal(dartKey({ DART_API_KEY: ' abc \n' }), 'abc');
@@ -339,13 +349,15 @@ async function run(answers = dartAnswer, { tickers = TICKERS, cache = null, sect
 const cacheOf = (days, numbers = LISTED) => ({ version: 1, fetchedAt: new Date(NOW - days * 86_400_000).toISOString(), numbers });
 const network = () => new Error('opendart.fss.or.kr: timeout');
 
-test('readDart asks for all reports at once and for two lists of each company', async () => {
+const callsOf = asked => asked.map(({ url }) => { const u = new URL(url); return [u.pathname.split('/').at(-1), Object.fromEntries(u.searchParams)]; });
+const accountCalls = asked => callsOf(asked).filter(([call]) => call === 'fnlttMultiAcnt.json').map(([, params]) => params);
+const reportsAsked = asked => accountCalls(asked).map(params => `${params.bsns_year} ${params.reprt_code} ${params.corp_code}`);
+
+test('readDart asks for the newest quarter and for two lists of each company', async () => {
   const { result, asked, logs, stored } = await run();
-  const calls = asked.map(({ url }) => { const u = new URL(url); return [u.pathname.split('/').at(-1), Object.fromEntries(u.searchParams)]; });
+  const calls = callsOf(asked);
   assert.deepEqual(calls[0], ['corpCode.xml', { crtfc_key: KEY }]);
-  const accounts = calls.filter(([call]) => call === 'fnlttMultiAcnt.json').map(([, params]) => params);
-  assert.equal(accounts.length, 8);
-  assert.deepEqual(accounts[0], { crtfc_key: KEY, corp_code: '00106641,00808022,00860332', bsns_year: '2026', reprt_code: '11011' });
+  assert.deepEqual(accountCalls(asked), [{ crtfc_key: KEY, corp_code: '00106641,00808022,00860332', bsns_year: '2026', reprt_code: '11014' }]);
   const lists = calls.filter(([call]) => call === 'list.json').map(([, params]) => params);
   assert.equal(lists.length, 6);
   assert.deepEqual(lists.find(({ corp_code: corp, pblntf_ty: type }) => corp === '00808022' && type === 'I'), {
@@ -360,22 +372,72 @@ test('readDart asks for all reports at once and for two lists of each company', 
   assert.ok(!JSON.stringify([result, logs, stored]).includes(KEY));
 });
 
-test('the company numbers are kept for a week, and a day when a pick is missing', async () => {
+test('only the companies that are still open are asked for older and unusual reports', async () => {
+  const [kia, , , shinyoung] = [LISTED[KIA], LISTED[MEZZION], LISTED[MERITZ], LISTED[SHINYOUNG]];
+  const four = [...TICKERS, `${SHINYOUNG}.KS`];
+  // The business year of 신영증권 begins in April, so its quarter to September is in the half-year report.
+  const april = await run(dartAnswer, { tickers: four });
+  assert.deepEqual(reportsAsked(april.asked), [`2026 11014 ${kia},${LISTED[MEZZION]},${LISTED[MERITZ]},${shinyoung}`, `2026 11012 ${shinyoung}`]);
+  assert.equal(april.result['001720.KS'].results.end, '2026-09-30');
+  // Without that report the others are looked through, and the latest one counts.
+  const isHalfYear = url => url.includes('reprt_code=11012') && url.includes('bsns_year=2026');
+  const late = await run(url => (isHalfYear(url) ? { status: '013', message: 'x' } : dartAnswer(url)), { tickers: four });
+  assert.equal(late.asked.filter(({ url }) => url.includes('fnlttMultiAcnt')).length, 8);
+  assert.ok(reportsAsked(late.asked).slice(1).every(text => text.endsWith(` ${shinyoung}`)));
+  assert.equal(late.result['001720.KS'].results.end, '2026-06-30');
+  // Before the newest reports are out, one round more is enough for a December year.
+  const waiting = await run(url => (url.includes('reprt_code=11014') ? { status: '013', message: 'x' } : dartAnswer(url)), { tickers: [`${KIA}.KS`] });
+  assert.deepEqual(reportsAsked(waiting.asked), [`2026 11014 ${kia}`, `2026 11012 ${kia}`]);
+  assert.equal(waiting.result['000270.KS'].results.end, '2026-06-30');
+});
+
+test('the accounts come in small groups, and a failed answer costs only the companies in it', async () => {
+  const numbers = { ...LISTED, ...Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`8${String(i).padStart(5, '0')}`, String(4_000_000 + i).padStart(8, '0')])) };
+  const others = Object.keys(numbers).filter(code => code.startsWith('8')).map(code => `${code}.KQ`);
+  const tickers = [`${KIA}.KS`, ...others.slice(0, 7), `${MEZZION}.KQ`, ...others.slice(7)];
+  const { result, asked, logs } = await run(url => (url.includes('fnlttMultiAcnt') && url.includes(LISTED[MEZZION]) ? network() : dartAnswer(url)), { tickers, cache: cacheOf(1, numbers) });
+  const first = accountCalls(asked).filter(({ bsns_year: year, reprt_code: code }) => `${year} ${code}` === '2026 11014').map(({ corp_code: corps }) => corps.split(','));
+  assert.deepEqual(first.map(group => group.length), [8, 8, 6]);
+  assert.ok(asked.filter(({ url }) => url.includes('fnlttMultiAcnt')).every(({ options }) => options.timeoutMs >= 20_000));
+  assert.equal(result['000270.KS'].results.end, '2026-09-30');
+  // The eight of the failed group are not asked again and not known, and the others have no report.
+  const failed = tickers.slice(8, 16);
+  assert.ok(failed.every(ticker => !Object.hasOwn(result[ticker], 'results')));
+  assert.ok(tickers.slice(16).every(ticker => result[ticker].results === null));
+  assert.equal(accountCalls(asked).filter(({ corp_code: corps }) => corps.includes(LISTED[MEZZION])).length, 1);
+  assert.match(logs[0], new RegExp(`; no results, opendart\\.fss\\.or\\.kr: timeout \\(${failed.join(' ').replaceAll('.', '\\.')}\\)`));
+});
+
+test('the stored company numbers serve for good, and a pick that is missing is looked up at most once a day', async () => {
   const asksForCodes = async options => (await run(dartAnswer, options)).asked.some(({ url }) => url.includes('corpCode'));
-  assert.equal(await asksForCodes({ cache: cacheOf(6.9) }), false);
-  assert.equal(await asksForCodes({ cache: cacheOf(7.1) }), true);
+  assert.equal(await asksForCodes({ cache: cacheOf(1000) }), false);
   const without = { ...LISTED };
   delete without[KIA];
   assert.equal(await asksForCodes({ cache: cacheOf(0.9, without) }), false);
   assert.equal(await asksForCodes({ cache: cacheOf(1.1, without) }), true);
   for (const odd of [{ numbers: [] }, { version: 0 }, { fetchedAt: 'x' }, { fetchedAt: new Date(NOW + 1).toISOString() }]) assert.equal(await asksForCodes({ cache: { ...cacheOf(1), ...odd } }), true);
-  // An old list still serves when no new one comes.
-  const old = await run(url => (url.includes('corpCode') ? network() : dartAnswer(url)), { cache: cacheOf(40) });
-  assert.ok(old.result['000270.KS'].results);
+  // When the list does not come, the other companies are still read.
+  const slow = await run(url => (url.includes('corpCode') ? network() : dartAnswer(url)), { cache: cacheOf(40, without) });
+  assert.ok(slow.result['140410.KQ'].results);
+  assert.equal(slow.result['000270.KS'], undefined);
+  assert.match(slow.logs[0], /; no company number \(000270\.KS\)$/);
   // A pick that is in no list is named in the log.
   const unknown = await run(dartAnswer, { tickers: [...TICKERS, '999999.KQ'] });
   assert.equal(unknown.result['999999.KQ'], undefined);
   assert.match(unknown.logs[0], /; no company number \(999999\.KQ\)$/);
+});
+
+test('the list of company numbers in the repository is complete and written as the script writes it', async () => {
+  const text = readFileSync(new URL('../data/indexes/dart-codes.json', import.meta.url), 'utf8');
+  const list = JSON.parse(text);
+  assert.equal(list.version, 1);
+  assert.ok(Object.keys(list.numbers).length >= 3000);
+  assert.deepEqual([KIA, MEZZION, '005930'].map(code => list.numbers[code]), [LISTED[KIA], LISTED[MEZZION], LISTED['005930']]);
+  assert.ok(Object.entries(list.numbers).every(([code, number]) => /^[0-9A-Z]{6}$/.test(code) && /^\d{8}$/.test(number)));
+  assert.equal(text, `${JSON.stringify(list, null, 1)}\n`);
+  // The same companies in another order give the same text.
+  const { stored } = await run(url => (url.includes('corpCode') ? codesArchive(codesXml()) : dartAnswer(url)));
+  assert.deepEqual(Object.keys(stored.numbers), Object.keys(Object.fromEntries(Object.entries(stored.numbers).sort(([a], [b]) => (a < b ? -1 : 1)))));
 });
 
 test('a refused key ends the part, and the log says why once and without the key', async () => {
@@ -383,8 +445,9 @@ test('a refused key ends the part, and the log says why once and without the key
     const refused = await run(() => Buffer.from(`<result><status>${status}</status><message>x</message></result>`));
     assert.deepEqual([refused.result, refused.asked.length, refused.logs.length], [{}, 1, 1], status);
     assert.match(refused.logs[0], new RegExp(`^\\[DART\\] left out: .*${words.source}`));
-    // A list that is stored, but due for a new one, does not hide it.
-    const due = await run(() => Buffer.from(`{"status":"${status}","message":"x"}`), { cache: cacheOf(8) });
+    // A stored list that lacks a pick does not hide it.
+    const { [KIA]: _missing, ...others } = LISTED;
+    const due = await run(() => Buffer.from(`{"status":"${status}","message":"x"}`), { cache: cacheOf(8, others) });
     assert.deepEqual([due.result, due.asked.length], [{}, 1], status);
     // The key can run out in the middle too.
     const later = await run(url => (url.includes('corpCode') ? dartAnswer(url) : { status, message: KEY }), { cache: cacheOf(1) });
@@ -396,10 +459,10 @@ test('a refused key ends the part, and the log says why once and without the key
   }
 });
 
-test('one failed report call leaves the results open, and the filings stand by themselves', async () => {
-  const { result, logs } = await run(url => (url.includes('reprt_code=11014') && url.includes('bsns_year=2026') ? network() : dartAnswer(url)));
+test('results and filings fail by themselves', async () => {
+  const { result, logs } = await run(url => (url.includes('fnlttMultiAcnt') ? network() : dartAnswer(url)));
   assert.deepEqual(Object.values(result).map(answer => Object.keys(answer)), [['filings'], ['filings'], ['filings']]);
-  assert.deepEqual(logs, ['[DART] 3 companies, 0 with results, 1 filings; no results: opendart.fss.or.kr: timeout']);
+  assert.deepEqual(logs, ['[DART] 3 companies, 0 with results, 1 filings; no results, opendart.fss.or.kr: timeout (000270.KS 140410.KQ 138040.KS)']);
   const lists = await run(url => (url.includes('corp_code=00808022&') && url.includes('pblntf_ty=I') ? { status: '900', message: 'x' } : dartAnswer(url)));
   assert.equal(lists.result['140410.KQ'].filings, undefined); // half of an answer is none
   assert.ok(lists.result['140410.KQ'].results);

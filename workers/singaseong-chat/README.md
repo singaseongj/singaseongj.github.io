@@ -287,7 +287,7 @@ The merge brings the new `src/chatContext.js` and its `data/chat-context.md` to 
 build of the merge has finished, then up to about 10 minutes more (5 minutes of Cloudflare's edge cache and 5 minutes
 of the Worker's memory cache), and ask the question above again (again one chat completion, two moderation calls
 and one KV write). Only now must the answer quote a pick's 매력점수 or 기준일 from the site data. If it does not,
-look at the file GitHub Pages serves: `curl -s https://singaseongj.github.io/data/chat-context.md | grep -c '| 매력점수 [0-9]'`
+look at the file GitHub Pages serves: `curl -s https://singaseongj.github.io/data/chat-context.md | grep -c '| \?매력점수 [0-9]'`
 must print a number above 0.
 
 The merged `data/chat-context.md` holds the data of the day it was built, so until it is rebuilt the bot can

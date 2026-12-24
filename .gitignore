@@ -7,6 +7,5 @@ node_modules/
 # Valuation figures read by fetchStockInfo.js. The publish job keeps them with actions/cache.
 /data/cache/fundamentals.json
 
-# Company numbers of OpenDART and the SEC, read by fetchCompanyFacts.js. Kept in the same way.
-/data/cache/dart-corp-codes.json
+# Company numbers of the SEC, read by fetchCompanyFacts.js. Kept in the same way.
 /data/cache/sec-tickers.json

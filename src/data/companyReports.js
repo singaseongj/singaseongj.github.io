@@ -79,14 +79,14 @@ async function readNumbers(file) {
 
 /**
  * The numbers under which a service knows the companies, by their codes, from `load` or from the list that is stored in
- * `file`. The stored one is used for a week, or for a day when one of `codes` is missing from it. Numbers do not change, so
+ * `file`. The stored one is used for freshDays, or for a day when one of `codes` is missing from it. Numbers do not change, so
  * an older list still serves when load fails, but not when its error is `refused`: that has to be seen.
  */
-export async function companyNumbers({ file, codes, nowMs, load }) {
+export async function companyNumbers({ file, codes, nowMs, load, freshDays = NUMBERS_FRESH_DAYS }) {
   const stored = await readNumbers(file);
   const ageDays = stored ? (nowMs - Date.parse(stored.fetchedAt)) / DAY_MS : Infinity;
   const isComplete = stored && codes.every(code => Object.hasOwn(stored.numbers, code));
-  if (ageDays >= 0 && ageDays < (isComplete ? NUMBERS_FRESH_DAYS : 1)) return stored.numbers;
+  if (ageDays >= 0 && ageDays < (isComplete ? freshDays : 1)) return stored.numbers;
   let numbers;
   try {
     numbers = await load();
@@ -94,10 +94,12 @@ export async function companyNumbers({ file, codes, nowMs, load }) {
     if (!stored || err.refused) throw err;
     return stored.numbers;
   }
-  // The list is good for this run, also when it cannot be stored.
+  // The list is good for this run, also when it cannot be stored. One company a line, in the order of the codes, keeps a
+  // change in the committed list of OpenDART small.
   try {
+    const sorted = Object.fromEntries(Object.entries(numbers).sort(([a], [b]) => (a < b ? -1 : 1)));
     await fs.mkdir(path.dirname(file), { recursive: true });
-    await fs.writeFile(`${file}.tmp`, JSON.stringify({ version: 1, fetchedAt: new Date(nowMs).toISOString(), numbers }));
+    await fs.writeFile(`${file}.tmp`, `${JSON.stringify({ version: 1, fetchedAt: new Date(nowMs).toISOString(), numbers: sorted }, null, 1)}\n`);
     await fs.rename(`${file}.tmp`, file);
   } catch {}
   return numbers;

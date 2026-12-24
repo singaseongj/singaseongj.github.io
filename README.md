@@ -9,8 +9,8 @@ The site is served at singaseong.uk. The project is called `stocks`.
 `stocks.html` shows these sections, in page order:
 
 - **주요 지수** (market indexes): KOSPI, KOSDAQ, S&P 500 and NASDAQ 100 with the daily change, the 20-day change and the distance from the 52-week high, from `data/market-indexes.json`.
-- **업종 흐름** (sector moves), under the indexes: for each market the three strongest and the three weakest sectors of the last 20 sessions, from `data/market-trends.json`. It is hidden when the file is missing.
 - **금리·환율·수출** (rates, the won and exports), between the indexes and the sector moves: the policy rate, the 3-year and 10-year government bond yields, the won and the growth of chip exports for Korea, and the target range, the 2-year and the 10-year yields for the US, from `data/market-rates.json`. What is not known is left out.
+- **업종 흐름** (sector moves), under the indexes: for each market the three strongest and the three weakest sectors of the last 20 sessions, from `data/market-trends.json`. It is hidden when the file is missing.
 - **최신 마켓 뉴스** (latest market news), from `data/market-news.json`.
 - **오늘의 키워드** (today's keywords): a Korean keyword cloud, from `keyword.json`.
 - **포트폴리오 추천** (portfolio recommendations): for each market, the picks of **안전주** (safe) and **공격주** (aggressive) by score, from `recommendations.json`. A small line under each pick gives the four parts of its score (추세, 가치, 안정성, 관심도), its 20-day change, its distance from the 52-week high and its PER, or 적자 for a company that makes a loss. A pick that the Korea Exchange has marked, for example as 투자주의환기종목, has a warning line; it stays in the list. Another line gives the latest results and filings with links to the originals. These lines come from `data/company-facts.json`.

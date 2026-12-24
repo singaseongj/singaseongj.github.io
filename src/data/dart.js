@@ -1,7 +1,8 @@
 // src/data/dart.js
 // Results and filings of Korean companies from OpenDART (금융감독원), for fetchCompanyFacts.js. Needs DART_API_KEY.
 //
-//   company numbers  corpCode.xml           a ZIP with the numbers of about 100,000 companies
+//   company numbers  corpCode.xml           a ZIP with the numbers of about 120,000 companies, asked for only when a pick
+//                                           is missing from data/indexes/dart-codes.json
 //   filings          list.json              주요사항보고 (B) and 거래소공시 (I) of the last 30 days
 //   results          fnlttMultiAcnt.json    the main accounts of up to 100 companies from one periodic report
 //
@@ -17,12 +18,17 @@ import {
 import { unzip } from './zip.js';
 
 const API = 'https://opendart.fss.or.kr/api/';
-export const DART_CODES_FILE = path.join('data', 'cache', 'dart-corp-codes.json');
+// The numbers of the listed companies are part of the repository, because they never change and because corpCode.xml has
+// 3.6 MB: on 2026-12-24 runners in the western US had it in 7 to 13 seconds, but those in the eastern US got 15 KB a second.
+export const DART_CODES_FILE = path.join('data', 'indexes', 'dart-codes.json');
 // Filings are asked for and shown for this many days.
 export const DART_WINDOW_DAYS = 30;
 // For the results and for the filings each. More than 1,000 requests a minute would block the address for an hour.
 const MAX_AT_A_TIME = 4;
-const MAX_COMPANIES_PER_REQUEST = 100;
+// The accounts of one company are about 13 KB, and OpenDART does not pack its answers. At 15 KB a second (see
+// DART_CODES_FILE) a request for the 100 companies that it allows would take a minute and a half.
+const COMPANIES_PER_REQUEST = 8;
+const ACCOUNTS_TIMEOUT_MS = 25_000;
 // OpenDART can refuse a program that names no client.
 const HEADERS = Object.freeze({ 'User-Agent': 'Mozilla/5.0 (compatible; stocks)' });
 // 4,032 companies in the list had a stock code on 2026-12-24. A list with fewer than this is not complete.
@@ -188,14 +194,26 @@ const REPORTS = Object.freeze({
   11011: { months: 12, toDate: 12 },
 });
 
+// The report that covers a quarter, by the month in which it ends, for a business year that ends in December.
+const USUAL_CODES = Object.freeze({ '03': '11013', '06': '11012', '09': '11014', 12: '11011' });
+
 /**
- * The reports to ask for: all of this year and the last. The year and the code do not tell which one is newer, when a
- * business year ends in another month than December. The half-year report 2026 of 신영증권 ends on 2026-09-30, and its annual
- * report 2025 on 2025-03-31. The day of the balance sheet does.
+ * The reports to ask for, in three rounds: [{ end, reports: [{ year, code }] }]. The first two are the last two quarters that
+ * are over, in the report that most companies have for them, and `end` is their last day. Nothing can be newer than the
+ * first, and a company that has the second one has its business year from January to December, so it lacks the first only
+ * because it has not reported yet. The third round is for all others, with every other report of this year and the last:
+ * the year and the code do not tell which one is newer when a business year ends in another month. The half-year report
+ * 2026 of 신영증권 ends on 2026-09-30, and its annual report 2025 on 2025-03-31.
  */
-export function reportsToAsk(today) {
+export function reportRounds(today) {
   const year = Number(today.slice(0, 4));
-  return [year, year - 1].flatMap(y => Object.keys(REPORTS).map(code => ({ year: String(y), code })));
+  const firstMonth = Math.floor((Number(today.slice(5, 7)) - 1) / 3) * 3 + 1;
+  const last = addDays(`${year}-${String(firstMonth).padStart(2, '0')}-01`, -1);
+  const usual = [last, addDays(startOf(last, 3), -1)]
+    .map(end => ({ end, reports: [{ year: end.slice(0, 4), code: USUAL_CODES[end.slice(5, 7)] }] }));
+  const isAsked = ({ year: y, code }) => usual.some(({ reports: [first] }) => first.year === y && first.code === code);
+  const others = [year, year - 1].flatMap(y => Object.keys(REPORTS).map(code => ({ year: String(y), code })));
+  return [...usual, { end: null, reports: others.filter(report => !isAsked(report)) }];
 }
 
 // The one value that all entries have, or null.
@@ -349,9 +367,9 @@ export async function readDart({
   if (!tickers.length) return {};
   let refusal = null;
   // The rows of one call, [] when nothing was found. Throws for every other status.
-  const rowsFrom = async (call, params) => {
+  const rowsFrom = async (call, params, options = {}) => {
     if (refusal) throw refusal;
-    const json = await ask(`${API}${call}.json?${new URLSearchParams({ crtfc_key: key, ...params })}`, { headers: HEADERS });
+    const json = await ask(`${API}${call}.json?${new URLSearchParams({ crtfc_key: key, ...params })}`, { headers: HEADERS, ...options });
     if (json?.status === NOTHING_FOUND) return [];
     if (json?.status === '000' && Array.isArray(json.list)) return json.list;
     const err = statusError(json?.status);
@@ -363,10 +381,9 @@ export async function readDart({
   let numbers;
   try {
     numbers = await companyNumbers({
-      file: codesFile, codes: tickers.map(codeOf), nowMs,
-      // 3.6 MB, which took 13 seconds.
+      file: codesFile, codes: tickers.map(codeOf), nowMs, freshDays: Infinity,
       load: async () => readCorpCodeAnswer(await ask(`${API}corpCode.xml?${new URLSearchParams({ crtfc_key: key })}`, {
-        as: 'buffer', headers: HEADERS, timeoutMs: 40_000, tries: 2,
+        as: 'buffer', headers: HEADERS, timeoutMs: 20_000, tries: 2,
       })),
     });
   } catch (err) {
@@ -379,16 +396,42 @@ export async function readDart({
   const note = (problem, ticker) => { (problems[problem] ??= []).push(ticker); };
   for (const ticker of tickers) if (!known.includes(ticker)) note('no company number', ticker);
 
+  // The rows of one company, of any report.
+  const rows = [];
+  const rowsFor = ticker => rows.filter(row => row?.stock_code === codeOf(ticker) && row.corp_code === numbers[codeOf(ticker)]
+    && Object.hasOwn(REPORTS, row.reprt_code));
   const readResults = async () => {
-    const calls = [];
-    for (let at = 0; at < known.length; at += MAX_COMPANIES_PER_REQUEST) {
-      const corpCodes = known.slice(at, at + MAX_COMPANIES_PER_REQUEST).map(ticker => numbers[codeOf(ticker)]).join(',');
-      for (const { year, code } of reportsToAsk(today)) calls.push({ corp_code: corpCodes, bsns_year: year, reprt_code: code });
+    const rounds = reportRounds(today);
+    const newestEnd = rounds[0].end;
+    let open = known;
+    const settled = [];
+    for (const { end, reports } of rounds) {
+      const groups = Array.from({ length: Math.ceil(open.length / COMPANIES_PER_REQUEST) }, (_, i) => (
+        open.slice(i * COMPANIES_PER_REQUEST, (i + 1) * COMPANIES_PER_REQUEST)));
+      const failed = new Set();
+      await mapLimit(reports.flatMap(report => groups.map(group => ({ ...report, group }))), MAX_AT_A_TIME, async ({ year, code, group }) => {
+        const corpCodes = group.map(ticker => numbers[codeOf(ticker)]).join(',');
+        try {
+          rows.push(...await rowsFrom('fnlttMultiAcnt', { corp_code: corpCodes, bsns_year: year, reprt_code: code }, { timeoutMs: ACCOUNTS_TIMEOUT_MS }));
+        } catch (err) {
+          // Without this answer it stays open which report is the newest, so these companies get no result at all.
+          for (const ticker of group) {
+            if (!failed.has(ticker) && !err.refused) note(`no results, ${err.message}`, ticker);
+            failed.add(ticker);
+          }
+        }
+      });
+      const isSettled = ticker => {
+        const ends = rowsFor(ticker).filter(row => row.sj_div === 'BS').map(row => sheetDay(String(row.thstrm_dt ?? '').trim()));
+        return !end || ends.includes(newestEnd) || ends.includes(end);
+      };
+      open = open.filter(ticker => !failed.has(ticker));
+      settled.push(...open.filter(isSettled));
+      open = open.filter(ticker => !isSettled(ticker));
+      if (!open.length) break;
     }
-    // One failed call would leave open which report is the newest, so all of them have to be answered.
-    const rows = (await mapLimit(calls, MAX_AT_A_TIME, params => rowsFrom('fnlttMultiAcnt', params))).flat();
-    for (const ticker of known) {
-      const own = rows.filter(row => row?.stock_code === codeOf(ticker) && row.corp_code === numbers[codeOf(ticker)] && Object.hasOwn(REPORTS, row.reprt_code));
+    for (const ticker of settled) {
+      const own = rowsFor(ticker);
       const { result = null, problem = null } = own.length ? newestResult(own, { sector: sectors[ticker], today }) : { problem: 'no report' };
       answers[ticker].results = result;
       if (problem) note(problem, ticker);
@@ -407,12 +450,11 @@ export async function readDart({
       if (!err.refused) note(`no filings, ${err.message}`, ticker);
     }
   });
-  let failure = null;
-  await Promise.all([readResults().catch(err => { failure = err; }), readFilings()]);
+  await Promise.all([readResults(), readFilings()]);
 
   const list = Object.values(answers);
   const notes = [
-    refusal ? `stopped: ${refusal.message}` : failure ? `no results: ${failure.message}` : '',
+    refusal ? `stopped: ${refusal.message}` : '',
     ...describeProblems(problems),
   ].filter(Boolean);
   log([`[DART] ${tickers.length} companies, ${list.filter(({ results }) => results).length} with results, `
