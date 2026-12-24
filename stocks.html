@@ -657,7 +657,7 @@
       const { signal, cleanup } = createTimeoutSignal(timeoutMs);
       try {
         const res = await fetch(url, { cache: 'no-store', signal });
-        if (!res.ok) throw new Error(`HTTP ${res.status} (${url})`);
+        if (!res.ok) throw Object.assign(new Error(`HTTP ${res.status} (${url})`), { status: res.status });
         return await res.json();
       } finally {
         cleanup();
@@ -1350,15 +1350,20 @@
       setMessage(document.getElementById('factsNote'), factsNoteText(picks));
     }
 
-    // The file is optional: without it the rows have none of these lines, and no error is shown.
+    // The file is optional: a site without it (404) has none of these lines, and no error is shown. A file that is there
+    // but cannot be read is another matter, because a pick must not lose its warning without a word: what the last load
+    // read stays, with its own day, and without such a load the note says that the designations are not known.
     async function loadCompanyFacts() {
-      let data = null;
+      let facts = loadedPageData.facts ?? { companies: {} };
       try {
-        data = await fetchJson(`data/company-facts.json?_=${Date.now()}`);
+        const data = await fetchJson(`data/company-facts.json?_=${Date.now()}`);
+        if (!isPlainObject(data) || !isPlainObject(data.companies)) throw new Error('company-facts.json does not contain companies');
+        facts = data;
       } catch (err) {
         console.warn('Unable to load company-facts.json', err);
+        if (err.status === 404) facts = null;
       }
-      loadedPageData.facts = isPlainObject(data) && isPlainObject(data.companies) ? data : null;
+      loadedPageData.facts = facts;
       // Lists that were on screen first get their lines now.
       if (loadedPageData.recommendations) renderPickLists(loadedPageData.recommendations.data);
       if (loadedPageData.ai) renderAiLists(loadedPageData.ai);

@@ -36,8 +36,8 @@ class FakeElement {
   removeAttribute() {}
 }
 
-// `files` maps a path of the site to a data file: a value, a text that is no JSON, or nothing for a file that is
-// missing. It is read at every request, so a test can change it between two loads.
+// `files` maps a path of the site to a data file: a value, a text that is no JSON, an Error for a request that fails, or
+// nothing for a file that is missing. It is read at every request, so a test can change it between two loads.
 export function loadPage(files = {}) {
   const elements = new Map();
   const element = id => {
@@ -49,6 +49,7 @@ export function loadPage(files = {}) {
     const file = url.split('?')[0];
     requests.push(file);
     const body = files[file];
+    if (body instanceof Error) throw body;
     return { ok: body !== undefined, status: body === undefined ? 404 : 200, json: async () => JSON.parse(typeof body === 'string' ? body : JSON.stringify(body)) };
   };
   const context = vm.createContext({

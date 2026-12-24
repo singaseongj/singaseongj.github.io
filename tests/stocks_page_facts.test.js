@@ -297,15 +297,29 @@ test('the note on results and filings names what is on screen and the sources of
   assert.equal(await note({ '000004.KQ': company({ results: KR_RESULTS, filings: FILINGS }) }), null);
 });
 
-test('the file is optional: without it, or with a broken one, the page is the page of before', async () => {
-  const before = await loadAll(filesWith(undefined));
-  for (const facts of [undefined, '{ not json', 'null', [], { companies: [] }, { lastUpdated: 'x' }]) {
+test('the file is optional: without it no row and no note speaks of it', async () => {
+  const page = await loadAll(filesWith(undefined));
+  assert.doesNotMatch(page.element('recommendations').innerHTML + page.element('aiSelectedList').innerHTML, /pick-warning|pick-results|pick-filings/);
+  assert.deepEqual([noteOf(page, 'marksNote'), noteOf(page, 'factsNote')], [null, null]);
+  assert.deepEqual([page.element('recommendationsError').textContent, page.element('aiSelectedError').textContent], ['', '']);
+});
+
+test('a file that is there but cannot be read never leaves the picks without a warning and without a word', async () => {
+  const without = await loadAll(filesWith(undefined));
+  const files = filesWith(factsFile(KNOWN));
+  const refreshed = await loadAll(files);
+  for (const facts of [new Error('no connection'), '{ not json', 'null', [], { companies: [] }, { lastUpdated: 'x' }]) {
+    // On the first load the rows are those of before, and the note says what is not known. No error is shown.
     const page = await loadAll(filesWith(facts));
-    for (const id of ['recommendations', 'aiSelectedList']) assert.equal(page.element(id).innerHTML, before.element(id).innerHTML, JSON.stringify(facts));
-    assert.deepEqual([noteOf(page, 'marksNote'), noteOf(page, 'factsNote')], [null, null], JSON.stringify(facts));
+    for (const id of ['recommendations', 'aiSelectedList']) assert.equal(page.element(id).innerHTML, without.element(id).innerHTML, String(facts));
+    assert.deepEqual([noteOf(page, 'marksNote'), noteOf(page, 'factsNote')], ['이번에는 한국거래소의 경고 지정을 확인하지 못했습니다.', null], String(facts));
     assert.deepEqual([page.element('recommendationsError').textContent, page.element('aiSelectedError').textContent], ['', '']);
+    // On a refresh, where the picks can come from the browser's storage, the warnings of the last load stay with their day.
+    files['data/company-facts.json'] = facts;
+    await refreshed.run('loadCompanyFacts()');
+    for (const id of ['recommendations', 'aiSelectedList']) assert.match(refreshed.element(id).innerHTML, /한국거래소 지정: 관리종목/, String(facts));
+    assert.equal(noteOf(refreshed, 'marksNote'), MARKS_NOTE, String(facts));
   }
-  assert.doesNotMatch(before.element('recommendations').innerHTML, /pick-warning|pick-results|pick-filings/);
 });
 
 test('after a refresh without the file the lines and the notes are gone, and without the lists the notes are gone', async () => {
