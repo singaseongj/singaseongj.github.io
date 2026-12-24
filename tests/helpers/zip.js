@@ -1,5 +1,5 @@
 // A ZIP archive for the tests of what is read out of one: a single stored or deflated entry for each file.
-import { deflateRawSync } from 'node:zlib';
+import { crc32, deflateRawSync } from 'node:zlib';
 
 // The date and time words of an entry: "2026-12-24T07:35:04".
 function dosWords(modified) {
@@ -25,6 +25,7 @@ export function zipOf(files) {
     entry.writeUInt16LE(8, 10); // deflated
     entry.writeUInt16LE(time, 12);
     entry.writeUInt16LE(date, 14);
+    entry.writeUInt32LE(crc32(content), 16);
     entry.writeUInt32LE(packed.length, 20);
     entry.writeUInt32LE(content.length, 24);
     entry.writeUInt16LE(nameBytes.length, 28);

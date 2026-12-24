@@ -70,17 +70,18 @@ export function companiesOf(recommendations, selection) {
 
 /**
  * request() of src/data/requests.js within a time budget for the whole run. What was not asked when it ends counts as not
- * asked. The option `pace` is a function that every single request waits for, a second try too.
+ * asked. The option `pace` is a function that every single request waits for, a second try too, and `redirect` is the one
+ * of fetch.
  */
 export function createAsk({ fetchImpl, budgetMs }) {
   const budget = AbortSignal.timeout(Math.round(budgetMs));
-  const ask = (url, { pace, ...options } = {}) => request(url, {
+  const ask = (url, { pace, redirect, ...options } = {}) => request(url, {
     ...options,
     tries: budget.aborted ? 1 : options.tries,
     fetchImpl: async (address, init) => {
-      await pace?.();
+      if (!budget.aborted) await pace?.(); // what is left after the end does not wait for its turn
       budget.throwIfAborted();
-      return fetchImpl(address, { ...init, signal: AbortSignal.any([init.signal, budget]) });
+      return fetchImpl(address, { ...init, redirect, signal: AbortSignal.any([init.signal, budget]) });
     },
   });
   return { ask, isOver: () => budget.aborted };

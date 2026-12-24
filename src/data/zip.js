@@ -1,5 +1,5 @@
 // Reads the ZIP archives in which OpenDART sends its company list and Korea Investment & Securities its stock lists.
-import { inflateRawSync } from 'node:zlib';
+import { crc32, inflateRawSync } from 'node:zlib';
 
 const END_OF_DIRECTORY = 0x06054b50;
 const DIRECTORY_ENTRY = 0x02014b50;
@@ -16,8 +16,8 @@ function dosTime(date, time) {
 
 /**
  * The files of a ZIP archive as [{ name, modified, data }], in the order of its directory. `modified` is the local
- * time that the archive gives. Throws when the buffer is not such an archive, an entry is encrypted or packed in
- * another way than stored or deflated, or the unpacked size passes maxBytes.
+ * time that the archive gives. Throws when the buffer is not such an archive, an entry is damaged, encrypted or packed
+ * in another way than stored or deflated, or the unpacked size passes maxBytes.
  */
 export function unzip(buffer, { maxBytes = 100 * 1024 * 1024 } = {}) {
   // The end record is 22 bytes long and can be followed by a comment of up to 65,535 bytes.
@@ -33,6 +33,7 @@ export function unzip(buffer, { maxBytes = 100 * 1024 * 1024 } = {}) {
     const flags = buffer.readUInt16LE(at + 8);
     const method = buffer.readUInt16LE(at + 10);
     const modified = dosTime(buffer.readUInt16LE(at + 14), buffer.readUInt16LE(at + 12));
+    const checksum = buffer.readUInt32LE(at + 16);
     const packedSize = buffer.readUInt32LE(at + 20);
     const size = buffer.readUInt32LE(at + 24);
     const nameLength = buffer.readUInt16LE(at + 28);
@@ -49,6 +50,8 @@ export function unzip(buffer, { maxBytes = 100 * 1024 * 1024 } = {}) {
     else if (method === DEFLATED) data = inflateRawSync(packed, { maxOutputLength: Math.max(1, size) });
     else throw new Error(`unknown ZIP method ${method}`);
     if (data.length !== size) throw new Error('ZIP entry has the wrong size');
+    // A damaged entry can unpack to the right size with another letter in it, and one letter is a warning of the exchange.
+    if (crc32(data) !== checksum) throw new Error('ZIP entry is damaged');
     left -= size;
     files.push({ name, modified, data });
     at += 46 + nameLength + buffer.readUInt16LE(at + 30) + buffer.readUInt16LE(at + 32);

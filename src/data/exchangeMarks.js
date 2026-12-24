@@ -25,7 +25,7 @@ export const STOCK_FILES = Object.freeze({
     tailBytes: 227,
     columns: Object.freeze({
       group: [0, 2], overheated: [32, 1], basePrice: [41, 9], halted: [60, 1], liquidation: [61, 1], managed: [62, 1],
-      alert: [63, 2], alertNotice: [65, 1], unfaithful: [66, 1], listed: [105, 8],
+      alert: [63, 2], alertNotice: [65, 1], unfaithful: [66, 1], listed: [105, 8], marketValue: [212, 9],
     }),
   }),
   KOSDAQ: Object.freeze({
@@ -34,7 +34,7 @@ export const STOCK_FILES = Object.freeze({
     tailBytes: 221,
     columns: Object.freeze({
       group: [0, 2], overheated: [27, 1], attention: [30, 1], basePrice: [36, 9], halted: [55, 1], liquidation: [56, 1], managed: [57, 1],
-      alert: [58, 2], alertNotice: [60, 1], unfaithful: [61, 1], listed: [100, 8],
+      alert: [58, 2], alertNotice: [60, 1], unfaithful: [61, 1], listed: [100, 8], marketValue: [206, 9],
     }),
   }),
 });
@@ -69,6 +69,7 @@ const VALID = Object.freeze({
   alertNotice: YES_OR_NO,
   unfaithful: YES_OR_NO,
   listed: /^(?:19|20)\d\d(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])$/,
+  marketValue: /^\d{9}$/,
 });
 const FLAG_COLUMNS = Object.freeze([...new Set(MARKS.map(({ column }) => column)), 'alertNotice']);
 
@@ -78,6 +79,9 @@ const MIN_ROWS = 500;
 const MAX_ODD_SHARE = 0.005;
 // On 2026-12-24 the most frequent mark, 관리종목, stood on 9 % of the KOSDAQ shares and on 5 % of the KOSPI shares.
 const MAX_MARKED_SHARE = 0.25;
+// The same share holds for the largest companies, of which hardly any has a mark (then at most 1 of 100). A column that has
+// come to mean something else, such as the members of an index or the shares that can be bought on credit, stands on most.
+const LARGEST_COMPANIES = 100;
 // Neither market is ever without one of these. A file without them has lost its designations.
 const NEVER_ABSENT = Object.freeze(['거래정지', '관리종목', '투자주의환기종목']);
 
@@ -134,12 +138,18 @@ export function parseStockFile(archive, market, today) {
   const marks = new Map(rows.map(row => [row.code, marksOfRow(row)]));
 
   const shares = rows.filter(row => row.group === ORDINARY_SHARES);
+  const largest = [...shares].sort((a, b) => Number(b.marketValue) - Number(a.marketValue)).slice(0, LARGEST_COMPANIES);
+  const countOf = (name, group) => group.filter(row => marks.get(row.code)?.includes(name)).length;
   for (const { name, column } of MARKS) {
     if (!columns[column]) continue;
-    const marked = shares.filter(row => marks.get(row.code)?.includes(name)).length;
-    if (marked > shares.length * MAX_MARKED_SHARE) throw new Error(`${name} on ${marked} of ${shares.length} shares`);
-    if (!marked && NEVER_ABSENT.includes(name)) throw new Error(`no share with ${name}`);
+    for (const [who, group] of [['shares', shares], ['largest shares', largest]]) {
+      const marked = countOf(name, group);
+      if (marked > group.length * MAX_MARKED_SHARE) throw new Error(`${name} on ${marked} of ${group.length} ${who}`);
+    }
+    if (NEVER_ABSENT.includes(name) && !countOf(name, shares)) throw new Error(`no share with ${name}`);
   }
+  // Some KOSDAQ share has at least 투자주의 on practically every day. A column without any has lost 투자경고 and 투자위험 too.
+  if (market === 'KOSDAQ' && shares.every(row => row.alert === '00')) throw new Error('no share with an alert');
   return { date, marks };
 }
 

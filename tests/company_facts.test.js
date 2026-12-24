@@ -63,7 +63,7 @@ async function run({ answers = sources, env = {}, stored = null, now = NOW, file
     const started = performance.now();
     const facts = await writeCompanyFacts({
       root, env, now: () => now, log: line => logs.push(line),
-      fetchImpl: async (url, init) => { asked.push({ url, headers: init.headers }); return reply(await answers(url, init)); },
+      fetchImpl: async (url, init) => { asked.push({ url, headers: init.headers, redirect: init.redirect }); return reply(await answers(url, init)); },
     }).catch(error => error);
     const seconds = (performance.now() - started) / 1000;
     const text = await readFile(outFile, 'utf8').catch(() => null);
@@ -152,6 +152,7 @@ test('with a key and a contact the results and filings are there, and neither is
   // Neither one goes to a host that it is not for.
   assert.ok(asked.every(({ url, headers }) => (url.includes(KEY) ? url.startsWith('https://opendart.fss.or.kr/api/') : true)
     && (JSON.stringify(headers).includes(CONTACT) ? new URL(url).host.endsWith('.sec.gov') : true)));
+  assert.ok(asked.every(({ headers, redirect }) => (JSON.stringify(headers).includes(CONTACT) ? redirect === 'error' : true)));
 });
 
 // --- When a source fails ---------------------------------------------------------------------------
@@ -243,8 +244,8 @@ test('a budget that is used up lets no request out, and every try waits for its 
   await assert.rejects(ask('https://data.sec.gov/x', { waitMs: 1, tries: 2, pace: async () => { turns += 1; } }), { message: 'data.sec.gov: HTTP 503' });
   assert.deepEqual([sent, turns, isOver()], [2, 2, false]);
   await new Promise(resolve => { setTimeout(resolve, 60); });
-  await assert.rejects(ask('https://data.sec.gov/x', { waitMs: 1 }), /^Error: data\.sec\.gov: /);
-  assert.deepEqual([sent, isOver()], [2, true]);
+  await assert.rejects(ask('https://data.sec.gov/x', { waitMs: 1, pace: async () => { turns += 1; } }), /^Error: data\.sec\.gov: /);
+  assert.deepEqual([sent, turns, isOver()], [2, 2, true]); // and nothing waits for its turn any more
 });
 
 // --- Without picks ---------------------------------------------------------------------------------

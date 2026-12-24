@@ -193,6 +193,11 @@ test('amounts that contradict each other are unknown', () => {
   let seen = 0;
   const unequal = rows.map(item => (item.account_nm === '당기순이익(손실)' && item.fs_div === 'CFS' && (seen += 1) === 2 ? { ...item, thstrm_amount: '1' } : item));
   assert.deepEqual([resultOf(unequal).result.netIncome, resultOf(unequal).result.operatingIncome], [null, 1818286000000]);
+  // One account with the nine months in both columns is unknown, and the others stay. Without any revenue both are zero.
+  const withIncome = fields => { const { result: one } = resultOf(change(rows, '영업이익', fields)); return [one.operatingIncome, one.operatingIncomeYearAgo, one.netIncome, one.netIncomeYearAgo]; };
+  assert.deepEqual(withIncome({ thstrm_amount: '6,651,936,000,000' }), [null, null, 1285538000000, 1422460000000]);
+  assert.deepEqual(withIncome({ frmtrm_amount: '7,235,605,000,000' }), [1818286000000, null, 1285538000000, 1422460000000]);
+  assert.equal(resultOf(change(rows, '매출액', { thstrm_amount: '0', thstrm_add_amount: '0' })).result.revenue, 0);
   // A first quarter with two amounts for the same three months.
   const first = change(rowsOf(KIA, { year: '2026', code: '11013' }), '영업이익', { thstrm_add_amount: '1' });
   assert.deepEqual(resultOf(first, { today: '2026-06-01' }).problem, 'two different amounts for one time');
@@ -290,6 +295,8 @@ test('the last two quarters are asked for first, in the report of a December yea
   }
 });
 
+// --- Key and company numbers ----------------------------------------------------------------------
+
 test('an empty key is no key', () => {
   assert.equal(dartKey({ DART_API_KEY: ' abc \n' }), 'abc');
   for (const DART_API_KEY of [undefined, '', '  \n']) assert.equal(dartKey({ DART_API_KEY }), null);
@@ -312,7 +319,8 @@ test('an answer that is no archive tells its status', () => {
   assert.equal(codes[KIA], LISTED[KIA]);
   assert.throws(() => readCorpCodeAnswer(Buffer.from('<?xml version="1.0"?><result><status>010</status><message>등록되지 않은 키입니다.</message></result>')), /does not know the key/);
   assert.throws(() => readCorpCodeAnswer(Buffer.from('{"status":"020","message":"요청 제한을 초과하였습니다."}')), /limit of requests/);
-  assert.throws(() => readCorpCodeAnswer(Buffer.from('<html>')), /status unknown/);
+  assert.throws(() => readCorpCodeAnswer(Buffer.from('<html>')), /the list of company numbers: not a ZIP archive/);
+  assert.throws(() => readCorpCodeAnswer(codesArchive().subarray(0, 5000)), /the list of company numbers: not a ZIP archive/); // cut off
   assert.throws(() => readCorpCodeAnswer(zipOf([{ name: 'CORPCODE.xml', data: '<result></result>' }])), /not complete/);
 });
 
@@ -391,6 +399,24 @@ test('only the companies that are still open are asked for older and unusual rep
   assert.equal(waiting.result['000270.KS'].results.end, '2026-06-30');
 });
 
+test('a business year that ends in September: the nine months to June do not pass for the newest report', async () => {
+  // The rows of 기아 under the dates of such a year.
+  const moved = (report, code, receipt, day, from) => rowsOf(KIA, report).map(item => ({
+    ...item, bsns_year: '2026', reprt_code: code, rcept_no: receipt,
+    ...(item.sj_div === 'BS' ? { thstrm_dt: `${day} 현재` } : { thstrm_dt: `2025.${from} ~ ${day}`, frmtrm_dt: `2024.${from} ~ ${day.replace('2026', '2025')}` }),
+  }));
+  const reports = { '2026 11014': moved(THIRD_QUARTER, '11014', '20260814000001', '2026.06.30', '10.01') };
+  const newest = async () => (await run(url => {
+    if (!url.includes('fnlttMultiAcnt')) return dartAnswer(url);
+    const { searchParams: params } = new URL(url);
+    const list = reports[`${params.get('bsns_year')} ${params.get('reprt_code')}`];
+    return list ? { status: '000', list } : { status: '013', message: 'x' };
+  }, { tickers: [`${KIA}.KS`] })).result['000270.KS'].results;
+  assert.deepEqual([(await newest()).end, (await newest()).months], ['2026-06-30', 3]);
+  reports['2026 11011'] = moved({ year: '2025', code: '11011' }, '11011', '20261222000001', '2026.09.30', '10.01');
+  assert.deepEqual([(await newest()).start, (await newest()).end, (await newest()).months], ['2025-10-01', '2026-09-30', 12]);
+});
+
 test('the accounts come in small groups, and a failed answer costs only the companies in it', async () => {
   const numbers = { ...LISTED, ...Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`8${String(i).padStart(5, '0')}`, String(4_000_000 + i).padStart(8, '0')])) };
   const others = Object.keys(numbers).filter(code => code.startsWith('8')).map(code => `${code}.KQ`);
@@ -441,7 +467,7 @@ test('the list of company numbers in the repository is complete and written as t
 });
 
 test('a refused key ends the part, and the log says why once and without the key', async () => {
-  for (const [status, words] of [['010', /does not know the key.*DART_API_KEY/], ['011', /suspended/], ['012', /from this server/], ['020', /limit of requests/], ['901', /expired.*Renew it/], ['800', /maintenance/]]) {
+  for (const [status, words] of [['010', /does not know the key.*DART_API_KEY/], ['011', /suspended/], ['012', /from this server/], ['020', /limit of requests/], ['901', /expired.*opendart@fss\.or\.kr/], ['800', /maintenance/]]) {
     const refused = await run(() => Buffer.from(`<result><status>${status}</status><message>x</message></result>`));
     assert.deepEqual([refused.result, refused.asked.length, refused.logs.length], [{}, 1, 1], status);
     assert.match(refused.logs[0], new RegExp(`^\\[DART\\] left out: .*${words.source}`));
@@ -468,6 +494,12 @@ test('results and filings fail by themselves', async () => {
   assert.ok(lists.result['140410.KQ'].results);
   assert.deepEqual(lists.result['000270.KS'].filings, []);
   assert.match(lists.logs[0], /; no filings, OpenDART answered with status 900 \(140410\.KQ\)$/);
+});
+
+test('a wrong company number brings neither the results nor the filings of the other company', async () => {
+  const { result, logs } = await run(dartAnswer, { tickers: [`${KIA}.KS`], cache: cacheOf(1, { ...LISTED, [KIA]: LISTED[MEZZION] }) });
+  assert.deepEqual(result, { '000270.KS': { results: null } });
+  for (const part of ['no report (000270.KS)', 'no filings, the answer is about another company (000270.KS)']) assert.ok(logs[0].includes(part), logs[0]);
 });
 
 test('rows of another company are not used, and a company without a report has null', async () => {

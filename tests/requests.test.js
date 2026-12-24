@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { deflateRawSync } from 'node:zlib';
+import { crc32, deflateRawSync } from 'node:zlib';
 import { hostOf, request } from '../src/data/requests.js';
 import { unzip } from '../src/data/zip.js';
 import { redactSecrets } from '../src/data/quotes.js';
@@ -60,8 +60,9 @@ test('redactSecrets hides the key of OpenDART and the one in the path of the Ban
   assert.ok(text.includes('/api/StatisticSearch/REDACTED/json/kr/1/100/817Y002/'));
 });
 
-// A ZIP archive as OpenDART and the stock lists are packed: sizes in the directory, zeros in the local header.
-function zipOf(files, { comment = '', flags = 0 } = {}) {
+// A ZIP archive as OpenDART and the stock lists are packed: sizes in the directory, zeros in the local header. `extra` is the
+// number of bytes that both headers have after the name, as those of the stock lists do.
+function zipOf(files, { comment = '', flags = 0, extra = 0 } = {}) {
   const parts = [];
   const directory = [];
   let offset = 0;
@@ -71,19 +72,23 @@ function zipOf(files, { comment = '', flags = 0 } = {}) {
     const local = Buffer.alloc(30);
     local.writeUInt32LE(0x04034b50, 0);
     local.writeUInt16LE(nameBytes.length, 26);
+    local.writeUInt16LE(extra, 28);
     const entry = Buffer.alloc(46);
     entry.writeUInt32LE(0x02014b50, 0);
     entry.writeUInt16LE(flags, 8);
     entry.writeUInt16LE(method, 10);
     entry.writeUInt16LE(time, 12);
     entry.writeUInt16LE(date, 14);
+    entry.writeUInt32LE(crc32(data), 16);
     entry.writeUInt32LE(packed.length, 20);
     entry.writeUInt32LE(data.length, 24);
     entry.writeUInt16LE(nameBytes.length, 28);
+    entry.writeUInt16LE(extra, 30);
+    entry.writeUInt16LE(extra, 32); // a comment of the same length
     entry.writeUInt32LE(offset, 42);
-    parts.push(local, nameBytes, packed);
-    directory.push(entry, nameBytes);
-    offset += 30 + nameBytes.length + packed.length;
+    parts.push(local, nameBytes, Buffer.alloc(extra, 'x'), packed);
+    directory.push(entry, nameBytes, Buffer.alloc(2 * extra, 'x'));
+    offset += 30 + nameBytes.length + extra + packed.length;
   }
   const list = Buffer.concat(directory);
   const end = Buffer.alloc(22);
@@ -103,6 +108,8 @@ test('unzip reads stored and deflated entries and their time', () => {
   assert.ok(files[0].data.equals(text));
   assert.equal(files[1].data.toString(), 'hi');
   assert.equal(files[0].modified, '2026-12-24T07:35:04');
+  const more = unzip(zipOf([{ name: 'a.txt', data: Buffer.from('first') }, { name: 'b.txt', data: Buffer.from('second') }], { extra: 28 }));
+  assert.deepEqual(more.map(({ name, data }) => [name, data.toString()]), [['a.txt', 'first'], ['b.txt', 'second']]);
 });
 
 test('unzip refuses what it cannot read', () => {
@@ -112,4 +119,21 @@ test('unzip refuses what it cannot read', () => {
   assert.throws(() => unzip(good, { maxBytes: 100 }), /too large/);
   assert.throws(() => unzip(zipOf([{ name: 'a', data: Buffer.from('x') }], { flags: 1 })), /encrypted/);
   assert.throws(() => unzip(zipOf([{ name: 'a', data: Buffer.from('x'), method: 0 }].map(file => ({ ...file, method: 12 })))), /unknown ZIP method|broken/);
+});
+
+test('unzip refuses an entry that was damaged on the way, also when its size is still right', () => {
+  const text = Buffer.from('N'.repeat(50));
+  const damaged = zipOf([{ name: 'a', data: text, method: 0 }]);
+  damaged[31 + 20] = 'Y'.charCodeAt(0); // one letter of the content, which begins after the 30 bytes of the header and the name
+  assert.throws(() => unzip(damaged), /ZIP entry is damaged/);
+  // No flipped bit of a packed entry gives another text.
+  const packed = zipOf([{ name: 'a', data: Buffer.from(Array.from({ length: 400 }, (_, i) => (i % 7 ? 'N' : String(i))).join('')) }]);
+  const [{ data }] = unzip(packed);
+  for (let bit = 0; bit < packed.length * 8; bit += 1) {
+    const copy = Buffer.from(packed);
+    copy[bit >> 3] ^= 1 << (bit % 8);
+    let files = [];
+    try { files = unzip(copy); } catch { continue; }
+    for (const file of files) assert.ok(file.data.equals(data), `bit ${bit}`);
+  }
 });
