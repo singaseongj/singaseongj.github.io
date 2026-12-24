@@ -166,17 +166,10 @@ test('at most two filings, each with its day and its title as a link to the orig
   for (const filings of [null, [], 'x', [null, 5, { title: '' }, { date: '2026-12-22' }]]) assert.equal(lineOf(rowOf(company({ filings })), 'pick-filings'), null, JSON.stringify(filings));
 });
 
-test('a very long title is cut at 60 characters, and its link has all of it', () => {
-  // A real title of December 2026, with 136 characters.
-  const long = '투자판단관련주요경영사항(임상시험계획변경승인)(BRAF, KRAS 또는 NRAS 돌연변이를 가진 진행성 고형암 환자를 대상으로 PHI501의 안전성, 내약성, 약동/약력학 및 예비 임상 활성을 평가하기 위한 제1상 임상시험계획(IND) 변경승인)';
-  const lineWith = title => lineOf(rowOf(company({ filings: [{ ...FILINGS[0], title }] })), 'pick-filings');
-  const shown = textOf(lineWith(long)).replace('공시 12/22 ', '');
-  assert.equal(shown, '투자판단관련주요경영사항(임상시험계획변경승인)(BRAF, KRAS 또는 NRAS 돌연변이를 가진 진행성 고형…');
-  assert.equal([...shown].length, 60);
-  assert.ok(lineWith(long).includes(` title="${long}">`));
-  // One of 60 characters is shown whole, without a hover text of its own.
-  const whole = lineWith('가'.repeat(60));
-  assert.ok(whole.includes(`${'가'.repeat(60)}</a>`) && !whole.includes(' title='), whole);
+test('a long title is shown whole, because its end can be what matters', () => {
+  // A real title of December 2026: only its last words say that the company is in default.
+  const title = '투자판단관련주요경영사항(제7회 회사채 80억원, 신한캐피탈 대출50억원, 제5회 회사채 200억원, 제6회 전환사채 100억원 기한이익의 상실)';
+  assert.equal(textOf(lineOf(rowOf(company({ filings: [{ ...FILINGS[0], title }] })), 'pick-filings')), `공시 12/22 ${title}`);
 });
 
 test('the lines follow one another: the row, the warning, the small line, the results, the filings', () => {

@@ -947,9 +947,10 @@ test('the results and the filings are at the end of a row in a short form, and �
   for (const part of ['괄호는 1년 전 같은 기간과 비교한 것', '금융감독원 OpenDART, 미국은 SEC EDGAR', '부채총계 ÷ 자본총계', '매력점수 계산에는 쓰지 않습니다']) assert.ok(termOf(text, '실적').includes(part), part);
   for (const part of ['날짜와 제목', '좋고 나쁨은 사이트가 판단하지 않으며', '매력점수 계산에도 쓰지 않습니다']) assert.ok(termOf(text, '공시').includes(part), part);
   assert.ok(!text.includes('분량 때문에'), 'nothing is left out of a short text');
-  // A long title is cut as on the page.
-  const long = await contextFor({ ...factsRecs([plainPick('가', '000001.KS')]), [DATA_FILES.facts]: factsFile({ '000001.KS': company({ filings: [filing('2026-12-17', '가'.repeat(136)), filing('2026-12-16', '나'.repeat(60))] }) }) });
-  assert.ok(rowOf(long, '가').endsWith(` | 공시 12/17 ${'가'.repeat(59)}…, 12/16 ${'나'.repeat(60)}`), rowOf(long, '가'));
+  // A long title is whole, as on the page: its end can be what matters.
+  const title = '투자판단관련주요경영사항(제7회 회사채 80억원, 신한캐피탈 대출50억원, 제5회 회사채 200억원, 제6회 전환사채 100억원 기한이익의 상실)';
+  const long = await contextFor({ ...factsRecs([plainPick('가', '000001.KS')]), [DATA_FILES.facts]: factsFile({ '000001.KS': company({ filings: [filing('2026-12-17', title)] }) }) });
+  assert.ok(rowOf(long, '가').endsWith(` | 공시 12/17 ${title}`), rowOf(long, '가'));
   // Without any of them, no term and no empty label.
   const bare = await contextFor({ ...factsRecs([plainPick('가', '000001.KS')]), [DATA_FILES.facts]: factsFile({ '000001.KS': company({ results: result({}), filings: [] }) }) });
   assert.ok(rowOf(bare, '가').endsWith(' | 5일 +1.0%, 20일 +2.0%'), rowOf(bare, '가'));

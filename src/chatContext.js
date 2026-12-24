@@ -204,7 +204,6 @@ const KEYWORD_LIMIT = 10;
 const INDEX_LIMIT = 10;
 const SECTOR_LIMIT = 3; // sectors on each side of a 업종 흐름 line, as on the page
 const FILINGS_LIMIT = 2; // filings of a pick, as on the page
-const FILING_TITLE_LIMIT = 60; // characters of a title, as on the page
 const RATE_SOURCES = new Map([['ecos', '한국은행 ECOS'], ['treasury', '미국 재무부'], ['nyfed', '뉴욕 연방준비은행']]);
 const FX_LIMIT = 20;
 const TEXT_LIMIT = 200; // longest data text (a name, title or reason) kept on one line
@@ -309,11 +308,11 @@ function everyHoursTimes(expr) {
 // Formatting data values. Each helper takes a value from a data file and never invents one.
 // ---------------------------------------------------------------------------
 
-// Data text as one line: strings only, whitespace (newlines too) collapsed, at most `limit` characters.
-function oneLine(value, limit = TEXT_LIMIT) {
+// Data text as one line: strings only, whitespace (newlines too) collapsed, at most TEXT_LIMIT characters.
+function oneLine(value) {
   if (typeof value !== 'string') return '';
   const chars = [...value.replace(/\s+/g, ' ').trim()];
-  return chars.length > limit ? `${chars.slice(0, limit - 1).join('').trimEnd()}…` : chars.join('');
+  return chars.length > TEXT_LIMIT ? `${chars.slice(0, TEXT_LIMIT - 1).join('')}…` : chars.join('');
 }
 
 const NAMED_ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
@@ -621,7 +620,7 @@ function factTexts(company, korean, step) {
   const titles = (Array.isArray(filings) ? filings : [])
     .filter(filing => isPlainObject(filing) && oneLine(filing.title))
     .slice(0, FILINGS_LIMIT)
-    .map(({ date, title }) => `${isDay(date) ? `${Number(date.slice(5, 7))}/${Number(date.slice(8))} ` : ''}${oneLine(title, FILING_TITLE_LIMIT)}`);
+    .map(({ date, title }) => `${isDay(date) ? `${Number(date.slice(5, 7))}/${Number(date.slice(8))} ` : ''}${oneLine(title)}`);
   if (step.filings && titles.length) texts.push(`공시 ${titles.slice(0, step.filings).join(', ')}`);
   if (titles.length > step.filings) left.push(step.filings ? 'second' : 'filings');
   return { texts, left };

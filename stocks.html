@@ -436,7 +436,6 @@
     // The sites of the original reports and filings. A link to any other place is not taken from the data.
     const FILING_HOSTS = ['dart.fss.or.kr', 'www.sec.gov'];
     const FILINGS_LIMIT = 2;
-    const FILING_TITLE_LIMIT = 60; // characters
     // The markets of the AI list whose codes get a suffix in data/company-facts.json, as in recommendations.json.
     const TICKER_SUFFIXES = new Map([['KOSPI', '.KS'], ['KOSDAQ', '.KQ']]);
     const CURRENCY_UNITS = new Map([['KRW', '원'], ['USD', '달러']]);
@@ -1235,11 +1234,9 @@
       return protocol === 'https:' && FILING_HOSTS.includes(host) ? url : null;
     }
 
-    // `title` is the hover text of the link, when it has one.
-    function linkToFiling(url, html, title = '') {
+    function linkToFiling(url, html) {
       const href = filingUrl(url);
-      const titleAttr = title ? ` title="${escapeHtml(title)}"` : '';
-      return href ? `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer"${titleAttr}>${html}</a>` : html;
+      return href ? `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">${html}</a>` : html;
     }
 
     // The debt ratio as a part of the results line, or null when it is not known.
@@ -1270,9 +1267,9 @@
       return `<span class="pick-detail pick-results">${html.join('&nbsp;· ')}</span>`;
     }
 
-    // The line with the latest filings, each a link to the original, or ''. The title is the one of the file. Some hold
-    // a whole clinical trial in brackets, so a long one is cut, and the link has all of it as its hover text. Many are
-    // one long word, which may break after a middle dot.
+    // The line with the latest filings, each a link to the original, or ''. The title is the one of the file, and it is
+    // never cut: the end of a long one can be what matters ("... 전환사채 100억원 기한이익의 상실)"). Many are one long word,
+    // which may break after a middle dot.
     function buildFilingsHtml(key) {
       const filings = factsOf(key)?.filings;
       const items = (Array.isArray(filings) ? filings : [])
@@ -1281,11 +1278,7 @@
         .map(filing => {
           const day = /^\d{4}-(\d{2})-(\d{2})$/.exec(cleanText(filing.date));
           const date = day ? `${Number(day[1])}/${Number(day[2])}&nbsp;` : '';
-          const title = cleanText(filing.title);
-          const letters = [...title];
-          const isLong = letters.length > FILING_TITLE_LIMIT;
-          const shown = isLong ? `${letters.slice(0, FILING_TITLE_LIMIT - 1).join('').trimEnd()}…` : title;
-          return linkToFiling(filing.url, `${date}${escapeHtml(shown).replace(/[ㆍ·・]/g, '$&<wbr>')}`, isLong ? title : '');
+          return linkToFiling(filing.url, `${date}${escapeHtml(cleanText(filing.title)).replace(/[ㆍ·・]/g, '$&<wbr>')}`);
         });
       if (!items.length) return '';
       items[0] = `${escapeHtml(copy.filings)}&nbsp;${items[0]}`;
