@@ -67,8 +67,7 @@ The module then works like the student chat's handler, with a few changes:
    judged by its row). The prompt says in general what 매력점수, its four parts (추세, 가치, 안정성, 관심도) and the two
    lists are, and it states no weight, limit or rule: for those it sends the bot to 용어 in the site data. That text is
    part of the site and a test checks its numbers against the scoring code, so a later change to the score needs no
-   new deploy of the Worker. This version of the prompt itself must be uploaded once (see [Uploading a new
-   version](#uploading-a-new-version)). The bot compares picks by
+   new deploy of the Worker. The bot compares picks by
    the four parts, may use 업종 흐름 and the trend figures of the indexes, and never presents the score as a
    prediction. 안전주 and 공격주 are described as the site's labels, not risk ratings: 안전주 can lose money too, and
    cautious users are steered by each row's own 안정성, 변동성, 시총 and recent moves.
@@ -301,11 +300,8 @@ and publish recommendations > Run workflow**.
 A change to `stocks-chat.js` takes effect only when it is uploaded. Do steps 1, 3 and 4 and the two calls of step 6
 (no cost). Skip step 2: the `worker.js` that step 1 saves already has the two edits. The routes stay as they are.
 
-**The version of December 2026 has to be uploaded once**, together with the first publish whose `recommendations.json`
-has `"scoreVersion": 2`. The prompt before it states the old 매력점수 and the old rules of the lists as facts (half of
-the score from Naver searches, no look at volatility, no company above USD 200 billion in 공격주, no market caps), and the
-site data now says otherwise. Until the upload the first line of 용어 (`바뀐 점`) tells the bot which of these statements
-no longer hold. The new prompt also works with a file from before.
+The version with the prompt of December 2026, which states no weight or rule of 매력점수, has been live since 23 December
+2026. The prompt before it stated the old score and the old rules of the lists as facts.
 
 ### Rolling back
 

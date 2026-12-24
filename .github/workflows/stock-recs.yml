@@ -516,6 +516,26 @@ jobs:
         run: |
           node fetchMarketIndexes.js || { echo "::warning::fetchMarketIndexes failed; keeping last-good data/market-indexes.json"; exit 1; }
 
+      # The page works without the two files of the next steps, and shows nothing for a part that is missing.
+      # Without its key a part is left out. A failed step keeps the last file, whose values have their own dates.
+      - name: Fetch interest rates, the won and chip exports
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          ECOS_API_KEY: ${{ secrets.ECOS_API_KEY }}   # Bank of Korea
+        run: |
+          node fetchMarketRates.js || { echo "::warning::fetchMarketRates failed; keeping the last data/market-rates.json"; exit 1; }
+
+      # After the two lists of picks, because it asks for the companies in them.
+      - name: Fetch exchange warnings, results and filings of the picks
+        continue-on-error: true
+        timeout-minutes: 4
+        env:
+          DART_API_KEY: ${{ secrets.DART_API_KEY }}   # OpenDART (Financial Supervisory Service)
+          SEC_CONTACT: ${{ secrets.SEC_CONTACT }}     # contact address that the SEC asks for in the User-Agent
+        run: |
+          node fetchCompanyFacts.js || { echo "::warning::fetchCompanyFacts failed; keeping the last data/company-facts.json"; exit 1; }
+
       # Reuse GPT_API-generated Korean tags; no additional model request is needed.
       - name: Build Korean keyword cloud and stock page
         shell: bash
@@ -636,6 +656,8 @@ jobs:
             data/market-news.json
             data/market-indexes.json
             data/market-trends.json
+            data/market-rates.json
+            data/company-facts.json
             data/chat-context.md
             data/news-features.json
             data/naver-trends.json
