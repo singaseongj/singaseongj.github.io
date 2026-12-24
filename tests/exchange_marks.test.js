@@ -25,12 +25,12 @@ test('the columns stand where the published layouts have them', () => {
   const names = {
     KOSPI: {
       group: '그룹코드', overheated: '단기과열', basePrice: '기준가', halted: '거래정지', liquidation: '정리매매', managed: '관리종목',
-      alert: '시장경고', alertNotice: '경고예고', unfaithful: '불성실공시', listed: '상장일자',
+      alert: '시장경고', alertNotice: '경고예고', unfaithful: '불성실공시', listed: '상장일자', marketValue: '시가총액',
     },
     KOSDAQ: {
       group: '증권그룹구분코드', overheated: '단기과열종목구분코드', attention: '(코스닥)투자주의환기종목여부', basePrice: '주식 기준가',
       halted: '거래정지 여부', liquidation: '정리매매 여부', managed: '관리 종목 여부', alert: '시장 경고 구분 코드',
-      alertNotice: '시장 경고위험 예고 여부', unfaithful: '불성실 공시 여부', listed: '주식 상장 일자',
+      alertNotice: '시장 경고위험 예고 여부', unfaithful: '불성실 공시 여부', listed: '주식 상장 일자', marketValue: '전일기준 시가총액 (억)',
     },
   };
   for (const [market, { tailBytes, columns }] of Object.entries(STOCK_FILES)) {
@@ -147,6 +147,27 @@ test('a file is refused when a mark stands on too many shares, or on none where 
     assert.throws(() => read(market, { rows: withTails(market, set(market, column, 'N')) }), new RegExp(`no share with ${name}`));
   }
   assert.throws(() => read('KOSPI', { rows: withTails('KOSPI', set('KOSPI', 'halted', ' ')) }), /"halted"/);
+  assert.throws(() => read('KOSDAQ', { rows: withTails('KOSDAQ', set('KOSDAQ', 'alert', '00')) }), /no share with an alert/);
+});
+
+test('a file is refused when a mark stands on the largest companies, as the members of an index would', () => {
+  for (const [market, column, name] of [['KOSPI', 'liquidation', '정리매매'], ['KOSDAQ', 'managed', '관리종목']]) {
+    // The market value falls or rises from row to row, and the first `count` rows have the mark: at most 15 % of all.
+    const withFirst = (count, valueOf) => {
+      let place = 0;
+      return read(market, {
+        rows: withTails(market, tail => {
+          place += 1;
+          const valued = set(market, 'marketValue', String(valueOf(place)).padStart(9, '0'))(tail);
+          return place <= count ? set(market, column, 'Y')(valued) : valued;
+        }),
+      });
+    };
+    const falling = place => 1_000_000 - place;
+    assert.throws(() => withFirst(100, falling), new RegExp(`${name} on \\d+ of 100 largest shares`));
+    assert.ok(withFirst(10, falling).marks.size);
+    assert.ok(withFirst(100, place => place).marks.size); // the smallest ones
+  }
 });
 
 // --- Both files ---------------------------------------------------------------------------------
