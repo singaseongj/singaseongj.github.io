@@ -42,8 +42,9 @@ test('with every value the block has one line for Korea and one for the US, each
   // Red for up and blue for down, as in the index table, next to the sign.
   assert.match(block.html, /3\.46%\(<span class="negative">−0\.01%p<\/span>\)/);
   assert.match(block.html, /1,338\.9원\(<span class="positive">\+4\.3원<\/span>\)/);
-  // Each item stays whole, so a phone wraps the line between two items.
-  assert.equal((block.html.match(/<span class="nowrap">/g) || []).length, 8);
+  // Each item goes to the next line as a whole with its mark, so a phone wraps the line between two items.
+  assert.equal((block.html.match(/<span class="whole">/g) || []).length, 8);
+  assert.match(block.html, /<span class="whole">기준금리 3\.25%&nbsp;·<\/span> <span class="whole">국고채 3년 /);
 });
 
 test('without the Bank of Korea the block is about the US rates only, and names only the sources on screen', () => {

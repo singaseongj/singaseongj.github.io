@@ -188,11 +188,6 @@ tr:hover {
   margin-bottom: 6px;
 }
 
-/* A filing with its mark. It goes to the next line as a whole, and wraps inside only when it is wider than a line. */
-.filing {
-  display: inline-block;
-}
-
 /* The links to the original reports keep the quiet colour of the line. The underline marks them. */
 .portfolio-group .pick-detail a {
   color: inherit;
@@ -237,6 +232,12 @@ tr:hover {
 /* One figure of a small line. It never breaks inside, so a narrow screen wraps between figures. */
 .nowrap {
   white-space: nowrap;
+}
+
+/* A filing or a rate with its mark. It goes to the next line as a whole, and wraps inside when it is wider than the
+   line, as with a long title or a large font. */
+.whole {
+  display: inline-block;
 }
 
 /* What the number next to a pick and the small line under it mean. */
@@ -636,6 +637,7 @@ button[aria-disabled="true"] {
    have the colours of the index table, without the bold: they are small figures inside a line. */
 .market-rates li {
   grid-template-columns: 11.5rem minmax(0, 1fr);
+  word-break: keep-all;
 }
 
 .market-rates .positive,

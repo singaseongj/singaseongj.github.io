@@ -159,7 +159,7 @@ test('at most two filings, each with its day and its title as a link to the orig
   assert.equal(textOf(html), '공시 12/22 유상증자결정 · 12/8 단일판매ㆍ공급계약체결');
   assert.equal((html.match(/<a /g) || []).length, 2);
   // The label and the mark belong to their filing, which moves to the next line as a whole.
-  assert.ok(html.includes(`<span class="filing">공시&nbsp;<a href="${FILINGS[0].url}" target="_blank" rel="noopener noreferrer">12/22&nbsp;유상증자결정</a>&nbsp;·</span> <span class="filing"><a `), html);
+  assert.ok(html.includes(`<span class="whole">공시&nbsp;<a href="${FILINGS[0].url}" target="_blank" rel="noopener noreferrer">12/22&nbsp;유상증자결정</a>&nbsp;·</span> <span class="whole"><a `), html);
   // One long word may break after its middle dot, and a day that is no date is left out.
   assert.ok(html.includes('단일판매ㆍ<wbr>공급계약체결'), html);
   assert.equal(textOf(lineOf(rowOf(company({ filings: [{ ...FILINGS[0], date: 'x' }] })), 'pick-filings')), '공시 유상증자결정');

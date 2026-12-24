@@ -555,14 +555,15 @@
       return formatSmallChange(value, 1, '%');
     }
 
-    // A small line from its parts, which are HTML. Each part stays whole, so the line can only break after a mark.
-    function joinSmallLine(parts, mark = ' ·') {
-      return parts.map((part, i) => `<span class="nowrap">${part}${i < parts.length - 1 ? mark : ''}</span>`).join(' ');
+    // A small line from its texts, as HTML. Each text stays whole, so the line can only break after a mark.
+    function buildSmallLine(texts, mark = ' ·') {
+      return texts.map((text, i) => `<span class="nowrap">${escapeHtml(text)}${i < texts.length - 1 ? mark : ''}</span>`).join(' ');
     }
 
-    // A small line from its texts, as HTML.
-    function buildSmallLine(texts, mark) {
-      return joinSmallLine(texts.map(escapeHtml), mark);
+    // A line from longer parts, which are HTML. A part goes to the next line as a whole with its mark, and wraps
+    // inside only when it is wider than the line.
+    function joinWhole(parts) {
+      return parts.map((part, i) => `<span class="whole">${part}${i < parts.length - 1 ? '&nbsp;·' : ''}</span>`).join(' ');
     }
 
     // Milliseconds since the epoch of a calendar date ("2026-12-23"), or null for anything else.
@@ -896,7 +897,7 @@
         return `${escapeHtml(item.text)}${inside ? `(${inside})` : ''}`;
       });
       const dayHtml = newest ? ` <span class="sector-day">${escapeHtml(formatTemplate(copy.sectorDay, { day: formatSessionDay(newest) }))}</span>` : '';
-      return `<li><span class="sector-market"><strong>${escapeHtml(copy[label])}</strong>${dayHtml}</span> <span class="sector-side">${joinSmallLine(parts)}</span></li>`;
+      return `<li><span class="sector-market"><strong>${escapeHtml(copy[label])}</strong>${dayHtml}</span> <span class="sector-side">${joinWhole(parts)}</span></li>`;
     }
 
     // Shows the block when at least one item is known, and hides it otherwise. Its title and its note name only what
@@ -1270,8 +1271,8 @@
     }
 
     // The line with the latest filings, each a link to the original, or ''. The title is the one of the file. Some hold
-    // a whole clinical trial in brackets, so a long one is cut, and the link has all of it as its hover text. A filing
-    // goes to the next line as a whole. One that is wider than the line breaks after a middle dot if it has one.
+    // a whole clinical trial in brackets, so a long one is cut, and the link has all of it as its hover text. Many are
+    // one long word, which may break after a middle dot.
     function buildFilingsHtml(key) {
       const filings = factsOf(key)?.filings;
       const items = (Array.isArray(filings) ? filings : [])
@@ -1286,8 +1287,9 @@
           const shown = isLong ? `${letters.slice(0, FILING_TITLE_LIMIT - 1).join('').trimEnd()}…` : title;
           return linkToFiling(filing.url, `${date}${escapeHtml(shown).replace(/[ㆍ·・]/g, '$&<wbr>')}`, isLong ? title : '');
         });
-      const parts = items.map((item, i) => `<span class="filing">${i === 0 ? `${escapeHtml(copy.filings)}&nbsp;` : ''}${item}${i < items.length - 1 ? '&nbsp;·' : ''}</span>`);
-      return parts.length ? `<span class="pick-detail pick-filings">${parts.join(' ')}</span>` : '';
+      if (!items.length) return '';
+      items[0] = `${escapeHtml(copy.filings)}&nbsp;${items[0]}`;
+      return `<span class="pick-detail pick-filings">${joinWhole(items)}</span>`;
     }
 
     // The picks of both lists on screen, each company once. Only the picks of recommendations.json (withResults) show
