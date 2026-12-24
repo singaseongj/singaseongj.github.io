@@ -496,6 +496,12 @@ test('results and filings fail by themselves', async () => {
   assert.match(lists.logs[0], /; no filings, OpenDART answered with status 900 \(140410\.KQ\)$/);
 });
 
+test('a wrong company number brings neither the results nor the filings of the other company', async () => {
+  const { result, logs } = await run(dartAnswer, { tickers: [`${KIA}.KS`], cache: cacheOf(1, { ...LISTED, [KIA]: LISTED[MEZZION] }) });
+  assert.deepEqual(result, { '000270.KS': { results: null } });
+  for (const part of ['no report (000270.KS)', 'no filings, the answer is about another company (000270.KS)']) assert.ok(logs[0].includes(part), logs[0]);
+});
+
 test('rows of another company are not used, and a company without a report has null', async () => {
   const { result, logs } = await run(url => {
     const answer = dartAnswer(url);

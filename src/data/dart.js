@@ -451,7 +451,10 @@ export async function readDart({
     try {
       const reports = await rowsFrom('list', { ...params, pblntf_ty: 'B' });
       const notices = await rowsFrom('list', { ...params, pblntf_ty: 'I' });
-      answers[ticker].filings = dartFilings([...reports, ...notices], corpCode, today);
+      const filings = [...reports, ...notices];
+      // A wrong number in the stored list must not bring the news of another company here.
+      if (filings.some(row => row?.stock_code && row.stock_code !== codeOf(ticker))) throw new Error('the answer is about another company');
+      answers[ticker].filings = dartFilings(filings, corpCode, today);
     } catch (err) {
       if (!err.refused) note(`no filings, ${err.message}`, ticker);
     }
