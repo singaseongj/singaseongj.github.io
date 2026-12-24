@@ -276,7 +276,8 @@ export function secResults(submissions, companyFacts, today) {
  * Results and filings of US companies by ticker: { AMZN: { results, filings } }. What is left out of the answer could not
  * be asked. `results` is null when there is nothing to show, and `filings` is a list.
  *
- * ask is request() of src/data/requests.js. It awaits the option `pace` before every single request, a second try too.
+ * ask is the one of createAsk (fetchCompanyFacts.js). It awaits the option `pace` before every single request, a second try
+ * too, and passes `redirect` on to fetch.
  */
 export async function readSecEdgar({
   tickers, ask, contact, today, nowMs, tickersFile = SEC_TICKERS_FILE, spacingMs = REQUEST_SPACING_MS, log = () => {},
@@ -296,7 +297,8 @@ export async function readSecEdgar({
     const { host } = new URL(url);
     if (refusals[host]) throw refusals[host];
     try {
-      return await ask(url, { headers, pace });
+      // A redirect would take the contact address in the header to another host.
+      return await ask(url, { headers, pace, redirect: 'error' });
     } catch (err) {
       if (err.status === 403 || err.status === 429) refusals[host] = err;
       throw err;
