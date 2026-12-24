@@ -1,4 +1,4 @@
-# Temporary: run the two new scripts once on a runner with the real keys. Prints public data only. Removed right after.
+# Temporary: run the two new scripts on five runners with the real keys. Prints public data only. Removed right after.
 name: "Temp: run the new data scripts"
 on:
   push:
@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [1, 2]
+        runner: [1, 2, 3, 4, 5]
     env:
       TZ: Asia/Seoul
       NODE_OPTIONS: --dns-result-order=ipv4first
@@ -25,15 +25,13 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-      - run: npm ci --omit=dev --no-audit --no-fund 2>&1 | tail -2
-      - name: Rates
-        run: time node fetchMarketRates.js; echo "RATES $(jq -c . data/market-rates.json)"
-      - name: Facts
+      - run: npm ci --omit=dev --no-audit --no-fund 2>&1 | tail -1
+      - name: Run
         run: |
-          time node fetchCompanyFacts.js
-          echo "HEAD $(jq -c 'del(.companies)' data/company-facts.json)"
-          jq -c '.companies | to_entries[]' data/company-facts.json | sed 's/^/FACT /'
+          echo "WHERE $(curl -s --max-time 5 https://ipinfo.io/json | jq -r '.region + " " + .org')"
+          s=$(date +%s); node fetchMarketRates.js; echo "SECONDS rates $(( $(date +%s) - s ))"
+          s=$(date +%s); node fetchCompanyFacts.js; echo "SECONDS facts $(( $(date +%s) - s ))"
+          echo "SUM $(jq -cS .companies data/company-facts.json | sha256sum | cut -c1-16) rates $(jq -cS .rates data/market-rates.json | sha256sum | cut -c1-16)"
+          echo "HEAD $(jq -c 'del(.companies)' data/company-facts.json)"; echo "RATES $(jq -c . data/market-rates.json)"
+          [ "${{ matrix.runner }}" = 1 ] && jq -c '.companies | to_entries[]' data/company-facts.json | sed 's/^/FACT /'
           git status --short
-      - name: Facts again, as the next run would
-        if: matrix.runner == 2
-        run: time node fetchCompanyFacts.js; ls -la data/cache | awk '{print $5,$9}'
