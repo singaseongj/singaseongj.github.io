@@ -1,0 +1,42 @@
+# Temporary: how fast does OpenDART answer different runners? Prints times and the public list of company codes only.
+name: "Temp: OpenDART speed"
+on:
+  push:
+    branches: [claude/dreamy-faraday-gough6]
+    paths: ['.github/workflows/tmp-dart-speed.yml']
+permissions:
+  contents: read
+jobs:
+  speed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [1, 2, 3, 4, 5]
+    env:
+      KEY: ${{ secrets.DART_API_KEY }}
+    steps:
+      - name: Measure
+        run: |
+          B=https://opendart.fss.or.kr/api
+          W='%{http_code} connect %{time_connect} tls %{time_appconnect} first %{time_starttransfer} total %{time_total} bytes %{size_download}\n'
+          echo "WHERE $(curl -s --max-time 5 https://ipinfo.io/json | jq -r '.region + " " + .org')"
+          for i in 1 2 3; do echo "LIST $(curl -s -o l.json --max-time 25 -w "$W" "$B/list.json?crtfc_key=$KEY&corp_code=00126380&bgn_de=20261124&end_de=20261224&pblntf_ty=I&page_count=100")"; done
+          echo "ACCOUNTS $(curl -s -o a.json --max-time 25 -w "$W" "$B/fnlttMultiAcnt.json?crtfc_key=$KEY&corp_code=00126380,00106641&bsns_year=2026&reprt_code=11014")"
+          for i in 1 2; do echo "CODES $(curl -s -o c$i.zip --max-time 70 -w "$W" "$B/corpCode.xml?crtfc_key=$KEY")"; done
+          echo "PARALLEL"; for i in 1 2 3 4 5 6; do (echo "P $(curl -s -o /dev/null --max-time 25 -w "$W" "$B/list.json?crtfc_key=$KEY&corp_code=00106641&bgn_de=20261124&end_de=20261224&pblntf_ty=I&page_count=100")") & done; wait
+          if [ "${{ matrix.runner }}" = 1 ]; then
+            f=c1.zip; python3 - <<'PY'
+          import zipfile,re
+          for f in ('c1.zip','c2.zip'):
+              try: x=zipfile.ZipFile(f).read('CORPCODE.xml').decode('utf8'); break
+              except Exception as e: print('no',f,type(e).__name__); x=''
+          rows=[]
+          for m in re.finditer(r'<list>(.*?)</list>',x,re.S):
+              g=lambda t:(re.search(f'<{t}>(.*?)</{t}>',m[1],re.S) or ['',''])[1].strip()
+              if g('stock_code'): rows.append((g('stock_code'),g('corp_code'),g('modify_date')))
+          rows.sort(); print('LISTED',len(rows))
+          for i in range(0,len(rows),60): print('CODE '+' '.join('='.join(r[:2]) for r in rows[i:i+60]))
+          PY
+          fi
