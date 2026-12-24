@@ -114,7 +114,7 @@ test('one event in both lists is one filing, and withdrawn, old and foreign rows
   const both = [row('20261222', '주요사항보고서(유상증자결정)', '20261222000456'), row('20261222', '유상증자 결정              ', '20261222900456', '코')];
   assert.deepEqual(filings(both).map(({ url }) => url.slice(-14)), ['20261222000456']);
   assert.deepEqual(brief([row('20261222', '주요사항보고서(유상증자결정)', '20261222000456', '철')]), []);
-  assert.deepEqual(brief([row('20261124', '감자결정', '20261124900001')]), ['2026-11-24 감자결정']);
+  assert.deepEqual(brief([row('20261124', '감자결정', '20261124900001'), row('20261224', '감자결정', '20261224900001')]), ['2026-12-24 감자결정', '2026-11-24 감자결정']); // 30 days, today too
   assert.deepEqual(brief([row('20261123', '감자결정', '20261123900001'), row('20261225', '감자결정', '20261225900001')]), []);
   assert.deepEqual(brief([{ ...row('20261222', '감자결정', '20261222900001'), corp_code: '00106641' }, row('20261222', '감자결정', '1'), row('x', '감자결정', '20261222900001'), row('20261222', null, '20261222900001'), null]), []);
 });
@@ -483,7 +483,8 @@ test('the list of company numbers in the repository is complete and written as t
   assert.ok(Object.entries(list.numbers).every(([code, number]) => /^[0-9A-Z]{6}$/.test(code) && /^\d{8}$/.test(number)));
   assert.equal(text, `${JSON.stringify(list, null, 1)}\n`);
   // The same companies in another order give the same text.
-  const { stored } = await run(url => (url.includes('corpCode') ? codesArchive(codesXml()) : dartAnswer(url)));
+  const { stored } = await run(url => (url.includes('corpCode') ? codesArchive(codesXml(codeEntry('09999999', '끝에 온 회사', '000010'))) : dartAnswer(url)));
+  assert.equal(stored.numbers['000010'], '09999999');
   assert.deepEqual(Object.keys(stored.numbers), Object.keys(Object.fromEntries(Object.entries(stored.numbers).sort(([a], [b]) => (a < b ? -1 : 1)))));
 });
 
