@@ -244,8 +244,10 @@ test('a budget that is used up lets no request out, and every try waits for its 
   await assert.rejects(ask('https://data.sec.gov/x', { waitMs: 1, tries: 2, pace: async () => { turns += 1; } }), { message: 'data.sec.gov: HTTP 503' });
   assert.deepEqual([sent, turns, isOver()], [2, 2, false]);
   await new Promise(resolve => { setTimeout(resolve, 60); });
-  await assert.rejects(ask('https://data.sec.gov/x', { waitMs: 1, pace: async () => { turns += 1; } }), /^Error: data\.sec\.gov: /);
-  assert.deepEqual([sent, turns, isOver()], [2, 2, true]); // and nothing waits for its turn any more
+  const started = performance.now();
+  await assert.rejects(ask('https://data.sec.gov/x', { waitMs: 500, pace: async () => { turns += 1; } }), /^Error: data\.sec\.gov: /);
+  assert.deepEqual([sent, turns, isOver()], [2, 2, true]); // nothing waits for its turn any more
+  assert.ok(performance.now() - started < 400); // nor for another try
 });
 
 // --- Without picks ---------------------------------------------------------------------------------

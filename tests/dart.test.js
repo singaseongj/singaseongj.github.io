@@ -114,7 +114,7 @@ test('one event in both lists is one filing, and withdrawn, old and foreign rows
   const both = [row('20261222', '주요사항보고서(유상증자결정)', '20261222000456'), row('20261222', '유상증자 결정              ', '20261222900456', '코')];
   assert.deepEqual(filings(both).map(({ url }) => url.slice(-14)), ['20261222000456']);
   assert.deepEqual(brief([row('20261222', '주요사항보고서(유상증자결정)', '20261222000456', '철')]), []);
-  assert.deepEqual(brief([row('20261124', '감자결정', '20261124900001')]), ['2026-11-24 감자결정']);
+  assert.deepEqual(brief([row('20261124', '감자결정', '20261124900001'), row('20261224', '감자결정', '20261224900001')]), ['2026-12-24 감자결정', '2026-11-24 감자결정']); // 30 days, today too
   assert.deepEqual(brief([row('20261123', '감자결정', '20261123900001'), row('20261225', '감자결정', '20261225900001')]), []);
   assert.deepEqual(brief([{ ...row('20261222', '감자결정', '20261222900001'), corp_code: '00106641' }, row('20261222', '감자결정', '1'), row('x', '감자결정', '20261222900001'), row('20261222', null, '20261222900001'), null]), []);
 });
@@ -154,7 +154,8 @@ test('a financial company has neither revenue nor debt ratio', () => {
   assert.deepEqual([result.operatingIncome, result.operatingIncomeYearAgo, result.netIncome], [519945603420, 862313205452, 490467578970]);
   assert.deepEqual([result.revenue, result.revenueYearAgo, result.debtRatio], [null, null, null]);
   // 신영증권 has a line 매출액 of 1.25 trillion won.
-  assert.deepEqual([resultOf(rowsOf(SHINYOUNG)).result.revenue, resultOf(rowsOf(SHINYOUNG)).result.debtRatio], [null, null]);
+  const { result: shinyoung } = resultOf(rowsOf(SHINYOUNG));
+  assert.deepEqual([shinyoung.revenue, shinyoung.revenueYearAgo, shinyoung.debtRatio], [null, null, null]);
   // The industry says it too, whatever the balance sheet looks like.
   const { result: broker } = resultOf(rowsOf(KIA), { sector: '증권' });
   assert.deepEqual([broker.revenue, broker.debtRatio, broker.operatingIncome], [null, null, 1818286000000]);
@@ -176,6 +177,21 @@ test('a quarter counts only with the amount since the start of the year', () => 
   // The amounts of the year before are checked by themselves.
   const { result: other } = resultOf(change(rows, '영업이익', { frmtrm_add_amount: undefined }));
   assert.deepEqual([other.operatingIncome, other.operatingIncomeYearAgo, other.revenueYearAgo], [1818286000000, null, 28686037000000]);
+});
+
+test('an amount can have blanks around it, and anything that is no number is unknown', () => {
+  const rows = rowsOf(KIA, THIRD_QUARTER);
+  const income = thstrm_amount => resultOf(change(rows, '영업이익', { thstrm_amount })).result.operatingIncome;
+  for (const text of [' 1,818,286,000,000 ', '1818286000000']) assert.equal(income(text), 1818286000000, text);
+  assert.equal(income('-1,818,286,000,000'), -1818286000000);
+  for (const text of ['-', '', ' ', null, undefined, '(1,818,286,000,000)', '1,818,286.5', '1,81', 'x']) assert.equal(income(text), null, String(text));
+});
+
+test('the revenue can have other names, and the statement can be one of comprehensive income', () => {
+  const rows = rowsOf(KIA, THIRD_QUARTER);
+  for (const account_nm of ['영업수익', '수익(매출액)', '매 출 액']) assert.equal(resultOf(change(rows, '매출액', { account_nm })).result.revenue, 31597447000000, account_nm);
+  assert.equal(resultOf(change(rows, '매출액', { account_nm: '매출원가' })).result.revenue, null);
+  assert.deepEqual(resultOf(rows.map(item => (item.sj_div === 'IS' ? { ...item, sj_div: 'CIS' } : item))), resultOf(rows));
 });
 
 test('amounts that contradict each other are unknown', () => {
@@ -254,6 +270,10 @@ test('the debt ratio needs a positive equity and totals that add up', () => {
   const totals = { 자산총계: '10,000,000,000', 부채총계: '12,000,000,000', 자본총계: '-2,000,000,000' };
   const eaten = rows.map(item => (totals[item.account_nm] ? { ...item, thstrm_amount: totals[item.account_nm] } : item));
   assert.deepEqual([resultOf(eaten).result.debtRatio, resultOf(eaten).result.operatingIncome], [null, 1818286000000]);
+  // Nothing left at all is no ratio either, and totals that are rounded can differ a little.
+  const nothing = { 자산총계: '12,000,000,000', 부채총계: '12,000,000,000', 자본총계: '0' };
+  assert.equal(resultOf(rows.map(item => (nothing[item.account_nm] ? { ...item, thstrm_amount: nothing[item.account_nm] } : item))).result.debtRatio, null);
+  assert.equal(ratio('자산총계', '99,599,498,000,001'), 59.9);
 });
 
 test('a result needs a receipt, a currency, an amount and a recent end', () => {
@@ -262,6 +282,7 @@ test('a result needs a receipt, a currency, an amount and a recent end', () => {
   assert.equal(all({ rcept_no: '2026' }).problem, 'no usable receipt number');
   assert.equal(all({ rcept_no: '20260930001529' }).problem, 'no usable receipt number'); // filed before the quarter was over
   assert.equal(all({ rcept_no: '20261225001529' }).problem, 'no usable receipt number'); // tomorrow
+  assert.equal(all({ rcept_no: '20261224001529' }).result.filed, TODAY);
   assert.equal(all({ currency: '' }).problem, 'no currency');
   assert.equal(all({ currency: 'USD' }).result.currency, 'USD');
   assert.equal(resultOf(rows.filter(item => item.sj_div === 'BS')).problem, 'neither revenue nor profit is given');
@@ -462,7 +483,8 @@ test('the list of company numbers in the repository is complete and written as t
   assert.ok(Object.entries(list.numbers).every(([code, number]) => /^[0-9A-Z]{6}$/.test(code) && /^\d{8}$/.test(number)));
   assert.equal(text, `${JSON.stringify(list, null, 1)}\n`);
   // The same companies in another order give the same text.
-  const { stored } = await run(url => (url.includes('corpCode') ? codesArchive(codesXml()) : dartAnswer(url)));
+  const { stored } = await run(url => (url.includes('corpCode') ? codesArchive(codesXml(codeEntry('09999999', '끝에 온 회사', '000010'))) : dartAnswer(url)));
+  assert.equal(stored.numbers['000010'], '09999999');
   assert.deepEqual(Object.keys(stored.numbers), Object.keys(Object.fromEntries(Object.entries(stored.numbers).sort(([a], [b]) => (a < b ? -1 : 1)))));
 });
 
@@ -478,11 +500,15 @@ test('a refused key ends the part, and the log says why once and without the key
     // The key can run out in the middle too.
     const later = await run(url => (url.includes('corpCode') ? dartAnswer(url) : { status, message: KEY }), { cache: cacheOf(1) });
     assert.deepEqual(later.result, { '000270.KS': {}, '140410.KQ': {}, '138040.KS': {} });
-    assert.ok(later.asked.length <= 8, `${later.asked.length} requests`); // only those that were under way
+    assert.ok(later.asked.length <= 8, `${later.asked.length} requests`);
     assert.equal(later.logs.length, 1);
     assert.match(later.logs[0], new RegExp(`stopped: .*${words.source}`));
     assert.ok(!later.logs[0].includes(KEY));
   }
+  // Of many companies only those that were under way are asked for: four calls for the results and four for the filings.
+  const numbers = { ...LISTED, ...Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`8${String(i).padStart(5, '0')}`, String(4_000_000 + i).padStart(8, '0')])) };
+  const many = await run(() => ({ status: '020', message: 'x' }), { tickers: Object.keys(numbers).map(code => `${code}.KQ`), cache: cacheOf(1, numbers) });
+  assert.ok(many.asked.length <= 8, `${many.asked.length} requests`);
 });
 
 test('results and filings fail by themselves', async () => {
