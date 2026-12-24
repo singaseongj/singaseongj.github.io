@@ -262,6 +262,16 @@ test('the note on the designations says of which day they are, whichever file ar
   }
 });
 
+test('both notes are complete whichever file arrives last', async () => {
+  // Only recommendations.json has 나, whose designations are not known and whose results are, and only the AI list has 라.
+  const facts = factsFile({ ...KNOWN, '000002.KS': company({ marks: null, results: KR_RESULTS }), '000004.KQ': company({ marks: null }) });
+  for (const order of ORDERS) {
+    const page = await loadAll(filesWith(facts), order);
+    assert.equal(noteOf(page, 'marksNote'), `${MARKS_NOTE} 일부 종목(나, 라)은 지정 여부를 확인하지 못했습니다.`, order.join(', '));
+    assert.equal(noteOf(page, 'factsNote'), '실적은 가장 최근 보고서의 값을 1년 전 같은 기간과 비교한 것입니다. 실적의 출처는 금융감독원 OpenDART입니다.', order.join(', '));
+  }
+});
+
 test('a pick whose designations are not known is named in the note, so that no row passes for a stock that was checked', async () => {
   const note = async (companies, marksDate, recs, ai) => noteOf(await loadAll(filesWith(factsFile(companies, marksDate), recs, ai)), 'marksNote');
   const unknown = company({ marks: null });
@@ -270,9 +280,12 @@ test('a pick whose designations are not known is named in the note, so that no r
   const { '000001.KS': first, ...others } = KNOWN;
   assert.deepEqual(first.marks, ['관리종목']);
   assert.equal(await note({ ...others, '000004.KQ': unknown }), `${MARKS_NOTE} 일부 종목(가, 라)은 지정 여부를 확인하지 못했습니다.`);
-  // Many of them, as when the file of one market could not be read, are counted.
-  const many = { ...RECS, KOSDAQ: { safe: ['마', '바', '사', '아', '자'].map((name, i) => pick(name, `00001${i}.KQ`)), aggressive: [] } };
-  assert.equal(await note(KNOWN, '2026-12-24', many), `${MARKS_NOTE} 일부 종목(마, 바 외 3개)은 지정 여부를 확인하지 못했습니다.`);
+  // Up to three are named, and more of them, as when the file of one market could not be read, are counted.
+  const kosdaq = names => ({ ...RECS, KOSDAQ: { safe: names.map((name, i) => pick(name, `00001${i}.KQ`)), aggressive: [] } });
+  assert.equal(await note(KNOWN, '2026-12-24', kosdaq(['마', '바', '사'])), `${MARKS_NOTE} 일부 종목(마, 바, 사)은 지정 여부를 확인하지 못했습니다.`);
+  assert.equal(await note(KNOWN, '2026-12-24', kosdaq(['마', '바', '사', '아'])), `${MARKS_NOTE} 일부 종목(마, 바 외 2개)은 지정 여부를 확인하지 못했습니다.`);
+  // A Korean pick of the AI list with an exchange of another name cannot be looked up, so it is not known either.
+  assert.equal(await note(KNOWN, '2026-12-24', RECS, { ...AI, korean_market: [aiItem('차', '000001', 'KRX')] }), `${MARKS_NOTE} 일부 종목(차)은 지정 여부를 확인하지 못했습니다.`);
   // Nothing known at all: it says so, and explains no sign.
   const nothing = '이번에는 한국거래소의 경고 지정을 확인하지 못했습니다.';
   assert.equal(await note(Object.fromEntries(Object.keys(KNOWN).map(key => [key, unknown])), null), nothing);

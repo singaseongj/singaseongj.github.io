@@ -1296,6 +1296,29 @@ test('the text says exactly which results and filings it leaves out, however man
   assert.ok(!seen.includes(-1) && seen.length >= 3 && seen.every((step, i) => i === 0 || step > seen[i - 1]), [...said].join(' / '));
 });
 
+test('while the whole file has room, no pick is cut for the results and the filings, however long the rows get', async () => {
+  const files = fullData(14, 38, (i, korean) => fullCompany(i, korean, true));
+  for (const name of ['indexes', 'trends', 'ai', 'news', 'keywords']) delete files[DATA_FILES[name]];
+  const recs = partOf(await referenceContext(files), '포트폴리오 추천');
+  assert.ok(recs.length > 12600, `more than the budget of the rows without them: ${recs.length}`);
+  assert.ok(!recs.includes(CUT_NOTE) && !recs.includes(LEFT_OUT), recs.slice(0, 900));
+  assert.equal(recs.split('\n').filter(line => /\| ?실적 7~9월 .*\| ?공시 12\/18 .*, ?12\/17 /.test(line)).length, 40);
+});
+
+test('a company with only one known figure keeps it as long as any result is written', async () => {
+  // The first US company gives its revenue only. The revenue of the others has to go, and their net income stays.
+  const text = await referenceContext(fullData(6, 18, (i, korean) => {
+    const entry = fullCompany(i, korean, i % 20 < 7);
+    if (i === 20) entry.results.netIncome = null;
+    return entry;
+  }));
+  assert.match(text, /분량 때문에 부채비율, 미국 종목의 매출, 공시는 /);
+  const us = partOf(text, '포트폴리오 추천').split('\n').filter(line => /\(TKR\d+\).*실적/.test(line));
+  assert.equal(us.length, 7);
+  assert.match(us[0], /실적 7~9월 매출 1,158억달러\(\+103\.2%\)$/);
+  for (const line of us.slice(1)) assert.match(line, /실적 7~9월 순이익 653억달러\(\+104\.6%\)$/);
+});
+
 test('each step leaves out more than the one before it, so the first one that fits keeps the most', () => {
   assert.deepEqual(DETAIL_STEPS[0], { figures: ['revenue', 'profit', 'debt'], filings: 2 });
   assert.deepEqual(DETAIL_STEPS.at(-1), { figures: [], filings: 0 });
