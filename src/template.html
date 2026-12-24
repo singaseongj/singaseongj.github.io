@@ -295,11 +295,11 @@
         rateBase: '기준금리 {value}%',
         rateKr3y: '국고채 3년 {value}%',
         rateKr10y: '국고채 10년 {value}%',
-        rateWon: '원/달러 {value}원',
+        rateWon: '원/달러 종가 {value}원',
         rateChips: '{month}월 반도체 수출 1년 전보다 {value}',
         rateUs2y: '국채 2년 {value}%',
         rateUs10y: '국채 10년 {value}%',
-        ratesChangeNote: '괄호 안은 전 거래일과의 차이입니다.',
+        ratesChangeNote: '괄호 안의 +와 −는 전 거래일과의 차이입니다.',
         ratesSourceNote: '출처: {sources}.',
         sourceEcos: '한국은행 ECOS',
         sourceTreasury: '미국 재무부',
@@ -865,8 +865,8 @@
 
     // ---------- 금리·환율·수출 (data/market-rates.json) ----------
 
-    // One item as { text, change, day, source, topic }, or null when it is not known. `change` is '' when the change
-    // since the session before is not known, and `day` is '' for the exports, which are of a month.
+    // One item as { text, change, day, isPolicy, source, topic }, or null when it is not known. `change` is '' when the
+    // change since the session before is not known, and `day` is '' for the exports, which are of a month.
     function readRate(item, [key, text, topic, digits, unit]) {
       if (!isPlainObject(item)) return null;
       const source = cleanText(item.source);
@@ -881,15 +881,16 @@
       const values = (key === 'usTarget' ? [item.low, item.high] : [item.value]).map(value => formatFixed(value, 'ko-KR', digits));
       if (dayMs(day) === null || values.includes(null)) return null;
       const change = unit ? formatSmallChange(item.change, digits, unit) ?? '' : '';
-      return { text: formatTemplate(copy[text], { value: values.join('~') }), change, day, source, topic };
+      return { text: formatTemplate(copy[text], { value: values.join('~') }), change, day, isPolicy: !unit, source, topic };
     }
 
-    // One country: its name with the day of its newest value, then its items. An item that is more than a week
-    // older than that day has its own day in the brackets.
+    // One country: its name with the day of its newest value, then its items. An item that is more than a week older
+    // than that day has its own day in the brackets. A policy rate has it as soon as it is older at all: its sources
+    // are a day or two behind the bond yields, and on the day of a rate decision the old rate would be under the new date.
     function buildRateLineHtml({ label, items }) {
       const newest = items.reduce((day, item) => (item.day > day ? item.day : day), '');
       const parts = items.map(item => {
-        const old = item.day && dayMs(newest) - dayMs(item.day) > 7 * DAY_MS;
+        const old = item.day && dayMs(newest) - dayMs(item.day) > (item.isPolicy ? 0 : 7 * DAY_MS);
         const tone = item.change.startsWith('+') ? 'positive' : item.change.startsWith('−') ? 'negative' : '';
         const change = tone ? `<span class="${tone}">${escapeHtml(item.change)}</span>` : escapeHtml(item.change);
         const inside = [change, old ? escapeHtml(formatSessionDay(item.day)) : ''].filter(Boolean).join(', ');

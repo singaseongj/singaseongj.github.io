@@ -35,24 +35,24 @@ test('with every value the block has one line for Korea and one for the US, each
   assert.equal(block.hidden, false);
   assert.equal(block.title, '금리·환율·수출');
   assert.deepEqual(block.lines, [
-    '한국 (12월 23일) 기준금리 3.25% · 국고채 3년 3.46%(−0.01%p) · 국고채 10년 3.66%(+0.01%p) · 원/달러 1,338.9원(+4.3원) · 11월 반도체 수출 1년 전보다 +270.5%',
-    '미국 (12월 23일) 기준금리 4.00~4.25% · 국채 2년 4.86%(+0.01%p) · 국채 10년 5.03%(+0.01%p)',
+    '한국 (12월 23일) 기준금리 3.25%(12월 22일) · 국고채 3년 3.46%(−0.01%p) · 국고채 10년 3.66%(+0.01%p) · 원/달러 종가 1,338.9원(+4.3원) · 11월 반도체 수출 1년 전보다 +270.5%',
+    '미국 (12월 23일) 기준금리 4.00~4.25%(12월 22일) · 국채 2년 4.86%(+0.01%p) · 국채 10년 5.03%(+0.01%p)',
   ]);
-  assert.equal(block.note, '괄호 안은 전 거래일과의 차이입니다. 출처: 한국은행 ECOS, 미국 재무부, 뉴욕 연방준비은행.');
+  assert.equal(block.note, '괄호 안의 +와 −는 전 거래일과의 차이입니다. 출처: 한국은행 ECOS, 미국 재무부, 뉴욕 연방준비은행.');
   // Red for up and blue for down, as in the index table, next to the sign.
   assert.match(block.html, /3\.46%\(<span class="negative">−0\.01%p<\/span>\)/);
   assert.match(block.html, /1,338\.9원\(<span class="positive">\+4\.3원<\/span>\)/);
   // Each item goes to the next line as a whole with its mark, so a phone wraps the line between two items.
   assert.equal((block.html.match(/<span class="whole">/g) || []).length, 8);
-  assert.match(block.html, /<span class="whole">기준금리 3\.25%&nbsp;·<\/span> <span class="whole">국고채 3년 /);
+  assert.match(block.html, /<span class="whole">기준금리 3\.25%\(12월 22일\)&nbsp;·<\/span> <span class="whole">국고채 3년 /);
 });
 
 test('without the Bank of Korea the block is about the US rates only, and names only the sources on screen', () => {
   const { usTarget, us2y, us10y } = RATES;
   const block = show({ ...NOTHING, usTarget, us2y, us10y });
   assert.equal(block.title, '금리');
-  assert.deepEqual(block.lines, ['미국 (12월 23일) 기준금리 4.00~4.25% · 국채 2년 4.86%(+0.01%p) · 국채 10년 5.03%(+0.01%p)']);
-  assert.equal(block.note, '괄호 안은 전 거래일과의 차이입니다. 출처: 미국 재무부, 뉴욕 연방준비은행.');
+  assert.deepEqual(block.lines, ['미국 (12월 23일) 기준금리 4.00~4.25%(12월 22일) · 국채 2년 4.86%(+0.01%p) · 국채 10년 5.03%(+0.01%p)']);
+  assert.equal(block.note, '괄호 안의 +와 −는 전 거래일과의 차이입니다. 출처: 미국 재무부, 뉴욕 연방준비은행.');
 });
 
 test('the title, the note and the lines follow what is known', () => {
@@ -68,16 +68,16 @@ test('the title, the note and the lines follow what is known', () => {
   // A change of unknown size is left out, one that rounds to zero has no sign and no colour.
   assert.deepEqual(show({ ...NOTHING, us2y: { ...RATES.us2y, change: null } }).lines, ['미국 (12월 23일) 국채 2년 4.86%']);
   const flat = show({ ...NOTHING, us2y: { ...RATES.us2y, change: -0.004 }, usdkrw: { ...RATES.usdkrw, change: -1200.04 } });
-  assert.deepEqual(flat.lines, ['한국 (12월 23일) 원/달러 1,338.9원(−1,200.0원)', '미국 (12월 23일) 국채 2년 4.86%(0.00%p)']);
+  assert.deepEqual(flat.lines, ['한국 (12월 23일) 원/달러 종가 1,338.9원(−1,200.0원)', '미국 (12월 23일) 국채 2년 4.86%(0.00%p)']);
   assert.equal((flat.html.match(/class="(?:positive|negative)"/g) || []).length, 1);
 });
 
 test('a value that is more than a week older than the newest one of its line shows its own day', () => {
   const day = (date, change = 0.013) => show({ ...NOTHING, usdkrw: RATES.usdkrw, kr10y: { ...RATES.kr10y, date, change } }).lines[0];
-  assert.equal(day('2026-12-16'), '한국 (12월 23일) 국고채 10년 3.66%(+0.01%p) · 원/달러 1,338.9원(+4.3원)');
-  assert.equal(day('2026-12-15'), '한국 (12월 23일) 국고채 10년 3.66%(+0.01%p, 12월 15일) · 원/달러 1,338.9원(+4.3원)');
-  assert.equal(day('2026-12-15', null), '한국 (12월 23일) 국고채 10년 3.66%(12월 15일) · 원/달러 1,338.9원(+4.3원)');
-  assert.equal(show({ ...NOTHING, usdkrw: RATES.usdkrw, krBase: { ...RATES.krBase, date: '2026-12-10' } }).lines[0], '한국 (12월 23일) 기준금리 3.25%(12월 10일) · 원/달러 1,338.9원(+4.3원)');
+  assert.equal(day('2026-12-16'), '한국 (12월 23일) 국고채 10년 3.66%(+0.01%p) · 원/달러 종가 1,338.9원(+4.3원)');
+  assert.equal(day('2026-12-15'), '한국 (12월 23일) 국고채 10년 3.66%(+0.01%p, 12월 15일) · 원/달러 종가 1,338.9원(+4.3원)');
+  assert.equal(day('2026-12-15', null), '한국 (12월 23일) 국고채 10년 3.66%(12월 15일) · 원/달러 종가 1,338.9원(+4.3원)');
+  assert.equal(show({ ...NOTHING, usdkrw: RATES.usdkrw, krBase: { ...RATES.krBase, date: '2026-12-10' } }).lines[0], '한국 (12월 23일) 기준금리 3.25%(12월 10일) · 원/달러 종가 1,338.9원(+4.3원)');
 });
 
 test('a value of the wrong type or without its day is left out, never shown as 0', () => {
