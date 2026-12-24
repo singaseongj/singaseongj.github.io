@@ -174,14 +174,53 @@ tr:hover {
   font-weight: 500;
 }
 
-/* The small line under a pick: the four parts of 매력점수, its trend figures, its PER and its labels.
-   #6b7280 on the group background is 4.75:1. */
+/* The small lines under a pick: the four parts of 매력점수 with its trend figures, its PER and its labels, then its
+   latest results and its filings. #6b7280 on the group background is 4.75:1. */
 .portfolio-group .pick-detail {
   display: block;
-  margin: 0 0 6px;
+  margin: 0;
   color: #6b7280;
   font-size: 0.8em;
   line-height: 1.5;
+}
+
+.portfolio-group .pick-detail:last-child {
+  margin-bottom: 6px;
+}
+
+/* A filing with its mark. It goes to the next line as a whole, and wraps inside only when it is wider than a line. */
+.filing {
+  display: inline-block;
+}
+
+/* The links to the original reports keep the quiet colour of the line. The underline marks them. */
+.portfolio-group .pick-detail a {
+  color: inherit;
+  text-underline-offset: 2px;
+}
+
+.portfolio-group .pick-detail a:hover {
+  color: #1d4ed8;
+}
+
+/* What the Korea Exchange has designated a pick as, on a line of its own under the row: a sign, a bar and bold words
+   in the colours of the notice at the top of the page, so it does not rest on the colour alone. It is as wide as
+   its words. #7c2d12 on #fff7ed is 8.83:1. */
+.pick-warning {
+  display: block;
+  margin: 2px 0 4px;
+  font-size: 0.85em;
+  line-height: 1.5;
+}
+
+.pick-warning > span {
+  display: inline-block;
+  padding: 1px 8px;
+  border-left: 4px solid #c2410c;
+  border-radius: 4px;
+  background: #fff7ed;
+  color: #7c2d12;
+  font-weight: 700;
 }
 
 /* A label in words, not only a colour: 단기 급등 or 거래 자료 1년 미만. #92400e on the group background is 6.97:1. */
@@ -209,8 +248,14 @@ tr:hover {
   overflow-wrap: break-word;
 }
 
-.score-scale a {
+.score-scale a,
+.pick-note a {
   color: #1d4ed8;
+}
+
+.pick-note a,
+.sector-note a {
+  white-space: nowrap;
 }
 
 /* How 안전주 and 공격주 are picked, printed once above the lists. */
@@ -301,6 +346,12 @@ tr:hover {
 .ai-company {
   color: #374151;
   font-size: 0.9em;
+}
+
+/* A warning takes a line of its own under the name. */
+.ai-selected-group .pick-warning {
+  flex: 0 0 100%;
+  margin: 0;
 }
 
 .ai-reason-toggle {
@@ -577,6 +628,21 @@ button[aria-disabled="true"] {
   overflow-wrap: break-word;
 }
 
+.sector-note a {
+  color: #1d4ed8;
+}
+
+/* 금리·환율·수출 has one text for each country, in the place of the strongest and the weakest sectors. Its changes
+   have the colours of the index table, without the bold: they are small figures inside a line. */
+.market-rates li {
+  grid-template-columns: 11.5rem minmax(0, 1fr);
+}
+
+.market-rates .positive,
+.market-rates .negative {
+  font-weight: 400;
+}
+
 /* ---- Recommendation notes and long text ---- */
 
 .bucket-note {
@@ -677,7 +743,8 @@ button[aria-disabled="true"] {
   }
 
   /* The market name, then its strongest and its weakest sectors, each from the left edge. */
-  .sector-trends li {
+  .sector-trends li,
+  .market-rates li {
     grid-template-columns: minmax(0, 1fr);
     font-size: 0.8rem;
   }

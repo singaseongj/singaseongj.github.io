@@ -22,6 +22,8 @@ const RUNTIME_IDS = new Map([
 // publish that writes them. Each entry gives its reason and is checked against the build's list of data files.
 const OPTIONAL_FILES = new Map([
   ['data/market-trends.json', 'Written by fetchStockInfo.js with recommendations.json. Without it the page hides 업종 흐름.'],
+  ['data/market-rates.json', 'Written by fetchMarketRates.js. Without it the page hides 금리·환율·수출.'],
+  ['data/company-facts.json', 'Written by fetchCompanyFacts.js. Without it the picks have no warnings, results or filings.'],
 ]);
 
 const AD_LOADER = 'pagead2.googlesyndication.com/pagead/js/adsbygoogle.js';

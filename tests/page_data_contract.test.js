@@ -1,6 +1,10 @@
 // Contract tests for the committed JSON files that stocks.html reads.
 // Each test lists every violation it finds, so a failure names the exact field to fix.
 // The contract is intentionally not loosened to make a stale file pass.
+//
+// data/market-rates.json and data/company-facts.json are left out on purpose. The publish job runs these tests
+// before it writes new data, so a test on a committed file can stop a publish, and the page can do without these
+// two: it leaves out what it cannot read. src/build.js checks their contract and only warns (tests/build.test.js).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

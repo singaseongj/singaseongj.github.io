@@ -90,6 +90,19 @@ const LIST_TERMS = [
   ['변동성', '최근 60거래일 하루 등락의 표준편차를 1년 기준으로 바꾼 값입니다. 클수록 가격이 크게 오르내립니다.'],
 ];
 
+// What each designation of the Korea Exchange that the page shows means, in the order in which
+// fetchCompanyFacts.js lists them. stocks/rationale.html explains them in the same words.
+export const EXCHANGE_MARKS = new Map([
+  ['정리매매', '상장폐지가 정해져 마지막으로 거래하는 종목'],
+  ['거래정지', '거래소가 매매를 멈춘 종목'],
+  ['관리종목', '상장폐지 기준에 해당할 우려가 있어 거래소가 따로 관리하는 종목'],
+  ['투자주의환기종목', '경영 상태나 투명성에 주의가 필요하다고 거래소가 알리는 코스닥 종목'],
+  ['투자위험종목', '주가가 비정상적으로 급등해 거래소가 경고한 종목(투자경고종목보다 위험이 더 높은 단계)'],
+  ['투자경고종목', '주가가 비정상적으로 급등해 거래소가 경고한 종목'],
+  ['불성실공시법인', '공시 의무를 지키지 않아 지정된 회사'],
+  ['단기과열종목', '단기간에 과열돼 며칠 동안 30분마다 한 번씩만 거래되는 종목'],
+]);
+
 // The pick lists in the current data. The page shows at most LIST_LIMIT picks of a list, highest 매력점수
 // first (src/template.html, TOP_LIMIT). The rules that choose the picks are in LIST_TERMS.
 const PICK_FORMAT = '형식: 이름 (티커) | 섹터 | 매력점수 (네 항목, 각 0~100) | 최근가격 | 1년 전 가격 (1년 변동률, 페이지에는 없는 값) | 수익률과 52주 최고가 대비 | 연환산 변동성, 시가총액, PER(적자인 회사는 "적자"), PBR, 배당수익률 | 단기 급등·거래 자료 1년 미만 표시. 적지 않은 값은 모르는 값입니다. 최근가격의 기준일이나 받은 시각은 목록 제목에 한 번 적었고, 그와 다른 종목만 가격 옆에 적었습니다.';

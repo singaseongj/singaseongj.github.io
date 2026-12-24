@@ -332,8 +332,44 @@
       <p><strong>"—"는 0점이 아니라 모른다는 뜻입니다.</strong> 상장한 지 얼마 안 된 종목처럼 자료가 모자라거나, 자료를 받지 못한 경우에 나옵니다. 가격이나 시가총액을 확인한 종목이 지수의 60%보다 적은 날에는 그 시장의 점수를 매기지 않고, 직전 종목을 점수 없이("—") 보여 주고, 그 사실을 목록 위에 적습니다. PER 자리의 <strong>"적자"</strong>는 이익이 마이너스라 PER이 없다는 뜻입니다.</p>
     </div>
 
+    <!-- The page links to #marks and #rates. What each designation means is said in the same words in EXCHANGE_MARKS
+         of src/chatContext.js, and tests/stocks_page_rationale.test.js compares the two. The New York Fed asks for the
+         English notice at the end wherever its rate data is shown. -->
+    <div class="card" id="beside">
+      <h2>7️⃣ 점수에 넣지 않고 함께 보여 주는 정보</h2>
+      <p>아래 세 가지는 참고로 보여 줄 뿐입니다. 매력점수를 계산하거나 종목을 고르는 데에는 쓰지 않으며, 앞으로의 주가를 예측하지도 않습니다. 자료를 받지 못한 항목은 비워 둡니다.</p>
+      <h3 id="marks">⚠ 한국거래소 지정</h3>
+      <p>한국거래소가 아래 이름으로 지정한 국내 종목에는 ⚠와 함께 그 이름을 적습니다. 지정됐다고 목록에서 빼지는 않습니다.</p>
+      <ul>
+        <li><strong>정리매매</strong>: 상장폐지가 정해져 마지막으로 거래하는 종목</li>
+        <li><strong>거래정지</strong>: 거래소가 매매를 멈춘 종목</li>
+        <li><strong>관리종목</strong>: 상장폐지 기준에 해당할 우려가 있어 거래소가 따로 관리하는 종목</li>
+        <li><strong>투자주의환기종목</strong>: 경영 상태나 투명성에 주의가 필요하다고 거래소가 알리는 코스닥 종목</li>
+        <li><strong>투자위험종목</strong>: 주가가 비정상적으로 급등해 거래소가 경고한 종목(투자경고종목보다 위험이 더 높은 단계)</li>
+        <li><strong>투자경고종목</strong>: 주가가 비정상적으로 급등해 거래소가 경고한 종목</li>
+        <li><strong>불성실공시법인</strong>: 공시 의무를 지키지 않아 지정된 회사</li>
+        <li><strong>단기과열종목</strong>: 단기간에 과열돼 며칠 동안 30분마다 한 번씩만 거래되는 종목</li>
+      </ul>
+      <p>하루만 붙는 투자주의종목과 지정 예고는 적지 않습니다. 자료는 한국투자증권이 거래일 아침마다 새로 올리는 종목정보 파일이며, 그 뒤에 바뀐 지정은 다음 파일부터 보입니다.</p>
+      <h3 id="results">실적과 공시</h3>
+      <ul>
+        <li><strong>실적</strong>은 가장 최근 보고서의 값을 1년 전 같은 기간과 비교한 것입니다. 국내 종목은 영업이익(없으면 순이익)과 부채비율(부채총계 ÷ 자본총계)을, 미국 종목은 매출과 순이익을 적습니다. 은행이나 보험 같은 금융회사는 부채비율과 매출의 뜻이 달라서 적지 않습니다.</li>
+        <li>손실에서 이익으로 바뀌면 <strong>흑자 전환</strong>, 이익에서 손실로 바뀌면 <strong>적자 전환</strong>, 1년 전에도 손실이었으면 <strong>적자 지속</strong>이라고 적습니다.</li>
+        <li><strong>공시</strong>는 유상증자, 소송, 공급계약처럼 주주에게 중요한 종류 가운데 2건까지 골라 날짜와 제목을 적습니다. 좋은 소식인지 나쁜 소식인지는 판단하지 않습니다.</li>
+      </ul>
+      <p>국내 종목은 금융감독원 OpenDART, 미국 종목은 미국 증권거래위원회(SEC) EDGAR의 자료입니다. 실적과 공시에 밑줄이 있으면 눌러서 원문을 볼 수 있습니다.</p>
+      <h3 id="rates">금리·환율·수출</h3>
+      <ul>
+        <li>한국은행 ECOS: 기준금리, 국고채 3년과 10년 금리, 원/달러 환율(오후 3시 30분 종가), 반도체 수출금액지수(1년 전 같은 달과 비교)</li>
+        <li>미국 재무부: 미국 국채 2년과 10년 금리</li>
+        <li>뉴욕 연방준비은행: 미국 기준금리(연방기금 금리의 목표 범위)</li>
+      </ul>
+      <p>실시간 값이 아니라서 날짜를 함께 적습니다. %p(퍼센트포인트)는 금리끼리의 차이를 나타냅니다. 금리가 3.00%에서 3.25%가 되면 0.25%p 오른 것입니다.</p>
+      <p class="small" lang="en">The federal funds target range is taken from the New York Fed's Markets Data API. It is subject to the Terms of Use posted at newyorkfed.org. The New York Fed is not responsible for publication of the data by singaseong.uk, does not sanction or endorse any particular republication, and has no liability for your use.</p>
+    </div>
+
     <div class="card">
-      <h2>7️⃣ 지금 목록의 상위 5개 종목</h2>
+      <h2>8️⃣ 지금 목록의 상위 5개 종목</h2>
       <p class="small">recommendations.json의 안전주와 공격주를 합쳐 매력점수 순으로 정렬한 결과입니다.</p>
       <div id="tables"><p class="muted">불러오는 중…</p></div>
     </div>
