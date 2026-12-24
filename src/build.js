@@ -14,7 +14,7 @@ import { realpathSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { writeKeywordSnapshot } from './keywordCloud.js';
-import { CHAT_CONTEXT_FILE, writeChatContext } from './chatContext.js';
+import { CHAT_CONTEXT_FILE, EXCHANGE_MARKS, writeChatContext } from './chatContext.js';
 import { validateRecommendations as validateRecommendationRules } from '../tools/validate-recs.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -39,6 +39,8 @@ const SOURCES = [
   { file: 'data/market-news.json', validate: validateItemsFile },
   { file: 'data/market-indexes.json', validate: validateMarketIndexes },
   { file: 'data/market-trends.json', validate: validateMarketTrends },
+  { file: 'data/market-rates.json', validate: validateMarketRates },
+  { file: 'data/company-facts.json', validate: validateCompanyFacts },
   { file: 'stocks/fx_rates/fx_rates.json', validate: validateItemsFile },
 ];
 
@@ -280,6 +282,121 @@ function validateMarketTrends(data) {
   if (problems.length) return { error: summarizeProblems(problems) };
   const stale = markets.filter(([, entry]) => entry.stale === true).map(([key]) => key);
   return { detail: `${markets.length} market(s), ${sectorCount} sector(s)${stale.length ? `; stale: ${stale.join(', ')}` : ''}` };
+}
+
+const isNumber = value => typeof value === 'number' && Number.isFinite(value);
+const orNull = check => value => value === null || check(value);
+const NUMBER = [isNumber, 'a finite number'];
+const NUMBER_OR_NULL = [isNumberOrNull, 'a finite number or null'];
+const DAY = [isDay, 'a YYYY-MM-DD date'];
+const DAY_OR_NULL = [orNull(isDay), 'a YYYY-MM-DD date or null'];
+const SOURCE = [isFilledString, 'a non-empty string'];
+const isRange = value => isPlainObject(value) && isNumber(value.low) && isNumber(value.high);
+
+// Contract for data/market-rates.json, which fetchMarketRates.js writes. All eight keys are always there, and one
+// that is not known is null. The page leaves out an item that lacks what its line needs.
+const DAILY_RATE_FIELDS = { value: NUMBER, change: NUMBER_OR_NULL, date: DAY, prevDate: DAY_OR_NULL, source: SOURCE };
+const MARKET_RATES = {
+  krBase: { value: NUMBER, date: DAY, since: DAY_OR_NULL, before: NUMBER_OR_NULL, source: SOURCE },
+  kr3y: DAILY_RATE_FIELDS,
+  kr10y: DAILY_RATE_FIELDS,
+  usdkrw: DAILY_RATE_FIELDS,
+  chipExports: {
+    month: [value => typeof value === 'string' && isDay(`${value}-01`), 'a YYYY-MM month'],
+    value: NUMBER, yearAgo: NUMBER_OR_NULL, changePct: NUMBER_OR_NULL, source: SOURCE,
+  },
+  usTarget: { low: NUMBER, high: NUMBER, date: DAY, since: DAY_OR_NULL, before: [orNull(isRange), 'null or an object with low and high'], source: SOURCE },
+  us2y: DAILY_RATE_FIELDS,
+  us10y: DAILY_RATE_FIELDS,
+};
+
+function validateMarketRates(data) {
+  if (!isPlainObject(data)) return { error: 'expected a JSON object' };
+  const problems = [];
+  if (!isParsableDate(data.lastUpdated)) {
+    problems.push(`lastUpdated must parse as a date, got ${JSON.stringify(data.lastUpdated)}`);
+  }
+  if (!isPlainObject(data.rates)) {
+    problems.push('rates must be an object');
+    return { error: summarizeProblems(problems) };
+  }
+  const unknown = [];
+  for (const [key, fields] of Object.entries(MARKET_RATES)) {
+    const where = `rates.${key}`;
+    if (!Object.hasOwn(data.rates, key)) problems.push(`${where} is missing`);
+    else if (data.rates[key] === null) unknown.push(key);
+    else if (isPlainObject(data.rates[key])) checkFields(data.rates[key], fields, where, problems);
+    else problems.push(`${where} must be an object or null`);
+  }
+  for (const key of Object.keys(data.rates)) {
+    if (!Object.hasOwn(MARKET_RATES, key)) problems.push(`rates.${key} is not a contract key`);
+  }
+  if (problems.length) return { error: summarizeProblems(problems) };
+  const total = Object.keys(MARKET_RATES).length;
+  return { detail: `${total - unknown.length} of ${total} values${unknown.length ? `; not known: ${unknown.join(', ')}` : ''}` };
+}
+
+// Contract for data/company-facts.json, which fetchCompanyFacts.js writes for the picks of both lists. A part that
+// is not known is null, and a US stock has no designations of the Korea Exchange. The page takes links to these two
+// sites only.
+const FILING_URL = [value => typeof value === 'string' && /^https:\/\/(dart\.fss\.or\.kr|www\.sec\.gov)\//.test(value), 'a link to dart.fss.or.kr or www.sec.gov'];
+const RESULT_FIELDS = {
+  start: DAY,
+  end: DAY,
+  months: [value => value === 3 || value === 12, '3 or 12'],
+  currency: [value => typeof value === 'string' && /^[A-Z]{3}$/.test(value), 'a currency code'],
+  ...Object.fromEntries(
+    ['revenue', 'revenueYearAgo', 'operatingIncome', 'operatingIncomeYearAgo', 'netIncome', 'netIncomeYearAgo', 'debtRatio'].map(field => [field, NUMBER_OR_NULL])
+  ),
+  filed: DAY,
+  url: FILING_URL,
+};
+const FILING_FIELDS = { date: DAY, title: [isFilledString, 'a non-empty string'], url: FILING_URL };
+const isKoreanTicker = ticker => /\.K[QS]$/.test(ticker);
+
+function validateCompanyFacts(data) {
+  if (!isPlainObject(data)) return { error: 'expected a JSON object' };
+  const problems = [];
+  checkFields(data, { lastUpdated: [isParsableDate, 'a date'], marksDate: DAY_OR_NULL }, 'the file', problems);
+  const companies = isPlainObject(data.companies) ? Object.entries(data.companies) : [];
+  if (!companies.length) problems.push('companies must be an object with at least one company');
+  const count = { warned: 0, unknown: 0, results: 0, filings: 0 };
+  for (const [ticker, company] of companies) {
+    const where = `companies[${JSON.stringify(ticker)}]`;
+    if (!isPlainObject(company)) {
+      problems.push(`${where} must be an object`);
+      continue;
+    }
+    const { marks, results, filings } = company;
+    if (Array.isArray(marks) && isKoreanTicker(ticker)) {
+      const other = marks.find(mark => !EXCHANGE_MARKS.has(mark));
+      if (other !== undefined) problems.push(`${where}.marks has ${JSON.stringify(other)}, which is not a designation of the page`);
+      if (!isDay(data.marksDate)) problems.push(`${where}.marks is known, but the file has no marksDate`);
+      if (marks.length) count.warned += 1;
+    } else if (marks !== null) {
+      problems.push(`${where}.marks must be ${isKoreanTicker(ticker) ? 'an array or null' : 'null for a US stock'}`);
+    } else if (isKoreanTicker(ticker)) {
+      count.unknown += 1;
+    }
+    if (isPlainObject(results)) {
+      checkFields(results, RESULT_FIELDS, `${where}.results`, problems);
+      count.results += 1;
+    } else if (results !== null) {
+      problems.push(`${where}.results must be an object or null`);
+    }
+    if (Array.isArray(filings)) {
+      filings.forEach((filing, i) => {
+        if (isPlainObject(filing)) checkFields(filing, FILING_FIELDS, `${where}.filings[${i}]`, problems);
+        else problems.push(`${where}.filings[${i}] must be an object`);
+      });
+      if (filings.length) count.filings += 1;
+    } else if (filings !== null) {
+      problems.push(`${where}.filings must be an array or null`);
+    }
+  }
+  if (problems.length) return { error: summarizeProblems(problems) };
+  const warnings = `${count.warned} with an exchange warning${count.unknown ? ` (not known for ${count.unknown})` : ''}`;
+  return { detail: `${companies.length} companies, ${warnings}, ${count.results} with results, ${count.filings} with filings` };
 }
 
 function validateKeywordSnapshot(data) {

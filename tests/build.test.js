@@ -178,6 +178,39 @@ function marketTrendsFixture() {
   };
 }
 
+// A market-rates.json that satisfies the contract: the US values are known, and of the Korean ones only two.
+function marketRatesFixture() {
+  const daily = (value, change, source) => ({ value, change, date: '2026-12-23', prevDate: '2026-12-22', source });
+  return {
+    lastUpdated: '2026-12-24T17:05:12+09:00',
+    rates: {
+      krBase: { value: 3.25, date: '2026-12-22', since: '2026-10-16', before: 3, source: 'ecos' },
+      kr3y: null, kr10y: null, usdkrw: null,
+      chipExports: { month: '2026-11', value: 765.8, yearAgo: 206.7, changePct: 270.49, source: 'ecos' },
+      usTarget: { low: 4, high: 4.25, date: '2026-12-22', since: '2026-10-29', before: { low: 4.25, high: 4.5 }, source: 'nyfed' },
+      us2y: daily(4.86, 0.01, 'treasury'), us10y: daily(5.03, null, 'treasury'),
+    },
+  };
+}
+
+// A company-facts.json that satisfies the contract: a Korean stock with everything, one whose designations could not
+// be read, and a US stock.
+function companyFactsFixture() {
+  const results = (fields) => ({
+    start: '2026-07-01', end: '2026-09-30', months: 3, currency: 'KRW', revenue: null, revenueYearAgo: null, operatingIncome: -3.2e9, operatingIncomeYearAgo: -5.1e9,
+    netIncome: -2.9e9, netIncomeYearAgo: null, debtRatio: 62.4, filed: '2026-11-13', url: 'https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261113000123', ...fields,
+  });
+  return {
+    lastUpdated: '2026-12-24T17:05:12+09:00',
+    marksDate: '2026-12-24',
+    companies: {
+      '140410.KQ': { marks: ['투자주의환기종목'], results: results(), filings: [{ date: '2026-12-22', title: '유상증자결정', url: 'https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261222000456' }] },
+      '028050.KS': { marks: null, results: null, filings: [] },
+      NVDA: { marks: null, results: results({ currency: 'USD', debtRatio: null, url: 'https://www.sec.gov/Archives/edgar/data/1045810/x.htm' }), filings: null },
+    },
+  };
+}
+
 // Populate a temporary project with the build inputs, run fn(root), then remove it.
 // The copy holds src/ (with a stub template), tools/ and package.json (ESM needs "type": "module").
 // `files` maps a path under the root to its contents.
@@ -364,6 +397,44 @@ test('market-trends.json is optional: the build reports it when it is valid, and
   assert.match(await line(trends => { trends.markets.KOSPI.sectors[1].ret20 = '4.0'; }), /invalid - markets\["KOSPI"\]\.sectors\[1\]\.ret20 must be a finite number or null/);
   assert.match(await line(trends => { trends.markets.KOSPI.sectors[2].name = ' '; }), /invalid - markets\["KOSPI"\]\.sectors\[2\]\.name must be a non-empty string/);
   assert.match(await line(trends => { trends.markets.KOSPI.stale = 'yes'; }), /invalid - markets\["KOSPI"\]\.stale must be true or false/);
+});
+
+test('market-rates.json is optional: the build says what it knows, and only warns when it is missing or breaks its contract', async () => {
+  const rel = 'data/market-rates.json';
+  assert.equal(await sourceLine(rel, marketRatesFixture()), '[build] data/market-rates.json: ok - 5 of 8 values; not known: kr3y, kr10y, usdkrw');
+  assert.equal(await sourceLine(rel, null), '[build] warning: data/market-rates.json: missing - file not found');
+  const line = async (change) => {
+    const file = marketRatesFixture();
+    change(file.rates, file);
+    return sourceLine(rel, file);
+  };
+  const shape = await line((rates, file) => { file.lastUpdated = 'today'; delete rates.kr3y; rates.kr10y = 3.66; });
+  assert.match(shape, /^\[build\] warning: .*invalid - lastUpdated must parse as a date, got "today"; rates\.kr3y is missing; rates\.kr10y must be an object or null$/);
+  const values = await line((rates) => { rates.krBase.value = '3.25'; rates.chipExports.month = '2026-13'; rates.usTarget.before = { low: 4.25 }; });
+  assert.match(values, /rates\.krBase\.value must be a finite number, got "3\.25"; rates\.chipExports\.month must be a YYYY-MM month, got "2026-13"; rates\.usTarget\.before must be null or an object with low and high/);
+  const fields = await line((rates) => { rates.us2y.date = '20261223'; delete rates.us10y.prevDate; rates.euribor = null; });
+  assert.match(fields, /rates\.us2y\.date must be a YYYY-MM-DD date, got "20261223"; rates\.us10y\.prevDate is missing; rates\.euribor is not a contract key/);
+  assert.match(await sourceLine(rel, { lastUpdated: '2026-12-24T17:05:12+09:00', rates: [] }), /invalid - rates must be an object/);
+});
+
+test('company-facts.json is optional: the build counts what it holds, and only warns when it is missing or breaks its contract', async () => {
+  const rel = 'data/company-facts.json';
+  assert.equal(await sourceLine(rel, companyFactsFixture()), '[build] data/company-facts.json: ok - 3 companies, 1 with an exchange warning (not known for 1), 2 with results, 1 with filings');
+  assert.equal(await sourceLine(rel, null), '[build] warning: data/company-facts.json: missing - file not found');
+  const line = async (change) => {
+    const file = companyFactsFixture();
+    change(file.companies, file);
+    return sourceLine(rel, file);
+  };
+  assert.match(await line((companies, file) => { file.companies = {}; }), /^\[build\] warning: .*invalid - companies must be an object with at least one company$/);
+  // A name that the page cannot explain, a warning without its day, and one for a US stock.
+  assert.match(await line((companies) => { companies['140410.KQ'].marks = ['투자주의종목']; }), /companies\["140410\.KQ"\]\.marks has "투자주의종목", which is not a designation of the page/);
+  assert.match(await line((companies, file) => { file.marksDate = null; }), /companies\["140410\.KQ"\]\.marks is known, but the file has no marksDate/);
+  assert.match(await line((companies) => { companies.NVDA.marks = []; }), /companies\["NVDA"\]\.marks must be null for a US stock/);
+  const results = await line((companies) => { Object.assign(companies['140410.KQ'].results, { months: 6, netIncome: '1', url: 'https://example.com/x' }); });
+  assert.match(results, /\.results\.months must be 3 or 12, got 6; .*\.results\.netIncome must be a finite number or null, got "1"; .*\.results\.url must be a link to dart\.fss\.or\.kr or www\.sec\.gov/);
+  const filings = await line((companies) => { companies['140410.KQ'].filings[0].title = ' '; companies['028050.KS'].filings = undefined; companies.NVDA.results = undefined; });
+  assert.match(filings, /\.filings\[0\]\.title must be a non-empty string, got " "; companies\["028050\.KS"\]\.filings must be an array or null; companies\["NVDA"\]\.results must be an object or null/);
 });
 
 async function sha256OrNull(file) {

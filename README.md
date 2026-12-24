@@ -9,10 +9,11 @@ The site is served at singaseong.uk. The project is called `stocks`.
 `stocks.html` shows these sections, in page order:
 
 - **주요 지수** (market indexes): KOSPI, KOSDAQ, S&P 500 and NASDAQ 100 with the daily change, the 20-day change and the distance from the 52-week high, from `data/market-indexes.json`.
+- **금리·환율·수출** (rates, the won and exports), between the indexes and the sector moves: the policy rate, the 3-year and 10-year government bond yields, the won and the growth of chip exports for Korea, and the target range, the 2-year and the 10-year yields for the US, from `data/market-rates.json`. What is not known is left out.
 - **업종 흐름** (sector moves), under the indexes: for each market the three strongest and the three weakest sectors of the last 20 sessions, from `data/market-trends.json`. It is hidden when the file is missing.
 - **최신 마켓 뉴스** (latest market news), from `data/market-news.json`.
 - **오늘의 키워드** (today's keywords): a Korean keyword cloud, from `keyword.json`.
-- **포트폴리오 추천** (portfolio recommendations): for each market, the picks of **안전주** (safe) and **공격주** (aggressive) by score, from `recommendations.json`. A small line under each pick gives the four parts of its score (추세, 가치, 안정성, 관심도), its 20-day change, its distance from the 52-week high and its PER, or 적자 for a company that makes a loss.
+- **포트폴리오 추천** (portfolio recommendations): for each market, the picks of **안전주** (safe) and **공격주** (aggressive) by score, from `recommendations.json`. A small line under each pick gives the four parts of its score (추세, 가치, 안정성, 관심도), its 20-day change, its distance from the 52-week high and its PER, or 적자 for a company that makes a loss. A pick that the Korea Exchange has marked, for example as 투자주의환기종목, has a warning line; it stays in the list. Another line gives the latest results and filings with links to the originals. These lines come from `data/company-facts.json`.
 - **AI 선정 트렌드 추천** (AI-selected trend picks), from `aiselected.json`: 10 Korean and 10 US companies that an AI model chooses from the leaders of the measured markets; when it names fewer than 10 of a side, the next leaders fill the list. The reason shown for each is a line of its measured figures, not a text of the model. The list shows its own update time.
 - **AI 도우미** (AI assistant): a chat panel that analyses the page's picks and data and answers with direct recommendations. Questions go to `POST /stocks/api/chat` on singaseong.uk, a route of the `singaseong-chat` Cloudflare Worker, which holds the OpenAI key and reads `data/chat-context.md`. Visitors need no key, 100 questions a day are allowed per internet connection (IPv4 address or IPv6 /64), and the page stores nothing. It works only at `https://singaseong.uk` and `https://www.singaseong.uk`.
 - A **환율** (FX) ticker, from `stocks/fx_rates/fx_rates.json`. Its S&P 500 and KOSPI values are those of `data/market-indexes.json`, and are left out when that file is not loaded.
@@ -42,6 +43,8 @@ The table lists each data file that the build or a page reads, the script that p
 | `keyword.json` | `node src/build.js`, from `data/tags.json` | `stock-recs.yml` | `stocks.html` |
 | `data/market-news.json` | `node fetchNews.js` | `stock-recs.yml` | `stocks.html` |
 | `data/market-indexes.json` | `node fetchMarketIndexes.js` | `stock-recs.yml` | `stocks.html` |
+| `data/market-rates.json` | `node fetchMarketRates.js` (Korean part: `ECOS_API_KEY`) | `stock-recs.yml` | `stocks.html`, `src/build.js` (chat context) |
+| `data/company-facts.json` | `node fetchCompanyFacts.js` (results and filings: `DART_API_KEY`, `SEC_CONTACT`) | `stock-recs.yml` | `stocks.html`, `src/build.js` (chat context) |
 | `stocks/fx_rates/fx_rates.json` | `node fetchFxRates.js` | `stock-recs.yml` | `stocks.html` |
 | `stocks/fx_rates/fx_history*.json` | `node fetchFxRates.js` | `stock-recs.yml` | `stocks/fx_rates/index.html` |
 | `summary.json`, `summary.md` | `node summarize-news.js` | `stock-recs.yml` | `stocks/index.html` (`summary.json`) |

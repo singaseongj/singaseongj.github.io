@@ -142,6 +142,11 @@
     </div>
     <noscript><p class="empty">자바스크립트를 활성화하면 지수 정보가 표시됩니다.</p></noscript>
     <p id="marketError" class="error" role="alert" hidden></p>
+    <div id="marketRates" class="sector-trends market-rates" hidden>
+      <h3 id="marketRatesTitle">금리·환율·수출</h3>
+      <ul id="marketRatesList" aria-labelledby="marketRatesTitle"></ul>
+      <p class="sector-note"><span id="marketRatesNote"></span> <a href="stocks/rationale.html#rates" data-i18n="ratesLink">자료 설명 보기</a></p>
+    </div>
     <div id="sectorTrends" class="sector-trends" hidden>
       <h3 id="sectorTrendsTitle" data-i18n="sectorTrends">업종 흐름 (최근 20일)</h3>
       <ul id="sectorTrendsList" aria-labelledby="sectorTrendsTitle"></ul>
@@ -170,6 +175,8 @@
     <h2 id="portfolioRecsTitle" data-i18n="portfolioRecs">포트폴리오 추천</h2>
     <p class="score-scale"><span data-i18n="scoreNote">종목 옆 숫자는 매력점수(80~100점, 중간은 90점쯤) / 최근가격 / 1년 전 가격입니다. 작은 줄의 추세(최근 오른 정도), 가치(이익·자산에 비해 싼 정도), 안정성(덜 출렁이는 정도와 회사 크기), 관심도(평소보다 늘어난 거래)는 같은 지수 안에서 비교한 0~100점입니다. 20일은 최근 20거래일 등락률이고, 52주 최고가는 종가 기준입니다. 점수는 앞으로의 수익을 예측하지 않습니다.</span> <a href="stocks/rationale.html" data-i18n="formulaLink">계산식 보기</a></p>
     <p class="pick-note" data-i18n="pickNote">안전주는 큰 회사 가운데 최근 급등한 종목, 거래 자료가 1년이 안 되는 종목, 그 시장에서 가장 크게 출렁이는 4분의 1, 52주 최고가(종가 기준)보다 60% 넘게 떨어진 종목을 빼고 고릅니다. 공격주는 나머지 종목 중 추세가 50 이상이고 시장 중간보다 크게 움직이는 종목부터 고릅니다. 안전주도 손실이 날 수 있고, 특히 KOSDAQ 안전주는 크게 출렁일 수 있습니다.</p>
+    <p id="marksNote" class="pick-note" hidden><span id="marksNoteText"></span> <a href="stocks/rationale.html#marks" data-i18n="marksLink">지정의 뜻 보기</a></p>
+    <p id="factsNote" class="pick-note" hidden></p>
     <div id="loading" class="loading" role="status" hidden>
       <span class="visually-hidden" data-i18n="recsLoading">추천 종목을 불러오는 중입니다.</span>
       <ul class="skeleton" aria-hidden="true"><li></li><li></li><li></li></ul>
@@ -280,6 +287,24 @@
         staleValue: '(이전 값)',
         priceUnavailable: '데이터 없음',
         fromHigh: '52주 최고가 대비 {value}',
+        ratesTitleRate: '금리',
+        ratesTitleWon: '환율',
+        ratesTitleExports: '수출',
+        ratesKorea: '한국',
+        ratesUs: '미국',
+        rateBase: '기준금리 {value}%',
+        rateKr3y: '국고채 3년 {value}%',
+        rateKr10y: '국고채 10년 {value}%',
+        rateWon: '원/달러 종가 {value}원',
+        rateChips: '{month}월 반도체 수출 1년 전보다 {value}',
+        rateUs2y: '국채 2년 {value}%',
+        rateUs10y: '국채 10년 {value}%',
+        ratesChangeNote: '괄호 안의 +와 −는 전 거래일과의 차이입니다.',
+        ratesSourceNote: '출처: {sources}.',
+        sourceEcos: '한국은행 ECOS',
+        sourceTreasury: '미국 재무부',
+        sourceNyfed: '뉴욕 연방준비은행',
+        ratesLink: '자료 설명 보기',
         sectorTrends: '업종 흐름 (최근 20일)',
         sectorTrendsNote: '숫자는 업종에 속한 지수 종목들의 20거래일 등락률 중간값입니다.',
         sectorTop: '상위',
@@ -303,6 +328,38 @@
         scoreNote: '종목 옆 숫자는 매력점수(80~100점, 중간은 90점쯤) / 최근가격 / 1년 전 가격입니다. 작은 줄의 추세(최근 오른 정도), 가치(이익·자산에 비해 싼 정도), 안정성(덜 출렁이는 정도와 회사 크기), 관심도(평소보다 늘어난 거래)는 같은 지수 안에서 비교한 0~100점입니다. 20일은 최근 20거래일 등락률이고, 52주 최고가는 종가 기준입니다. 점수는 앞으로의 수익을 예측하지 않습니다.',
         formulaLink: '계산식 보기',
         pickNote: '안전주는 큰 회사 가운데 최근 급등한 종목, 거래 자료가 1년이 안 되는 종목, 그 시장에서 가장 크게 출렁이는 4분의 1, 52주 최고가(종가 기준)보다 60% 넘게 떨어진 종목을 빼고 고릅니다. 공격주는 나머지 종목 중 추세가 50 이상이고 시장 중간보다 크게 움직이는 종목부터 고릅니다. 안전주도 손실이 날 수 있고, 특히 KOSDAQ 안전주는 크게 출렁일 수 있습니다.',
+        exchangeMarks: '한국거래소 지정: {marks}',
+        marksNote: '{sign}는 한국거래소가 경고로 지정했거나 거래를 멈춘 종목입니다{day}. 점수와 순위에는 반영하지 않으며, 이 때문에 목록에서 빼지도 않습니다.',
+        marksDay: '({day} 기준)',
+        marksSignLabel: '경고 표시',
+        marksSomeUnknown: '일부 종목({names})은 지정 여부를 확인하지 못했습니다.',
+        marksMore: '{names} 외 {n}개',
+        marksUnknown: '이번에는 한국거래소의 경고 지정을 확인하지 못했습니다.',
+        marksLink: '지정의 뜻 보기',
+        periodQuarter: '{from}~{month}월',
+        periodYear: '{year}년 한 해',
+        periodYearTo: '{year}년 {month}월까지 1년',
+        periodEnd: '{month}월 말',
+        revenue: '매출 {value}',
+        operatingIncome: '영업이익 {value}',
+        operatingLoss: '영업손실 {value}',
+        netIncome: '순이익 {value}',
+        netLoss: '순손실 {value}',
+        debtRatio: '부채비율 {value}%',
+        yearChange: '(1년 전보다 {value})',
+        yearMultiple: '(1년 전의 {value}배)',
+        turnedProfit: '(흑자 전환)',
+        turnedLoss: '(적자 전환)',
+        stillLoss: '(적자 지속)',
+        filings: '공시',
+        resultsNote: '실적은 가장 최근 보고서의 값을 1년 전 같은 기간과 비교한 것입니다.',
+        factsSourceNote: '{what}의 출처는 {sources}입니다.',
+        factsResults: '실적',
+        factsFilings: '공시',
+        factsBoth: '실적과 공시',
+        sourceDart: '금융감독원 OpenDART',
+        sourceSec: '미국 SEC EDGAR',
+        sourceBoth: '{first}와 {second}',
         priceDayNote: '최근가격 기준일: {day}',
         returnsDayNote: '등락률 기준일: {day}',
         notByRules: '위 기준으로 새로 고르고 점수를 매긴 목록이 아니라, 이전 목록이나 임시 목록입니다.',
@@ -357,6 +414,33 @@
       ['attention', 'factorAttention']
     ];
     const FLAG_TEXTS = [['hot', 'flagHot'], ['new', 'flagNew']];
+    // The lines of 금리·환율·수출: their label, then each item as [key in data/market-rates.json, text, word of the
+    // title, decimals, unit of its change since the session before]. A policy rate has no such change.
+    const RATE_LINES = [
+      ['ratesKorea', [
+        ['krBase', 'rateBase', 'ratesTitleRate', 2],
+        ['kr3y', 'rateKr3y', 'ratesTitleRate', 2, '%p'],
+        ['kr10y', 'rateKr10y', 'ratesTitleRate', 2, '%p'],
+        ['usdkrw', 'rateWon', 'ratesTitleWon', 1, '원'],
+        ['chipExports', 'rateChips', 'ratesTitleExports', 1]
+      ]],
+      ['ratesUs', [
+        ['usTarget', 'rateBase', 'ratesTitleRate', 2],
+        ['us2y', 'rateUs2y', 'ratesTitleRate', 2, '%p'],
+        ['us10y', 'rateUs10y', 'ratesTitleRate', 2, '%p']
+      ]]
+    ];
+    const RATE_TITLES = ['ratesTitleRate', 'ratesTitleWon', 'ratesTitleExports'];
+    const RATE_SOURCES = [['ecos', 'sourceEcos'], ['treasury', 'sourceTreasury'], ['nyfed', 'sourceNyfed']];
+    const DAY_MS = 24 * 60 * 60 * 1000;
+    // The sites of the original reports and filings. A link to any other place is not taken from the data.
+    const FILING_HOSTS = ['dart.fss.or.kr', 'www.sec.gov'];
+    const FILINGS_LIMIT = 2;
+    // The markets of the AI list whose codes get a suffix in data/company-facts.json, as in recommendations.json.
+    const TICKER_SUFFIXES = new Map([['KOSPI', '.KS'], ['KOSDAQ', '.KQ']]);
+    const CURRENCY_UNITS = new Map([['KRW', '원'], ['USD', '달러']]);
+    // The text form of the sign, so that a phone shows it in the colour of the line and not as a picture.
+    const WARNING_SIGN = '⚠\uFE0E';
     // Korean names of the US sectors (GICS), for 업종 흐름 and the pick rows. The last three are other names of
     // the same sectors, from files of before December 2026. A name that is not listed (a Korean industry, for
     // example) is shown as the file has it. src/chatContext.js reads this list too.
@@ -377,8 +461,9 @@
       ['Basic Materials', '소재']
     ]);
     const RECS_CACHE_KEY = 'recommendations';
+    const AI_KOREAN_CATEGORY = 'korean_market';
     const AI_CATEGORY_LABELS = new Map([
-      ['korean_market', '국내 증시'],
+      [AI_KOREAN_CATEGORY, '국내 증시'],
       ['new_york_market', '미국 증시']
     ]);
     const FULL_NAME_MAP = {
@@ -397,9 +482,11 @@
     let isRefreshing = false;
     let aiReasonPopoverSeq = 0;
     let shownPickLists = ''; // HTML of the pick lists on screen
+    let shownAiLists = ''; // HTML of the AI lists on screen
     // Data the page has loaded and shown, or null when nothing valid is on screen. The data-time header reads the
-    // first three. The notes of the pick lists read trends, and the ticker reads indexes and fx.
-    const loadedPageData = { recommendations: null, indexes: null, news: null, trends: null, fx: null };
+    // first three. The notes of the pick lists read trends, and the ticker reads indexes and fx. The rows of both
+    // lists of picks read facts, and the notes above them read recommendations, ai and facts.
+    const loadedPageData = { recommendations: null, indexes: null, news: null, trends: null, fx: null, ai: null, facts: null };
 
     // ---------- Helpers: escaping, validation, formatting ----------
 
@@ -452,18 +539,37 @@
       return rounded > 0 ? `+${text}%` : `${text}%`;
     }
 
-    // Signed percentage with one decimal for the small lines, e.g. "+10.1%" or "−3.1%". Input is a percent value.
-    function formatShortPercent(value) {
+    // Signed number for the small lines, e.g. "+0.01%p" or "−4.3원", or null. Without a sign when it rounds to zero.
+    function formatSmallChange(value, digits, unit) {
       if (typeof value !== 'number' || !Number.isFinite(value)) return null;
-      const rounded = Math.round(value * 10) / 10;
-      const text = `${formatFixed(Math.abs(rounded), 'ko-KR', 1)}%`;
+      const factor = 10 ** digits;
+      const rounded = Math.round(value * factor) / factor;
+      const text = `${formatFixed(Math.abs(rounded), 'ko-KR', digits)}${unit}`;
       if (rounded > 0) return `+${text}`;
       return rounded < 0 ? `−${text}` : text;
+    }
+
+    // Signed percentage with one decimal for the small lines, e.g. "+10.1%" or "−3.1%". Input is a percent value.
+    function formatShortPercent(value) {
+      return formatSmallChange(value, 1, '%');
     }
 
     // A small line from its texts, as HTML. Each text stays whole, so the line can only break after a mark.
     function buildSmallLine(texts, mark = ' ·') {
       return texts.map((text, i) => `<span class="nowrap">${escapeHtml(text)}${i < texts.length - 1 ? mark : ''}</span>`).join(' ');
+    }
+
+    // A line from longer parts, which are HTML. A part goes to the next line as a whole with its mark, and wraps
+    // inside only when it is wider than the line.
+    function joinWhole(parts) {
+      return parts.map((part, i) => `<span class="whole">${part}${i < parts.length - 1 ? '&nbsp;·' : ''}</span>`).join(' ');
+    }
+
+    // Milliseconds since the epoch of a calendar date ("2026-12-23"), or null for anything else.
+    function dayMs(value) {
+      const text = cleanText(value);
+      const ms = /^\d{4}-\d{2}-\d{2}$/.test(text) ? Date.parse(`${text}T00:00:00Z`) : NaN;
+      return Number.isFinite(ms) ? ms : null;
     }
 
     function formatDateTime(value, locale) {
@@ -551,7 +657,7 @@
       const { signal, cleanup } = createTimeoutSignal(timeoutMs);
       try {
         const res = await fetch(url, { cache: 'no-store', signal });
-        if (!res.ok) throw new Error(`HTTP ${res.status} (${url})`);
+        if (!res.ok) throw Object.assign(new Error(`HTTP ${res.status} (${url})`), { status: res.status });
         return await res.json();
       } finally {
         cleanup();
@@ -755,6 +861,77 @@
         setMessage(document.getElementById('marketError'), copy.marketDataError);
         renderFxTicker();
       }
+    }
+
+    // ---------- 금리·환율·수출 (data/market-rates.json) ----------
+
+    // One item as { text, change, day, isPolicy, source, topic }, or null when it is not known. `change` is '' when the
+    // change since the session before is not known, and `day` is '' for the exports, which are of a month.
+    function readRate(item, [key, text, topic, digits, unit]) {
+      if (!isPlainObject(item)) return null;
+      const source = cleanText(item.source);
+      if (key === 'chipExports') {
+        const month = /^\d{4}-(\d{2})$/.exec(cleanText(item.month));
+        const value = formatSmallChange(item.changePct, digits, '%');
+        if (!month || value === null) return null;
+        return { text: formatTemplate(copy[text], { month: Number(month[1]), value }), change: '', day: '', source, topic };
+      }
+      const day = cleanText(item.date);
+      // The US policy rate is a range.
+      const values = (key === 'usTarget' ? [item.low, item.high] : [item.value]).map(value => formatFixed(value, 'ko-KR', digits));
+      if (dayMs(day) === null || values.includes(null)) return null;
+      const change = unit ? formatSmallChange(item.change, digits, unit) ?? '' : '';
+      return { text: formatTemplate(copy[text], { value: values.join('~') }), change, day, isPolicy: !unit, source, topic };
+    }
+
+    // One country: its name with the day of its newest value, then its items. An item that is more than a week older
+    // than that day has its own day in the brackets. A policy rate has it as soon as it is older at all: its sources
+    // are a day or two behind the bond yields, and on the day of a rate decision the old rate would be under the new date.
+    function buildRateLineHtml({ label, items }) {
+      const newest = items.reduce((day, item) => (item.day > day ? item.day : day), '');
+      const parts = items.map(item => {
+        const old = item.day && dayMs(newest) - dayMs(item.day) > (item.isPolicy ? 0 : 7 * DAY_MS);
+        const tone = item.change.startsWith('+') ? 'positive' : item.change.startsWith('−') ? 'negative' : '';
+        const change = tone ? `<span class="${tone}">${escapeHtml(item.change)}</span>` : escapeHtml(item.change);
+        const inside = [change, old ? escapeHtml(formatSessionDay(item.day)) : ''].filter(Boolean).join(', ');
+        return `${escapeHtml(item.text)}${inside ? `(${inside})` : ''}`;
+      });
+      const dayHtml = newest ? ` <span class="sector-day">${escapeHtml(formatTemplate(copy.sectorDay, { day: formatSessionDay(newest) }))}</span>` : '';
+      return `<li><span class="sector-market"><strong>${escapeHtml(copy[label])}</strong>${dayHtml}</span> <span class="sector-side">${joinWhole(parts)}</span></li>`;
+    }
+
+    // Shows the block when at least one item is known, and hides it otherwise. Its title and its note name only what
+    // is on screen.
+    function renderMarketRates(data) {
+      const box = document.getElementById('marketRates');
+      const list = document.getElementById('marketRatesList');
+      const title = document.getElementById('marketRatesTitle');
+      const note = document.getElementById('marketRatesNote');
+      if (!box || !list || !title || !note) return;
+      const rates = isPlainObject(data) && isPlainObject(data.rates) ? data.rates : {};
+      const lines = RATE_LINES
+        .map(([label, items]) => ({ label, items: items.map(item => readRate(rates[item[0]], item)).filter(Boolean) }))
+        .filter(line => line.items.length);
+      const shown = lines.flatMap(line => line.items);
+      list.innerHTML = lines.map(buildRateLineHtml).join('');
+      title.textContent = RATE_TITLES.filter(topic => shown.some(item => item.topic === topic)).map(topic => copy[topic]).join('·');
+      const sources = RATE_SOURCES.filter(([source]) => shown.some(item => item.source === source)).map(([, text]) => copy[text]);
+      note.textContent = [
+        shown.some(item => item.change) ? copy.ratesChangeNote : '',
+        sources.length ? formatTemplate(copy.ratesSourceNote, { sources: sources.join(', ') }) : ''
+      ].filter(Boolean).join(' ');
+      box.hidden = !lines.length;
+    }
+
+    // The file is optional: when it is missing or invalid, the block stays hidden and no error is shown.
+    async function loadMarketRates() {
+      let data = null;
+      try {
+        data = await fetchJson(`data/market-rates.json?_=${Date.now()}`);
+      } catch (err) {
+        console.warn('Unable to load market-rates.json', err);
+      }
+      renderMarketRates(data);
     }
 
     // ---------- 업종 흐름 (data/market-trends.json) ----------
@@ -964,7 +1141,246 @@
       renderKeywordBox();
     }
 
+    // ---------- Exchange warnings, results and filings of the picks (data/company-facts.json) ----------
+
+    // What the file says of a company, or null. The key is the ticker as recommendations.json writes it.
+    function factsOf(key) {
+      const companies = isPlainObject(loadedPageData.facts) ? loadedPageData.facts.companies : null;
+      if (!isPlainObject(companies) || !Object.prototype.hasOwnProperty.call(companies, key)) return null;
+      return isPlainObject(companies[key]) ? companies[key] : null;
+    }
+
+    // The key of a pick of the AI list, which has the code and the market apart.
+    function aiFactsKey(item) {
+      return `${String(item.ticker ?? '').trim()}${TICKER_SUFFIXES.get(cleanText(item.exchange)) ?? ''}`;
+    }
+
+    // What the Korea Exchange has designated a Korean stock as: [] for nothing, and null when it is not known.
+    function marksOf(key) {
+      const marks = isKRTicker(key) ? factsOf(key)?.marks : null;
+      return Array.isArray(marks) && marks.every(mark => cleanText(mark)) ? marks.map(cleanText) : null;
+    }
+
+    // The warning line of a pick, or ''. A screen reader reads the words without the sign.
+    function buildMarksHtml(key) {
+      const marks = marksOf(key);
+      if (!marks || !marks.length) return '';
+      const text = formatTemplate(copy.exchangeMarks, { marks: marks.join(', ') });
+      return `<span class="pick-warning"><span><span aria-hidden="true">${WARNING_SIGN}</span> ${escapeHtml(text)}</span></span>`;
+    }
+
+    // The first and the last month of a result with the year of the last, or null. A company can end its quarter some
+    // days before or after the end of a month, so the days half a month inside the period name its months: 27 July
+    // to 25 October is August to October.
+    function resultMonths({ start, end }) {
+      if (dayMs(start) === null || dayMs(end) === null || dayMs(start) >= dayMs(end)) return null;
+      const first = new Date(dayMs(start) + 15 * DAY_MS);
+      const last = new Date(dayMs(end) - 15 * DAY_MS);
+      return { from: first.getUTCMonth() + 1, month: last.getUTCMonth() + 1, year: last.getUTCFullYear() };
+    }
+
+    // The time that a result covers: "7~9월" for a quarter, "2026년 9월까지 1년" or "2026년 한 해" for a year, or '' for
+    // anything else.
+    function formatPeriod(results) {
+      const months = resultMonths(results);
+      if (!months || ![3, 12].includes(results.months)) return '';
+      if (results.months === 3) return formatTemplate(copy.periodQuarter, months);
+      return formatTemplate(months.month === 12 ? copy.periodYear : copy.periodYearTo, months);
+    }
+
+    // An amount of 0 or more: "1.8조 원", "1,158억 달러", "3.2억 원" below 10억 and "5,000만 원" below 1억. The unit is
+    // chosen for the rounded amount, so that 9,999.6억 is 1.0조. An unusual currency has its code.
+    function formatAmount(value, currency) {
+      const unit = CURRENCY_UNITS.get(currency) ?? ` ${currency}`;
+      const inUnits = (size, name, digits) => `${formatFixed(value / size, 'ko-KR', digits)}${name} ${unit.trim()}`;
+      if (Math.round(value / 1e8) >= 10000) return inUnits(1e12, '조', 1);
+      if (Math.round(value / 1e7) >= 100) return inUnits(1e8, '억', 0);
+      if (Math.round(value / 1e4) >= 10000) return inUnits(1e8, '억', 1);
+      return value >= 1e4 ? inUnits(1e4, '만', 0) : `${formatFixed(value, 'ko-KR', 0)}${unit}`;
+    }
+
+    // What became of an amount since the same time a year before, in brackets, or ''. A percentage says nothing when
+    // one of the two is a loss, so the turn is named instead. canLose is false for revenue.
+    function describeYearChange(now, before, canLose) {
+      if (typeof before !== 'number' || !Number.isFinite(before)) return '';
+      if (before > 0 && now >= 0) {
+        const times = now / before;
+        return times > 11
+          ? formatTemplate(copy.yearMultiple, { value: formatFixed(times, 'ko-KR', 1) })
+          : formatTemplate(copy.yearChange, { value: formatShortPercent((times - 1) * 100) });
+      }
+      if (!canLose) return '';
+      if (before > 0) return copy.turnedLoss;
+      if (before < 0 && now !== 0) return now > 0 ? copy.turnedProfit : copy.stillLoss;
+      return '';
+    }
+
+    // One amount of a result as { text, change }, or null when it is not known. A loss has a name of its own.
+    function describeResult(results, field, text, lossText) {
+      const now = results[field];
+      if (typeof now !== 'number' || !Number.isFinite(now)) return null;
+      const amount = formatAmount(Math.abs(now), results.currency);
+      const isLoss = now < 0 && Boolean(lossText);
+      return {
+        text: formatTemplate(copy[isLoss ? lossText : text], { value: now < 0 && !isLoss ? `−${amount}` : amount }),
+        change: describeYearChange(now, results[`${field}YearAgo`], Boolean(lossText))
+      };
+    }
+
+    // The address of an original report or filing, or null for any other address.
+    function filingUrl(value) {
+      const url = safeUrl(value);
+      if (!url) return null;
+      const { protocol, host } = new URL(url);
+      return protocol === 'https:' && FILING_HOSTS.includes(host) ? url : null;
+    }
+
+    function linkToFiling(url, html) {
+      const href = filingUrl(url);
+      return href ? `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">${html}</a>` : html;
+    }
+
+    // The debt ratio as a part of the results line, or null when it is not known.
+    function describeDebtRatio(value) {
+      const text = formatFixed(value, 'ko-KR', value < 10 ? 1 : 0);
+      return text !== null && value >= 0 ? { text: formatTemplate(copy.debtRatio, { value: text }), change: '' } : null;
+    }
+
+    // The line with the latest results, or ''. A Korean company has its operating income (or its net income when that
+    // is all there is) and its debt ratio, a US company its revenue and its net income. The first of them links to
+    // the report. The line can break between an amount and its brackets, but not inside either.
+    function buildResultsHtml(key) {
+      const results = factsOf(key)?.results;
+      if (!isPlainObject(results) || !/^[A-Z]{3}$/.test(cleanText(results.currency)) || !formatPeriod(results)) return '';
+      const netIncome = describeResult(results, 'netIncome', 'netIncome', 'netLoss');
+      const debtRatio = describeDebtRatio(results.debtRatio);
+      const parts = (isKRTicker(key)
+        ? [describeResult(results, 'operatingIncome', 'operatingIncome', 'operatingLoss') ?? netIncome, debtRatio]
+        : [describeResult(results, 'revenue', 'revenue'), netIncome]).filter(Boolean);
+      if (!parts.length) return '';
+      // The debt ratio alone is a figure of the last day of the period, not of its months.
+      const when = parts[0] === debtRatio ? formatTemplate(copy.periodEnd, resultMonths(results)) : formatPeriod(results);
+      const whole = text => `<span class="nowrap">${escapeHtml(text)}</span>`;
+      const html = parts.map(({ text, change }, i) => {
+        const amount = i === 0 ? linkToFiling(results.url, `${whole(when)} ${whole(text)}`) : whole(text);
+        return `${amount}${change ? `<wbr>${whole(change)}` : ''}`;
+      });
+      return `<span class="pick-detail pick-results">${html.join('&nbsp;· ')}</span>`;
+    }
+
+    // The line with the latest filings, each a link to the original, or ''. The title is the one of the file, and it is
+    // never cut: the end of a long one can be what matters ("... 전환사채 100억원 기한이익의 상실)"). Many are one long word,
+    // which may break after a middle dot.
+    function buildFilingsHtml(key) {
+      const filings = factsOf(key)?.filings;
+      const items = (Array.isArray(filings) ? filings : [])
+        .filter(filing => isPlainObject(filing) && cleanText(filing.title))
+        .slice(0, FILINGS_LIMIT)
+        .map(filing => {
+          const day = /^\d{4}-(\d{2})-(\d{2})$/.exec(cleanText(filing.date));
+          const date = day ? `${Number(day[1])}/${Number(day[2])}&nbsp;` : '';
+          return linkToFiling(filing.url, `${date}${escapeHtml(cleanText(filing.title)).replace(/[ㆍ·・]/g, '$&<wbr>')}`);
+        });
+      if (!items.length) return '';
+      items[0] = `${escapeHtml(copy.filings)}&nbsp;${items[0]}`;
+      return `<span class="pick-detail pick-filings">${joinWhole(items)}</span>`;
+    }
+
+    // The picks of both lists on screen, each company once. Only the picks of recommendations.json (withResults) show
+    // results and filings.
+    function picksOnScreen() {
+      const picks = new Map();
+      const add = (key, name, korean, withResults) => {
+        if (!picks.has(key)) picks.set(key, { key, name, korean, withResults });
+      };
+      if (loadedPageData.recommendations) {
+        const { data } = loadedPageData.recommendations;
+        orderedMarketKeys(data).forEach(market => [data[market].safe, data[market].aggressive].forEach(items => {
+          rankBucket(items).shown.forEach(item => add(item.ticker, displayName(item), isKRTicker(item.ticker), true));
+        }));
+      }
+      aiGroups(loadedPageData.ai).forEach(([category, items]) => {
+        shownAiPicks(items).forEach(item => add(aiFactsKey(item), cleanText(item.company_name), category === AI_KOREAN_CATEGORY, false));
+      });
+      return [...picks.values()];
+    }
+
+    // What the note says of the exchange's designations, as HTML, or '' without a Korean pick on screen. What is not
+    // known is said, with the names, so that a row without a warning is never taken for a stock that was checked.
+    function buildMarksNoteHtml(picks) {
+      const korean = picks.filter(pick => pick.korean);
+      const unknown = korean.filter(pick => marksOf(pick.key) === null).map(pick => pick.name);
+      if (!korean.length) return '';
+      if (unknown.length === korean.length) return escapeHtml(copy.marksUnknown);
+      const day = formatSessionDay(loadedPageData.facts.marksDate);
+      const texts = [formatTemplate(copy.marksNote, { day: day ? formatTemplate(copy.marksDay, { day }) : '' })];
+      if (unknown.length) {
+        const names = unknown.length > 3
+          ? formatTemplate(copy.marksMore, { names: unknown.slice(0, 2).join(', '), n: unknown.length - 2 })
+          : unknown.join(', ');
+        texts.push(formatTemplate(copy.marksSomeUnknown, { names }));
+      }
+      const sign = `<span role="img" aria-label="${escapeHtml(copy.marksSignLabel)}">${WARNING_SIGN}</span>`;
+      return escapeHtml(texts.join(' ')).replace('{sign}', () => sign);
+    }
+
+    // What the results and filings on screen are and where they come from, or '' without any.
+    function factsNoteText(picks) {
+      const rows = picks.filter(pick => pick.withResults).map(pick => ({
+        korean: pick.korean, results: buildResultsHtml(pick.key) !== '', filings: buildFilingsHtml(pick.key) !== ''
+      }));
+      const results = rows.some(row => row.results);
+      const filings = rows.some(row => row.filings);
+      if (!results && !filings) return '';
+      const from = korean => rows.some(row => row.korean === korean && (row.results || row.filings));
+      const sources = from(true) && from(false)
+        ? formatTemplate(copy.sourceBoth, { first: copy.sourceDart, second: copy.sourceSec })
+        : from(true) ? copy.sourceDart : copy.sourceSec;
+      const what = results && filings ? copy.factsBoth : results ? copy.factsResults : copy.factsFilings;
+      return [results ? copy.resultsNote : '', formatTemplate(copy.factsSourceNote, { what, sources })].filter(Boolean).join(' ');
+    }
+
+    // The two notes above the lists. They follow the picks and the file, whichever of them arrives last.
+    function renderFactsNotes() {
+      const picks = loadedPageData.facts ? picksOnScreen() : [];
+      const marksHtml = buildMarksNoteHtml(picks);
+      const marksNote = document.getElementById('marksNote');
+      const marksText = document.getElementById('marksNoteText');
+      if (marksText) marksText.innerHTML = marksHtml;
+      if (marksNote) marksNote.hidden = !marksHtml;
+      setMessage(document.getElementById('factsNote'), factsNoteText(picks));
+    }
+
+    // The file is optional: a site without it (404) has none of these lines, and no error is shown. A file that is there
+    // but cannot be read is another matter, because a pick must not lose its warning without a word: what the last load
+    // read stays, with its own day, and without such a load the note says that the designations are not known.
+    async function loadCompanyFacts() {
+      let facts = loadedPageData.facts ?? { companies: {} };
+      try {
+        const data = await fetchJson(`data/company-facts.json?_=${Date.now()}`);
+        if (!isPlainObject(data) || !isPlainObject(data.companies)) throw new Error('company-facts.json does not contain companies');
+        facts = data;
+      } catch (err) {
+        console.warn('Unable to load company-facts.json', err);
+        if (err.status === 404) facts = null;
+      }
+      loadedPageData.facts = facts;
+      // Lists that were on screen first get their lines now.
+      if (loadedPageData.recommendations) renderPickLists(loadedPageData.recommendations.data);
+      if (loadedPageData.ai) renderAiLists(loadedPageData.ai);
+      renderFactsNotes();
+    }
+
     // ---------- AI selected picks (aiselected.json) ----------
+
+    // The lists of the file as [category, items], and the items of one list that the page shows.
+    function aiGroups(data) {
+      return isPlainObject(data) ? Object.entries(data).filter(([, items]) => Array.isArray(items)) : [];
+    }
+
+    function shownAiPicks(items) {
+      return items.filter(item => isPlainObject(item) && cleanText(item.company_name)).slice(0, TOP_LIMIT);
+    }
 
     function buildCompanySearchUrl(companyName) {
       const query = String(companyName || '').trim();
@@ -989,52 +1405,45 @@
       const companyHtml = `<a class="ai-company" href="${escapeHtml(buildCompanySearchUrl(company))}" target="_blank" rel="noopener noreferrer">${escapeHtml(company)}</a>`;
       const exchangeHtml = exchange ? `<span class="sector">${escapeHtml(exchange)}</span>` : '';
       const reasonHtml = reason ? buildAiReasonButton(reason, ticker || company) : '';
-      return `<li><span class="ai-rank">${rank}.</span>${companyHtml}${exchangeHtml}${reasonHtml}</li>`;
+      return `<li><span class="ai-rank">${rank}.</span>${companyHtml}${exchangeHtml}${reasonHtml}${buildMarksHtml(aiFactsKey(item))}</li>`;
     }
 
-    function renderAiSelected(data) {
+    // Writes the lists, unless the same ones are on screen already. A reason that a visitor has open stays open then.
+    function renderAiLists(data) {
       const listEl = document.getElementById('aiSelectedList');
-      const errorEl = document.getElementById('aiSelectedError');
-      const updatedEl = document.getElementById('aiSelectedUpdated');
-      if (!listEl || !errorEl) return;
-      setMessage(updatedEl, '');
-
-      const groups = isPlainObject(data)
-        ? Object.entries(data).filter(([, items]) => Array.isArray(items))
-        : [];
-      if (!groups.length) {
-        listEl.innerHTML = '';
-        setMessage(errorEl, copy.aiSelectedError);
-        return;
-      }
-
-      listEl.innerHTML = groups.map(([category, items]) => {
-        const named = items.filter(item => isPlainObject(item) && cleanText(item.company_name));
-        const top = named.slice(0, TOP_LIMIT);
+      if (!listEl) return;
+      aiReasonPopoverSeq = 0; // the ids of the lists that these ones replace are free again
+      const html = aiGroups(data).map(([category, items]) => {
+        const top = shownAiPicks(items);
         const rows = top.length
           ? `<div class="ai-selected-columns"><ul>${top.slice(0, 5).map((item, i) => buildAiSelectedItem(item, i)).join('')}</ul><ul>${top.slice(5).map((item, i) => buildAiSelectedItem(item, i + 5)).join('')}</ul></div>`
           : `<ul><li class="empty">${escapeHtml(copy.noPicks)}</li></ul>`;
         const label = AI_CATEGORY_LABELS.get(category) ?? category;
         return `<div class="portfolio-group ai-selected-group"><h3>${escapeHtml(label)}</h3>${rows}</div>`;
       }).join('');
-      setMessage(errorEl, '');
+      if (html === shownAiLists) return;
+      listEl.innerHTML = html;
+      shownAiLists = html;
+    }
+
+    // Shows the file, or the error in the place of the lists when it has none.
+    function renderAiSelected(data) {
+      const usable = aiGroups(data).length > 0;
+      loadedPageData.ai = usable ? data : null;
+      renderAiLists(data);
+      renderFactsNotes();
+      setMessage(document.getElementById('aiSelectedError'), usable ? '' : copy.aiSelectedError);
       // The list has a time of its own: a publish that could not make a new one keeps the last one.
-      const stamp = formatDateTime(data.lastUpdated, 'ko-KR');
-      setMessage(updatedEl, stamp ? copy.aiSelectedUpdated + stamp : '');
+      const stamp = usable ? formatDateTime(data.lastUpdated, 'ko-KR') : '';
+      setMessage(document.getElementById('aiSelectedUpdated'), stamp ? copy.aiSelectedUpdated + stamp : '');
     }
 
     async function loadAiSelectedRecommendations() {
-      const listEl = document.getElementById('aiSelectedList');
-      const errorEl = document.getElementById('aiSelectedError');
-      if (!listEl || !errorEl) return;
       try {
-        const data = await fetchJson(`aiselected.json?_=${Date.now()}`);
-        renderAiSelected(data);
+        renderAiSelected(await fetchJson(`aiselected.json?_=${Date.now()}`));
       } catch (err) {
         console.error('Failed to load AI selected recommendations:', err);
-        listEl.innerHTML = '';
-        setMessage(document.getElementById('aiSelectedUpdated'), '');
-        setMessage(errorEl, copy.aiSelectedError);
+        renderAiSelected(null);
       }
     }
 
@@ -1169,8 +1578,9 @@
       scoreParts.push(`<span class="price">${escapeHtml(buildPriceText(item, withDate))}</span>`);
       const titleText = formatPickTitle(item);
       const titleAttr = titleText ? ` title="${escapeHtml(titleText)}"` : '';
+      const factLines = buildMarksHtml(item.ticker) + buildPickDetailHtml(item) + buildResultsHtml(item.ticker) + buildFilingsHtml(item.ticker);
       // The spaces are where a narrow screen may break the row.
-      return `<li${titleAttr}>${nameHtml}${sectorHtml} <span class="score">${scoreParts.join(' / ')}</span>${buildPickDetailHtml(item)}</li>`;
+      return `<li${titleAttr}>${nameHtml}${sectorHtml} <span class="score">${scoreParts.join(' / ')}</span>${factLines}</li>`;
     }
 
     // The session of the returns of a market's picks ("2026. 12. 22."), or '' when it is not known.
@@ -1228,6 +1638,7 @@
     function renderRecommendations(data, { fromCache = false } = {}) {
       loadedPageData.recommendations = { data, fromCache };
       renderPickLists(data);
+      renderFactsNotes();
       setMessage(document.getElementById('recommendationsError'), '');
 
       const updatedEl = document.getElementById('portfolioUpdated');
@@ -1281,6 +1692,7 @@
           loadedPageData.recommendations = null;
           if (container) container.innerHTML = '';
           shownPickLists = '';
+          renderFactsNotes();
           const updatedEl = document.getElementById('portfolioUpdated');
           if (updatedEl) updatedEl.textContent = '';
           setMessage(errorEl, copy.recsError);
@@ -1433,7 +1845,9 @@
         // allSettled: one failing source never blocks the others.
         const results = await Promise.allSettled([
           loadMarketIndexes(),
+          loadMarketRates(),
           loadSectorTrends(),
+          loadCompanyFacts(),
           fetchRecs(),
           loadMarketNews(),
           loadKeywordHighlights(),
