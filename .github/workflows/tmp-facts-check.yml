@@ -21,6 +21,7 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
+      - run: npm ci --omit=dev --no-audit --no-fund 2>&1 | tail -2
       - name: Rates
         run: time node fetchMarketRates.js; echo "RATES $(jq -c . data/market-rates.json)"
       - name: Facts
