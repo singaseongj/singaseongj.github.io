@@ -338,14 +338,17 @@ function formatNumber(value, maxDigits, minDigits = maxDigits) {
   }).format(value);
 }
 
-// Signed percent with `digits` decimals (two by default, as on the page): "+1.23%", "-0.06%", "0.00%".
+// Signed number with `digits` decimals and its unit: "+4.3원", "-0.01%p", "0.00%".
 // A rise always shows its "+"; a value that rounds to zero shows no sign.
-function signedPercent(value, digits = 2) {
+function signedNumber(value, digits, unit) {
   const factor = 10 ** digits;
   // "|| 0" turns -0 into 0, so a tiny fall never shows as "-0.00%".
   const rounded = Math.round(value * factor) / factor || 0;
-  return `${rounded > 0 ? '+' : ''}${formatNumber(rounded, digits)}%`;
+  return `${rounded > 0 ? '+' : ''}${formatNumber(rounded, digits)}${unit}`;
 }
+
+// Signed percent, with two decimals by default as on the page: "+1.23%", "-0.06%", "0.00%".
+const signedPercent = (value, digits = 2) => signedNumber(value, digits, '%');
 
 // Milliseconds since the epoch of a date string, or null when it is not a valid date.
 function timeOf(value) {
@@ -830,17 +833,13 @@ function rateLines(root) {
   const range = ({ low, high }) => `${formatNumber(low, 2)}~${percent(high)}`;
   const isRange = (item) => isPlainObject(item) && isNumber(item.low) && isNumber(item.high);
   const isValue = (item) => isPlainObject(item) && isNumber(item.value);
-  const signed = (value, digits, unit) => {
-    const rounded = Math.round(value * 10 ** digits) / 10 ** digits || 0;
-    return `${rounded > 0 ? '+' : ''}${formatNumber(rounded, digits)}${unit}`;
-  };
   const inBrackets = (...parts) => ` (${parts.filter(Boolean).join(', ')})`;
   const policy = (item, text, before) => isDay(item.date)
     && `${text}${inBrackets(`${item.date} 기준`, isDay(item.since) && `${item.since}부터`, before && `그전 ${before}`)}`;
   const yieldText = (item) => isValue(item) && isDay(item.date)
-    && `${percent(item.value)}${inBrackets(item.date, isNumber(item.change) && signed(item.change, 2, '%p'))}`;
+    && `${percent(item.value)}${inBrackets(item.date, isNumber(item.change) && signedNumber(item.change, 2, '%p'))}`;
   const won = (item) => isValue(item) && isDay(item.date)
-    && `${formatNumber(item.value, 1)}원${inBrackets(`${item.date} 15:30 종가`, isNumber(item.change) && signed(item.change, 1, '원'))}`;
+    && `${formatNumber(item.value, 1)}원${inBrackets(`${item.date} 15:30 종가`, isNumber(item.change) && signedNumber(item.change, 1, '원'))}`;
   const chips = (item) => isPlainObject(item) && isNumber(item.changePct) && /^\d{4}-\d{2}$/.test(item.month)
     && `1년 전보다 ${signedPercent(item.changePct, 1)}${inBrackets(item.month)}`;
   const { krBase, kr3y, kr10y, usdkrw, chipExports, usTarget, us2y, us10y } = data.rates;
