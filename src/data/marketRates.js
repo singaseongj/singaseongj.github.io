@@ -21,8 +21,6 @@ export const LIMITS = Object.freeze({ timeoutMs: 12_000, tries: 3, waitMs: 600 }
 // The client name that all three services have answered, also when a GitHub runner asked.
 const HEADERS = Object.freeze({ 'User-Agent': 'Mozilla/5.0 (compatible; data-check)' });
 
-// As many rows as the longest request to ECOS can have, 1000 days of the base rate.
-const ECOS_ROWS = 1000;
 // The newest 750 days of the effective rate, about three years. The service gives at most 999, and HTTP 400 for more.
 // The range has stayed the same for up to two years (March 2020 to March 2022).
 export const NYFED_URL = 'https://markets.newyorkfed.org/api/rates/unsecured/effr/last/750.json';
@@ -167,11 +165,16 @@ export function monthlyEntry(series) {
 
 // ---------- Answers of the sources ----------
 
-/** Address of an ECOS item from `back` days or months ago up to today. The key is a part of the path. */
+/**
+ * Address of an ECOS item from `back` days or months ago up to today, with one row for each of them. The key is a part
+ * of the path. ECOS refuses a request by the number of rows in its address, not by the rows there are: with the public
+ * key "sample", which may have 10, it refuses 1000 where 9 exist (ERROR-301). So no item asks for more than it can
+ * have. If a real key has a limit as well, it costs the base rate with its 1000 days and not all five items.
+ */
 export function ecosUrl(apiKey, { table, cycle, item, back }, today) {
   const span = cycle === 'M' ? [monthsBefore(today, back), today.slice(0, 7)] : [dateText(Date.parse(today) - back * DAY_MS), today];
   const [from, to] = span.map(time => time.replaceAll('-', ''));
-  return `https://ecos.bok.or.kr/api/StatisticSearch/${encodeURIComponent(apiKey)}/json/kr/1/${ECOS_ROWS}/${table}/${cycle}/${from}/${to}/${item}`;
+  return `https://ecos.bok.or.kr/api/StatisticSearch/${encodeURIComponent(apiKey)}/json/kr/1/${back + 1}/${table}/${cycle}/${from}/${to}/${item}`;
 }
 
 // Why ECOS sent no rows. Its own text is never printed, only the code, and that only when it looks like one.

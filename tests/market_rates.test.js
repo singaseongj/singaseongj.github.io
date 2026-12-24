@@ -120,21 +120,40 @@ test('the addresses: the trimmed key, the days up to today in Seoul and the item
   const { asked, fetchImpl } = services();
   // The last evening of the year in New York is the new year in Seoul.
   await readRates({ env: { ECOS_API_KEY: ` ${KEY}/?\n` }, now: Date.parse('2027-01-01T01:00:00Z'), fetchImpl, limits: FAST });
-  const start = `https://ecos.bok.or.kr/api/StatisticSearch/${KEY}%2F%3F/json/kr/1/1000`;
+  const start = `https://ecos.bok.or.kr/api/StatisticSearch/${KEY}%2F%3F/json/kr/1`;
   assert.deepEqual(asked.filter(url => url.includes('ecos')), [
-    `${start}/722Y001/D/20240407/20270101/0101000`,
-    `${start}/817Y002/D/20261202/20270101/010200000`,
-    `${start}/817Y002/D/20261202/20270101/010210000`,
-    `${start}/731Y003/D/20261202/20270101/0000003`,
-    `${start}/403Y001/M/202508/202701/3091AA`,
+    `${start}/1000/722Y001/D/20240407/20270101/0101000`,
+    `${start}/31/817Y002/D/20261202/20270101/010200000`,
+    `${start}/31/817Y002/D/20261202/20270101/010210000`,
+    `${start}/31/731Y003/D/20261202/20270101/0000003`,
+    `${start}/18/403Y001/M/202508/202701/3091AA`,
   ]);
   assert.deepEqual(asked.filter(url => !url.includes('ecos')), [
     'https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rates.csv/2026/all'
       + '?type=daily_treasury_yield_curve&field_tdr_date_value=2026&page&_format=csv',
     'https://markets.newyorkfed.org/api/rates/unsecured/effr/last/750.json',
   ]);
-  // The base rate has a row for every day, and all of them fit into the 1000 rows of one answer.
-  assert.equal((Date.parse('2027-01-01') - Date.parse('2024-04-07')) / 86_400_000 + 1, 1000);
+});
+
+test('ECOS is asked for a row for every day or month of an item and for no more, so that a limit cannot cost all five items', async () => {
+  for (let day = Date.parse('2027-12-01'); day <= Date.parse('2028-03-31'); day += 86_400_000) {
+    const today = new Date(day).toISOString().slice(0, 10);
+    for (const key of KOREAN) {
+      const [, rows, from, to] = /\/json\/kr\/1\/(\d+)\/\w+\/[DM]\/(\d+)\/(\d+)\//.exec(ecosUrl(KEY, RATES[key], today));
+      const months = text => text.slice(0, 4) * 12 + Number(text.slice(4));
+      const days = text => Date.parse(text.replace(/(....)(..)(..)/, '$1-$2-$3')) / 86_400_000;
+      const count = to.length === 6 ? months(to) - months(from) + 1 : days(to) - days(from) + 1;
+      assert.equal(Number(rows), count, `${key} on ${today}`);
+    }
+  }
+  // ECOS refuses by the number in the address, however few rows there are.
+  const limit = most => url => {
+    const rows = /\/json\/kr\/1\/(\d+)\//.exec(url)?.[1];
+    return rows > most ? JSON.stringify({ RESULT: { CODE: 'ERROR-301', MESSAGE: 'text' } }) : undefined;
+  };
+  const { rates, lines } = await read(NOW, limit(100));
+  assert.deepEqual(rates, { ...EXPECTED, krBase: null });
+  assert.match(lines[0], /, krBase not read \(ERROR-301\)$/);
 });
 
 test('no key and no address gets into a log line, an error or the file, whatever goes wrong', async t => {
