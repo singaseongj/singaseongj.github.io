@@ -22,7 +22,8 @@ export const LIMITS = Object.freeze({ timeoutMs: 12_000, tries: 3, waitMs: 600 }
 const HEADERS = Object.freeze({ 'User-Agent': 'Mozilla/5.0 (compatible; data-check)' });
 
 // The newest 750 days of the effective rate, about three years. The service gives at most 999, and HTTP 400 for more.
-// The range has stayed the same for up to two years (March 2020 to March 2022).
+// That reaches back over the two years without a change from March 2020 to March 2022. The range has also stayed the
+// same for seven years (December 2008 to December 2015): since and before are null when it does for more than three.
 export const NYFED_URL = 'https://markets.newyorkfed.org/api/rates/unsecured/effr/last/750.json';
 
 // What can be true. Any other number counts as unknown.

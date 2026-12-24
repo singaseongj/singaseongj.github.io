@@ -13,7 +13,8 @@
  *   - A stored value never gives way to an older one.
  *   - No value is shown for more than 14 days after its day, or 100 days after the end of its month. Then it is null.
  *   - Nothing is invented: what cannot be true counts as unknown, in an answer as well as in the stored file.
- *   - Exit code 0 when at least one value is known. Otherwise it is 1, and the file stays as it is.
+ *   - Exit code 0 when at least one value is known. Otherwise it is 1, and the file stays as it is: its last values can
+ *     then be older than that, each still with its own day.
  *
  * Environment:
  *   ECOS_API_KEY       key of the Bank of Korea (https://ecos.bok.or.kr/api/). It is never printed.
@@ -31,8 +32,8 @@ const timeOf = entry => entry.date ?? entry.month;
 const orNull = check => value => value === null || check(value);
 
 /**
- * An entry of the stored file with the fields of its key, or null when a field is missing or cannot be true: only what
- * this script could have written may stand in for a value.
+ * An entry of the stored file with the fields of its key, or null when one of them is missing or cannot be true. Each
+ * field is checked by itself: fields that contradict each other are not noticed, but this script never writes such.
  */
 function storedEntry(key, entry) {
   const { fields, isPossible, source } = RATES[key];

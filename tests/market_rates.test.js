@@ -8,13 +8,14 @@ import { readFileSync } from 'node:fs';
 import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { entryFor, writeMarketRates } from '../fetchMarketRates.js';
 import {
   LIMITS, RATES, dailyEntry, ecosUrl, monthlyEntry, parseEcos, parseNewYorkFed, parseTreasury, readRates, seriesUpTo, steppedEntry,
 } from '../src/data/marketRates.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const SCRIPT = path.join(ROOT, 'fetchMarketRates.js');
 const FIXTURES = path.join(ROOT, 'tests', 'fixtures', 'market_rates');
 const fixture = name => readFileSync(path.join(FIXTURES, name), 'utf8');
 
@@ -49,13 +50,15 @@ function fromFixtures(url) {
 // The three services. `route` can answer an address in place of the fixtures with a text, a status or an Error.
 function services(route = () => undefined) {
   const asked = [];
-  const fetchImpl = async url => {
+  const clients = new Set();
+  const fetchImpl = async (url, { headers }) => {
     asked.push(url);
+    clients.add(headers['User-Agent']);
     const answer = route(url) ?? fromFixtures(url);
     if (answer instanceof Error) throw answer;
     return typeof answer === 'number' ? new Response('refused', { status: answer }) : new Response(answer);
   };
-  return { asked, fetchImpl };
+  return { asked, clients, fetchImpl };
 }
 
 // What readRates gives at a time, with a key and without waiting between two tries.
@@ -117,7 +120,7 @@ test('without a key the Bank of Korea is not asked and its values are null', asy
 });
 
 test('the addresses: the trimmed key, the days up to today in Seoul and the item for ECOS, and the year in New York for the Treasury', async () => {
-  const { asked, fetchImpl } = services();
+  const { asked, clients, fetchImpl } = services();
   // The last evening of the year in New York is the new year in Seoul.
   await readRates({ env: { ECOS_API_KEY: ` ${KEY}/?\n` }, now: Date.parse('2027-01-01T01:00:00Z'), fetchImpl, limits: FAST });
   const start = `https://ecos.bok.or.kr/api/StatisticSearch/${KEY}%2F%3F/json/kr/1`;
@@ -133,6 +136,7 @@ test('the addresses: the trimmed key, the days up to today in Seoul and the item
       + '?type=daily_treasury_yield_curve&field_tdr_date_value=2026&page&_format=csv',
     'https://markets.newyorkfed.org/api/rates/unsecured/effr/last/750.json',
   ]);
+  assert.deepEqual([...clients], ['Mozilla/5.0 (compatible; data-check)']);
 });
 
 test('ECOS is asked for a row for every day or month of an item and for no more, so that a limit cannot cost all five items', async () => {
@@ -166,6 +170,7 @@ test('no key and no address gets into a log line, an error or the file, whatever
     () => withKey('INFO-100'),
     () => withKey(KEY),
     () => withKey(`ERROR-500 ${KEY}`),
+    () => withKey(`${KEY} ERROR-500`),
     () => JSON.stringify({ StatisticSearch: { list_total_count: KEY, row: [{ TIME: KEY, DATA_VALUE: KEY, STAT_CODE: KEY }] } }),
   ];
   for (const failure of failures) {
@@ -300,6 +305,33 @@ test('edited copies: a day that lacks one value is passed over, and nothing is c
   }
 });
 
+test('edited copies: a single row from each source gives the values, and null for what needs a second row', async () => {
+  const newestRow = url => {
+    const answer = fromFixtures(url);
+    if (treasuryYearOf(url)) return answer.split('\n').slice(0, 2).join('\n'); // the header and the first line
+    const { refRates, StatisticSearch } = JSON.parse(answer);
+    return JSON.stringify(refRates ? { refRates: refRates.slice(0, 1) }
+      : { StatisticSearch: { list_total_count: 1, row: StatisticSearch.row.slice(-1) } });
+  };
+  const { rates } = await read(NOW, newestRow);
+  const compared = { krBase: ['since', 'before'], usTarget: ['since', 'before'], chipExports: ['yearAgo', 'changePct'] };
+  for (const key of KEYS) {
+    const unknown = (compared[key] ?? ['change', 'prevDate']).map(field => [field, null]);
+    assert.deepEqual(rates[key], { ...EXPECTED[key], ...Object.fromEntries(unknown) }, key);
+  }
+});
+
+test('edited copies: a source without a row for the days asked for has no value, and the log says so', async () => {
+  const { rates, lines } = await read(NOW, url => {
+    if (url.endsWith('/3091AA')) return fixture('none.ecos.json');
+    if (url.includes('newyorkfed')) return '{"refRates":[]}';
+    return treasuryYearOf(url) ? HEADER : undefined;
+  });
+  assert.deepEqual(rates, { ...EXPECTED, chipExports: null, usTarget: null, us2y: null, us10y: null });
+  assert.match(lines[0], /, chipExports not read \(no value\)$/);
+  assert.deepEqual(lines.slice(1), ['US Treasury: us2y, us10y not read (no value)', 'New York Fed: usTarget not read (no value)']);
+});
+
 test('edited copies: the Treasury columns are found by their names, and a line that does not fit the header has no values', () => {
   const text = fixture('2026.treasury.csv');
   // Another column before the yields, as the "1.5 Month" of February 2025 was.
@@ -320,7 +352,7 @@ test('a series is sorted, ends today, and holds no value for a day with two diff
   assert.deepEqual(seriesUpTo('2026-12-24', [day('2026-12-25', 1), day('2026-12-24', 2), day('2026-12-22', 3)]), [day('2026-12-22', 3), day('2026-12-24', 2)]);
   assert.deepEqual(seriesUpTo('2026-12-24', [day('2026-12-23', 2), day('2026-12-23', 2)]), [day('2026-12-23', 2)]);
   assert.deepEqual(seriesUpTo('2026-12-24', [day('2026-12-23', 2), day('2026-12-23', 3), day('2026-12-23', 2)]), [day('2026-12-23', null)]);
-  for (const time of [undefined, null, '', '2026-02-30', '2026-13-01', '20261223', 20261223, ['2026-12-23']]) {
+  for (const time of [undefined, null, '', '2026', '2026-02-30', '2026-13-01', '2026-12-23T09:00', '20261223', 20261223, ['2026-12-23']]) {
     assert.throws(() => seriesUpTo('2026-12-24', [day('2026-12-23', 2), day(time, 1)]), { message: 'a row has no date' }, String(time));
   }
 });
@@ -405,7 +437,7 @@ test('edited copies: a value that cannot be true is unknown', () => {
   ] }))).date;
   assert.equal(range(4, 4.25), '2026-12-23');
   assert.equal(range(0, 0.25), '2026-12-23');
-  for (const [from, to] of [[4.25, 4], [4, null], [undefined, 4.25], [4, 425], ['', '']]) assert.equal(range(from, to), '2026-12-22', `${from} ${to}`);
+  for (const [from, to] of [[4.25, 4], [4, null], [0, null], [undefined, 4.25], [4, 425], ['', '']]) assert.equal(range(from, to), '2026-12-22', `${from} ${to}`);
   for (const json of [null, {}, { refRates: 'x' }]) assert.throws(() => parseNewYorkFed(json), { message: 'the answer has no refRates' });
 });
 
@@ -446,7 +478,8 @@ test('no entry is shown for more than 14 days, or 100 days after the end of its 
 
 test('a stored entry that this script could not have written holds nothing back', () => {
   const read2y = { ...EXPECTED.us2y, date: '2026-12-22', prevDate: '2026-12-21' };
-  for (const stored of ['x', 5, [], {}, EXPECTED.krBase, EXPECTED.chipExports, { ...EXPECTED.us2y, date: '2027-12-23' }]) {
+  const tomorrow = { ...EXPECTED.us2y, date: '2026-12-25' };
+  for (const stored of ['x', 5, [], {}, EXPECTED.krBase, EXPECTED.chipExports, tomorrow, { ...tomorrow, date: '2027-12-23' }]) {
     assert.deepEqual(entryFor('us2y', read2y, stored, NOW), read2y, JSON.stringify(stored));
     assert.equal(entryFor('us2y', null, stored, NOW), null, JSON.stringify(stored));
   }
@@ -559,15 +592,40 @@ test('all requests are made at the same time, and the longest one leaves the run
   assert.ok(tries * timeoutMs + pauses < 40_000);
 });
 
+// ---------- The script as a process ----------
+
+const daysAgo = days => new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
+
+// Starts Node with these arguments. No request leaves the process: fetch is replaced by the function whose source is
+// `fetchSource` before anything else runs.
+const start = (file, { args = [SCRIPT], fetchSource = 'async () => { throw new Error("offline"); }' } = {}) => new Promise(resolve => {
+  const preload = `data:text/javascript,${encodeURIComponent(`globalThis.fetch = ${fetchSource};`)}`;
+  execFile(process.execPath, ['--import', preload, ...args], {
+    env: { PATH: process.env.PATH, MARKET_RATES_OUT: file, ECOS_API_KEY: KEY }, timeout: 60_000,
+  }, (err, stdout, stderr) => resolve({ code: err ? err.code : 0, output: stdout + stderr }));
+});
+
+test('importing the script asks nothing, prints nothing and writes nothing', async t => {
+  const file = await tempFile(t);
+  const args = ['--input-type=module', '-e', `await import(${JSON.stringify(pathToFileURL(SCRIPT).href)});`];
+  assert.deepEqual(await start(file, { args }), { code: 0, output: '' });
+  assert.deepEqual(await readdir(path.dirname(file)), []);
+});
+
+test('an error that ends the script is shown without the key, and the exit code is 1', async t => {
+  const folder = path.dirname(await tempFile(t)); // a folder is where the file should go, so it cannot be written
+  const [year, month, day] = daysAgo(2).split('-');
+  const { code, output } = await start(folder, { fetchSource: `async url => {
+    if (url.includes('treasury')) return new Response('Date,"2 Yr"\\n${month}/${day}/${year},4.86');
+    throw new TypeError('Failed to parse URL from ' + url);
+  }` });
+  assert.equal(code, 1, output);
+  assert.match(output, /^US Treasury: us2y 4\.86 /m);
+  assert.match(output, /EISDIR/);
+  assert.ok(!output.includes(KEY) && !output.includes('https://'), output);
+});
+
 test('the script exits with 0 when a value is known, and with 1 and an untouched file when none is', async t => {
-  // No request leaves the process: fetch is replaced before the script starts.
-  const noNetwork = 'data:text/javascript,globalThis.fetch = async () => { throw new Error("offline"); };';
-  const start = file => new Promise(resolve => {
-    execFile(process.execPath, ['--import', noNetwork, path.join(ROOT, 'fetchMarketRates.js')], {
-      env: { PATH: process.env.PATH, MARKET_RATES_OUT: file, ECOS_API_KEY: KEY }, timeout: 60_000,
-    }, (err, stdout, stderr) => resolve({ code: err ? err.code : 0, output: stdout + stderr }));
-  });
-  const daysAgo = days => new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
   const entry = age => ({ value: 4.86, change: 0.01, date: daysAgo(age), prevDate: daysAgo(age + 1), source: 'treasury' });
   const [missing, old, recent] = await Promise.all([null, { rates: { us2y: entry(20) } }, { rates: { us2y: entry(3) } }].map(async stored => {
     const file = await tempFile(t);
