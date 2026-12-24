@@ -3,6 +3,7 @@
 // The page's script runs with a stand-in for the DOM (tests/helpers/stocksPage.js).
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { loadPage, template, textOf } from './helpers/stocksPage.js';
 
 const DART = 'https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261113000123';
@@ -67,6 +68,11 @@ test('no designation, an unknown one and a US stock have no warning line, and th
   for (const ticker of ['constructor', '__proto__', '140410', '140410.KS', null, undefined]) {
     assert.equal(run('(loadedPageData.facts = args.facts, factsOf(args.ticker))', { facts: factsFile({ '140410.KQ': company() }), ticker }), null, String(ticker));
   }
+});
+
+test('the name of a designation is never broken into two lines, in either list', () => {
+  const css = readFileSync(new URL('../stocks.css', import.meta.url), 'utf8');
+  assert.match(css, /\n\.pick-warning \{[^}]*word-break: keep-all;/);
 });
 
 // ---------------------------------------------------------------------------
