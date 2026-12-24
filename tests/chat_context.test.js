@@ -928,9 +928,12 @@ test('the designations of the exchange are right after the sector, with their da
 test('용어 explains the designations that occur and no other, and the page can show no name without a meaning', async () => {
   assert.deepEqual([...EXCHANGE_MARKS.keys()], ['정리매매', '거래정지', '관리종목', '투자주의환기종목', '투자위험종목', '투자경고종목', '불성실공시법인', '단기과열종목']);
   const termFor = async (marks) => termOf(await contextFor({ ...factsRecs([plainPick('가', '000001.KS')]), [DATA_FILES.facts]: factsFile({ '000001.KS': company({ marks }) }) }), '거래소 지정');
-  const general = '한국거래소가 국내 종목에 한 경고 지정이며(출처: 한국투자증권 종목정보), 페이지에는 ⚠와 함께 나옵니다. 매력점수와 순위에 반영하지 않고, 지정됐다고 목록에서 빼지도 않습니다.';
+  const general = '한국거래소가 국내 종목에 내린 경고 지정이나 거래정지이며(출처: 한국투자증권 종목정보), 페이지에는 ⚠와 함께 나옵니다. 매력점수와 순위에 반영하지 않고, 이 때문에 목록에서 빼지도 않습니다.';
   assert.equal(await termFor([]), general);
-  assert.equal(await termFor(['거래정지', '관리종목']), `${general} 거래정지는 거래소가 매매를 멈춘 종목입니다. 관리종목은 상장폐지 기준에 해당할 우려가 있어 거래소가 따로 관리하는 종목입니다.`);
+  // The exchange also halts a stock for a split or a merger, so a halt is not explained as a warning.
+  assert.equal(await termFor(['거래정지', '관리종목']), `${general} 거래정지는 거래소가 매매를 멈춘 종목(주식 분할이나 회사 합병이 이유일 때도 있음)입니다. 관리종목은 상장폐지 기준에 해당할 우려가 있어 거래소가 따로 관리하는 종목입니다.`);
+  // A name that this site does not know yet is shown in the row, and nothing is made up about what it means.
+  assert.equal(await termFor(['새지정종목']), general);
   const all = await termFor([...EXCHANGE_MARKS.keys()]);
   for (const [name, meaning] of EXCHANGE_MARKS) assert.match(all, new RegExp(` ${name}[은는] ${meaning.replace(/[()]/g, '\\$&')}입니다\\.`), name);
 });

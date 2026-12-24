@@ -104,10 +104,11 @@ const LIST_TERMS = [
 ];
 
 // What each designation of the Korea Exchange that the page shows means, in the order in which
-// fetchCompanyFacts.js lists them. stocks/rationale.html explains them in the same words.
+// fetchCompanyFacts.js lists them. stocks/rationale.html explains them in the same words. A halt is no warning in
+// itself: the exchange also stops a stock for a split, a bonus issue or a merger.
 export const EXCHANGE_MARKS = new Map([
   ['정리매매', '상장폐지가 정해져 마지막으로 거래하는 종목'],
-  ['거래정지', '거래소가 매매를 멈춘 종목'],
+  ['거래정지', '거래소가 매매를 멈춘 종목(주식 분할이나 회사 합병이 이유일 때도 있음)'],
   ['관리종목', '상장폐지 기준에 해당할 우려가 있어 거래소가 따로 관리하는 종목'],
   ['투자주의환기종목', '경영 상태나 투명성에 주의가 필요하다고 거래소가 알리는 코스닥 종목'],
   ['투자위험종목', '주가가 비정상적으로 급등해 거래소가 경고한 종목(투자경고종목보다 위험이 더 높은 단계)'],
@@ -117,7 +118,7 @@ export const EXCHANGE_MARKS = new Map([
 ]);
 // The terms of data/company-facts.json. Each is written only when the current data has such an entry, and 거래소 지정
 // explains only the names that are in it.
-const MARKS_TERM = '한국거래소가 국내 종목에 한 경고 지정이며(출처: 한국투자증권 종목정보), 페이지에는 ⚠와 함께 나옵니다. 매력점수와 순위에 반영하지 않고, 지정됐다고 목록에서 빼지도 않습니다.';
+const MARKS_TERM = '한국거래소가 국내 종목에 내린 경고 지정이나 거래정지이며(출처: 한국투자증권 종목정보), 페이지에는 ⚠와 함께 나옵니다. 매력점수와 순위에 반영하지 않고, 이 때문에 목록에서 빼지도 않습니다.';
 const RESULTS_TERM = '가장 최근 보고서의 값이며(국내는 금융감독원 OpenDART, 미국은 SEC EDGAR), 괄호는 1년 전 같은 기간과 비교한 것입니다. 부채비율은 부채총계 ÷ 자본총계입니다. 매력점수 계산에는 쓰지 않습니다.';
 const FILINGS_TERM = '최근 주요 공시의 날짜와 제목입니다. 좋고 나쁨은 사이트가 판단하지 않으며, 매력점수 계산에도 쓰지 않습니다.';
 // The file has no heading of its own, so this line stands above the lists when it is missing or invalid.

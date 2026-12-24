@@ -241,7 +241,8 @@ async function loadAll(files, order = ORDERS[0]) {
   for (const step of order) await page.run(step);
   return page;
 }
-const MARKS_NOTE = '⚠는 한국거래소가 경고로 지정한 종목입니다(12월 24일 기준). 점수와 순위에는 반영하지 않으며, 지정됐다고 목록에서 빼지도 않습니다.';
+// A halt is named apart from the warnings: the exchange also stops a stock for a split or a merger.
+const MARKS_NOTE = '⚠는 한국거래소가 경고로 지정했거나 거래를 멈춘 종목입니다(12월 24일 기준). 점수와 순위에는 반영하지 않으며, 이 때문에 목록에서 빼지도 않습니다.';
 
 test('the note on the designations says of which day they are, whichever file arrives last', async () => {
   for (const order of ORDERS) {
