@@ -13,7 +13,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { test } from 'node:test';
-import { CHAT_CONTEXT_FILE, EXCHANGE_MARKS, MAX_CHARS, buildChatContext, writeChatContext } from '../src/chatContext.js';
+import { CHAT_CONTEXT_FILE, DETAIL_STEPS, EXCHANGE_MARKS, MAX_CHARS, buildChatContext, writeChatContext } from '../src/chatContext.js';
 import { SITE_DATA_MAX_CHARS, buildStocksSystemPrompt } from '../workers/singaseong-chat/stocks-chat.js';
 import { loadPage, textOf } from './helpers/stocksPage.js';
 
@@ -961,6 +961,7 @@ test('the results are the figures of the page: both texts come from the same fil
   const cases = [
     result({ operatingIncome: 1.8e12, operatingIncomeYearAgo: 1.448e12, debtRatio: 60.4 }), result({ operatingIncome: -32e8, operatingIncomeYearAgo: -51e8, debtRatio: 4.24 }), result({ operatingIncome: 9.96e8, operatingIncomeYearAgo: 0.5e8 }),
     result({ operatingIncome: 9999.6e8, operatingIncomeYearAgo: -1 }), result({ netIncome: 0.7e8, netIncomeYearAgo: 0 }), result({ operatingIncome: 0, operatingIncomeYearAgo: 5e8 }), result({ debtRatio: 412.6 }), result({ operatingIncome: 51e8, operatingIncomeYearAgo: 51.02e8 }),
+    result({ operatingIncome: 109e8, operatingIncomeYearAgo: 10e8 }), result({ operatingIncome: 111e8, operatingIncomeYearAgo: 10e8 }),
     result({ operatingIncome: 5e8, operatingIncomeYearAgo: 4e8 }, { start: '2025-10-01', months: 12 }), result({ operatingIncome: 5e8, operatingIncomeYearAgo: 4e8 }, { start: '2026-01-04', end: '2027-01-02', months: 12 }), result({ operatingIncome: 5e8 }, { months: 6 }), result({ operatingIncome: 5e8 }, { currency: 'x' }),
   ].flatMap(results => [['000001.KS', results], ['NVDA', { ...results, currency: results.currency === 'KRW' ? 'USD' : results.currency, revenue: results.operatingIncome, revenueYearAgo: results.operatingIncomeYearAgo }], ['ASML', { ...results, currency: 'EUR' }]]);
   const { run } = loadPage();
@@ -1282,8 +1283,19 @@ test('the text says exactly which results and filings it leaves out, however man
   }
   // From everything to nothing, the least important first.
   const order = ['', '종목별 두 번째 공시', '미국 종목의 매출, 종목별 두 번째 공시', '부채비율, 미국 종목의 매출, 종목별 두 번째 공시', '부채비율, 미국 종목의 매출, 공시', '실적, 공시'];
+  assert.equal(order.length, DETAIL_STEPS.length);
   const seen = [...said].map(names => order.indexOf(names));
   assert.ok(!seen.includes(-1) && seen.length >= 3 && seen.every((step, i) => i === 0 || step > seen[i - 1]), [...said].join(' / '));
+});
+
+test('each step leaves out more than the one before it, so the first one that fits keeps the most', () => {
+  assert.deepEqual(DETAIL_STEPS[0], { figures: ['revenue', 'profit', 'debt'], filings: 2 });
+  assert.deepEqual(DETAIL_STEPS.at(-1), { figures: [], filings: 0 });
+  DETAIL_STEPS.slice(1).forEach((step, i) => {
+    const before = DETAIL_STEPS[i];
+    assert.ok(step.figures.every(name => before.figures.includes(name)) && step.filings <= before.filings, JSON.stringify(step));
+    assert.ok(step.figures.length < before.figures.length || step.filings < before.filings, JSON.stringify(step));
+  });
 });
 
 test("the words that the bot's prompt refers to are the words of this file", async () => {

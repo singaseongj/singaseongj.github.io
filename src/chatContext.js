@@ -63,7 +63,7 @@ const BUDGET = { terms: 3200, caveats: 900, schedule: 600, site: 600 };
 // nothing. The first step that fits into MAX_CHARS is used. They are the first to give way: the score, the rules of
 // the lists and the warnings of the exchange must never be cut, and the results are on the page as well. `figures`
 // are the revenue (US companies), the profit and the debt ratio (Korean companies).
-const DETAIL_STEPS = [
+export const DETAIL_STEPS = [
   { figures: ['revenue', 'profit', 'debt'], filings: 2 },
   { figures: ['revenue', 'profit', 'debt'], filings: 1 },
   { figures: ['profit', 'debt'], filings: 1 },

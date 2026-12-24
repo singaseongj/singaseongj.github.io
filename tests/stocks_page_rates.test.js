@@ -48,8 +48,8 @@ test('with every value the block has one line for Korea and one for the US, each
 });
 
 test('without the Bank of Korea the block is about the US rates only, and names only the sources on screen', () => {
-  const { krBase, kr3y, kr10y, usdkrw, chipExports, ...us } = { ...RATES, ...Object.fromEntries(['krBase', 'kr3y', 'kr10y', 'usdkrw', 'chipExports'].map(key => [key, null])) };
-  const block = show({ krBase, kr3y, kr10y, usdkrw, chipExports, ...us });
+  const { usTarget, us2y, us10y } = RATES;
+  const block = show({ ...NOTHING, usTarget, us2y, us10y });
   assert.equal(block.title, '금리');
   assert.deepEqual(block.lines, ['미국 (12월 23일) 기준금리 4.00~4.25% · 국채 2년 4.86%(+0.01%p) · 국채 10년 5.03%(+0.01%p)']);
   assert.equal(block.note, '괄호 안은 전 거래일과의 차이입니다. 출처: 미국 재무부, 뉴욕 연방준비은행.');
