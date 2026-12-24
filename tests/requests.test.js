@@ -60,8 +60,9 @@ test('redactSecrets hides the key of OpenDART and the one in the path of the Ban
   assert.ok(text.includes('/api/StatisticSearch/REDACTED/json/kr/1/100/817Y002/'));
 });
 
-// A ZIP archive as OpenDART and the stock lists are packed: sizes in the directory, zeros in the local header.
-function zipOf(files, { comment = '', flags = 0 } = {}) {
+// A ZIP archive as OpenDART and the stock lists are packed: sizes in the directory, zeros in the local header. `extra` is the
+// number of bytes that both headers have after the name, as those of the stock lists do.
+function zipOf(files, { comment = '', flags = 0, extra = 0 } = {}) {
   const parts = [];
   const directory = [];
   let offset = 0;
@@ -71,6 +72,7 @@ function zipOf(files, { comment = '', flags = 0 } = {}) {
     const local = Buffer.alloc(30);
     local.writeUInt32LE(0x04034b50, 0);
     local.writeUInt16LE(nameBytes.length, 26);
+    local.writeUInt16LE(extra, 28);
     const entry = Buffer.alloc(46);
     entry.writeUInt32LE(0x02014b50, 0);
     entry.writeUInt16LE(flags, 8);
@@ -81,10 +83,12 @@ function zipOf(files, { comment = '', flags = 0 } = {}) {
     entry.writeUInt32LE(packed.length, 20);
     entry.writeUInt32LE(data.length, 24);
     entry.writeUInt16LE(nameBytes.length, 28);
+    entry.writeUInt16LE(extra, 30);
+    entry.writeUInt16LE(extra, 32); // a comment of the same length
     entry.writeUInt32LE(offset, 42);
-    parts.push(local, nameBytes, packed);
-    directory.push(entry, nameBytes);
-    offset += 30 + nameBytes.length + packed.length;
+    parts.push(local, nameBytes, Buffer.alloc(extra, 'x'), packed);
+    directory.push(entry, nameBytes, Buffer.alloc(2 * extra, 'x'));
+    offset += 30 + nameBytes.length + extra + packed.length;
   }
   const list = Buffer.concat(directory);
   const end = Buffer.alloc(22);
@@ -104,6 +108,8 @@ test('unzip reads stored and deflated entries and their time', () => {
   assert.ok(files[0].data.equals(text));
   assert.equal(files[1].data.toString(), 'hi');
   assert.equal(files[0].modified, '2026-12-24T07:35:04');
+  const more = unzip(zipOf([{ name: 'a.txt', data: Buffer.from('first') }, { name: 'b.txt', data: Buffer.from('second') }], { extra: 28 }));
+  assert.deepEqual(more.map(({ name, data }) => [name, data.toString()]), [['a.txt', 'first'], ['b.txt', 'second']]);
 });
 
 test('unzip refuses what it cannot read', () => {

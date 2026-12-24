@@ -295,6 +295,8 @@ test('the last two quarters are asked for first, in the report of a December yea
   }
 });
 
+// --- Key and company numbers ----------------------------------------------------------------------
+
 test('an empty key is no key', () => {
   assert.equal(dartKey({ DART_API_KEY: ' abc \n' }), 'abc');
   for (const DART_API_KEY of [undefined, '', '  \n']) assert.equal(dartKey({ DART_API_KEY }), null);

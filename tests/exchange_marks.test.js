@@ -222,6 +222,8 @@ test('stored marks stand in for a file that failed, for five days, and marksDate
     marksDate: '2026-12-19',
     marks: { '005930.KS': [], '140410.KQ': ['투자주의환기종목'], '263750.KQ': null, NVDA: null },
   });
+  // Those of an earlier run of the same day too.
+  assert.deepEqual(marksOf(['140410.KQ'], files, stored(TODAY, earlier), TODAY), { marksDate: TODAY, marks: { '140410.KQ': ['투자주의환기종목'] } });
   // The sixth day: not known any more, and the day is that of the file that was read.
   assert.deepEqual(marksOf(TICKERS, files, stored('2026-12-18', earlier), TODAY), {
     marksDate: '2026-12-24',
