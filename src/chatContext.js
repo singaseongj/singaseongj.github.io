@@ -126,7 +126,7 @@ const US_OPEN_STAMP = /T1[34]:30:00(?:\.0+)?Z$/;
 // - no basis (files up to December 2026): the model was asked through plain chat/completions, with no web
 //   search, prices, news or scores, for "currently trendy" companies.
 const aiMemoryIntro = (model) => `출처: aiselected.json. 갱신 때마다 AI 모델${model}에게 인터넷 검색이나 시세 없이 '요즘 화제인 종목'을 물어 받은 목록입니다. 이름과 이유는 모델의 학습 지식이라 지금 상황과 다를 수 있고(옛 회사명이 나오기도 함), 갱신마다 크게 바뀝니다. 사이트의 시세·뉴스·매력점수로 고른 것이 아닙니다.`;
-const aiMarketIntro = (model, updatedAt) => `출처: aiselected.json, 갱신 ${stampText(updatedAt)}. 사이트가 잰 추세 상위 종목 가운데 AI 모델${model}이 고른 목록입니다. 이유는 AI가 쓴 글이 아니라 사이트가 잰 수치입니다. 안전주·공격주 규칙으로 고른 것이 아니며, 단기 급등한 종목이 있을 수 있습니다.`;
+const aiMarketIntro = (model, updatedAt) => `출처: aiselected.json, 갱신 ${stampText(updatedAt)}. 사이트가 잰 추세 상위 종목 가운데 AI 모델${model}이 고른 목록입니다(AI가 고른 종목이 10개보다 적으면 나머지는 추세 순서로 채움). 이유는 AI가 쓴 글이 아니라 사이트가 잰 수치입니다. 안전주·공격주 규칙으로 고른 것이 아니며, 단기 급등한 종목이 있을 수 있습니다.`;
 
 // The keywords, checked against src/news/marketKeywords.cjs and src/keywordCloud.js: an AI model writes
 // theme phrases from recent headlines (the newest run's first) and stores them without weights, so the

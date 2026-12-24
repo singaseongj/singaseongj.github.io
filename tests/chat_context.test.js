@@ -907,7 +907,7 @@ test('an AI list made from the market data says so, with its time, and that its 
   };
   const lines = partOf(await contextFor({ [DATA_FILES.ai]: JSON.stringify(list) }), 'AI 선정 트렌드 추천').trim().split('\n');
   assert.deepEqual(lines.slice(1), [
-    '출처: aiselected.json, 갱신 2026-12-20 12:45 KST. 사이트가 잰 추세 상위 종목 가운데 AI 모델이 고른 목록입니다. 이유는 AI가 쓴 글이 아니라 사이트가 잰 수치입니다. 안전주·공격주 규칙으로 고른 것이 아니며, 단기 급등한 종목이 있을 수 있습니다.',
+    '출처: aiselected.json, 갱신 2026-12-20 12:45 KST. 사이트가 잰 추세 상위 종목 가운데 AI 모델이 고른 목록입니다(AI가 고른 종목이 10개보다 적으면 나머지는 추세 순서로 채움). 이유는 AI가 쓴 글이 아니라 사이트가 잰 수치입니다. 안전주·공격주 규칙으로 고른 것이 아니며, 단기 급등한 종목이 있을 수 있습니다.',
     '#### 국내 증시',
     '1. 삼성E&A (028050, KOSPI): 20일 +23.2%, 60일 +43.5%로 강세',
     '#### 미국 증시',

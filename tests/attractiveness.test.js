@@ -296,6 +296,24 @@ test('a list that is not full gives up its rules in a fixed order, and says so',
   ]);
 });
 
+test('when the high of the year is unknown for a whole market, 안전주 still move no more than most of it', () => {
+  const calm = Array.from({ length: 6 }, (_, i) => scored(`calm${i}`));
+  const wild = scored('wild', { vol60: 90, composite: 0.99 });
+  const market = highs => [...calm, wild, ...filler(20, 30)].map((row, i) => ({ ...row, fromHigh: i < highs ? row.fromHigh : null }));
+  for (const highs of [0, 15]) {
+    const log = [];
+    const { safe } = selectLists(market(highs), US, { log: line => log.push(line) });
+    assert.ok(safe.length === LIST_SIZE && safe.every(row => row.ticker.startsWith('calm')), tickers(safe).join());
+    assert.deepEqual(log.filter(line => line.includes('안전주')), []);
+  }
+  // A fall that is known counts all the same.
+  const fallen = market(15).map(row => (row.ticker === 'calm0' ? { ...row, fromHigh: -80, composite: 0.99 } : row));
+  assert.deepEqual(tickers(selectLists(fallen, US).safe).sort(), ['calm1', 'calm2', 'calm3', 'calm4', 'calm5']);
+  // Known for most of the market, a stock without the figure does not pass the rule.
+  const { safe } = selectLists(market(27).map(row => (row.ticker === 'calm0' ? { ...row, fromHigh: null } : row)), US);
+  assert.deepEqual(tickers(safe).sort(), ['calm1', 'calm2', 'calm3', 'calm4', 'calm5']);
+});
+
 test('a previous pick that needs a dropped rule does not take the place of one that needs none', () => {
   const calm = [scored('calm1'), scored('calm2')];
   const wild = Array.from({ length: 6 }, (_, i) => scored(`wild${i + 1}`, { vol60: 90, composite: 0.9 - i / 100 }));
