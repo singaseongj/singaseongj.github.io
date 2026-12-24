@@ -13,7 +13,7 @@ import os from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
 import { load } from 'cheerio';
-import { buildChatContext } from '../src/chatContext.js';
+import { EXCHANGE_MARKS, buildChatContext } from '../src/chatContext.js';
 
 const page = readFileSync(new URL('../stocks/rationale.html', import.meta.url), 'utf8');
 const script = page.match(/<script>([\s\S]*?)<\/script>/)[1];
@@ -281,6 +281,45 @@ test('the page says in plain words what 안전주, 관심도 and "—" do not me
     assert.ok(text.includes(part), part);
   }
   assert.doesNotMatch(page, /pools-metrics|composite|ASVI|newsScore|hotness|totalScore|82 \+|0\.55×|2,000억/);
+});
+
+// ---------------------------------------------------------------------------
+// What is shown next to a pick without being part of the score
+// ---------------------------------------------------------------------------
+
+test('the sections are numbered from 1 to 8 without a gap, since the page refers to them by number', () => {
+  const numbers = $('.card h2').toArray().map(el => $(el).text()).filter(title => !title.startsWith('📊')).map(title => Number(title[0]));
+  assert.deepEqual(numbers, [1, 2, 3, 4, 5, 6, 7, 8]);
+  assert.match($('#checked h2').text(), /^5/, '"아래 5번"');
+});
+
+test('each designation of the exchange is explained in the words that the chat context uses', () => {
+  const listed = $('#marks').nextAll('ul').first().find('li').toArray().map(li => $(li).text().split(': '));
+  assert.deepEqual(listed, [...EXCHANGE_MARKS]);
+  const words = $('#beside').text();
+  for (const part of ['지정됐다고 목록에서 빼지는 않습니다', '하루만 붙는 투자주의종목과 지정 예고는 적지 않습니다', '한국투자증권이 거래일 아침마다 새로 올리는 종목정보 파일']) assert.ok(words.includes(part), part);
+});
+
+test('the section says that none of it is part of the score or a prediction, and names every source', () => {
+  const words = $('#beside').text().replace(/\s+/g, ' ');
+  for (const part of [
+    '매력점수를 계산하거나 종목을 고르는 데에는 쓰지 않으며, 앞으로의 주가를 예측하지도 않습니다', '1년 전 같은 기간과 비교', '부채총계 ÷ 자본총계', '흑자 전환', '적자 전환', '적자 지속', '좋은 소식인지 나쁜 소식인지는 판단하지 않습니다',
+    '금융감독원 OpenDART', '미국 증권거래위원회(SEC) EDGAR', '한국은행 ECOS', '미국 재무부', '뉴욕 연방준비은행',
+  ]) assert.ok(words.includes(part), part);
+  assert.doesNotMatch(words, /작년|지난해/);
+});
+
+test("the New York Fed's notice is there in its own words, marked as English", () => {
+  const notice = $('#beside p[lang="en"]');
+  assert.equal(notice.length, 1);
+  assert.equal(notice.text(), "The federal funds target range is taken from the New York Fed's Markets Data API. It is subject to the Terms of Use posted at newyorkfed.org. The New York Fed is not responsible for publication of the data by singaseong.uk, does not sanction or endorse any particular republication, and has no liability for your use.");
+});
+
+test('every place of this page that stocks.html links to exists', () => {
+  const template = readFileSync(new URL('../src/template.html', import.meta.url), 'utf8');
+  const places = [...template.matchAll(/stocks\/rationale\.html#([\w-]+)/g)].map(match => match[1]);
+  assert.deepEqual([...new Set(places)].sort(), ['marks', 'rates']);
+  for (const id of places) assert.equal($(`#${id}`).length, 1, id);
 });
 
 // ---------------------------------------------------------------------------

@@ -6,11 +6,13 @@
 //
 // The file has two parts:
 // - "현재 데이터": the values the page shows, read at build time from the data files that stocks.html loads
-//   (recommendations.json, data/market-indexes.json, data/market-trends.json, stocks/fx_rates/fx_rates.json,
-//   aiselected.json, data/market-news.json and keyword.json). Nothing is fetched. A value the files do not
-//   hold is written as "데이터 없음" or left out as the text says, and never estimated. The one figure this
-//   file computes is a pick's 1-year change, and only from its two prices in recommendations.json.
-//   data/sample_market_news.json is never read, so sample headlines are never presented as news.
+//   (recommendations.json, data/company-facts.json, data/market-indexes.json, data/market-rates.json,
+//   data/market-trends.json, stocks/fx_rates/fx_rates.json, aiselected.json, data/market-news.json and
+//   keyword.json). Nothing is fetched. A value the files do not hold is written as "데이터 없음" or left out as the
+//   text says, and never estimated. This file computes two figures only: a pick's 1-year change, from its two prices
+//   in recommendations.json, and the change of its results since a year before, from the two amounts in
+//   data/company-facts.json, as the page does. data/sample_market_news.json is never read, so sample headlines are
+//   never presented as news.
 // - Reference sections. 용어 comes first, because the bot takes the formula of 매력점수, its weights and the
 //   rules of the lists from here and from nowhere else. Those lines and 데이터 출처 주의 are written by hand
 //   and were checked against the scripts named next to them. So were the descriptions of the AI 선정 list and
@@ -25,9 +27,10 @@
 //
 // A missing or invalid source file shows "(자료 없음)" under its heading. A part over its budget keeps its
 // first lines and ends with CUT_NOTE. If the whole file is still too long, the "|" marks and then the commas
-// between the figures of a pick lose their spaces, and if that is not enough, whole lines are cut from the end
-// and TOTAL_CUT_NOTE marks the cut. The current data and 용어 come first, so the sections about the site itself
-// are cut first.
+// between the figures of a pick lose their spaces. If that is not enough, the results and the filings of the picks
+// give way, step by step (DETAIL_STEPS), and the text says what was left out. Only after them are whole lines cut
+// from the end, and TOTAL_CUT_NOTE marks the cut. The current data and 용어 come first, so the sections about the
+// site itself are cut first.
 //
 // Importing this module has no side effects. Nothing is read or written until a function is called.
 import { readFileSync } from 'node:fs';
@@ -47,14 +50,27 @@ const TOTAL_CUT_NOTE = '(분량 제한으로 뒷부분 생략)';
 const HEADER = [
   '# 사이트 참고 자료',
   '',
-  '사이트를 갱신할 때마다 자동으로 다시 만드는 자료입니다. "현재 데이터" 뒤의 섹션은 점수와 사이트 설명입니다.',
+  '사이트를 갱신할 때마다 자동으로 다시 만드는 자료입니다.',
 ].join('\n');
 const DATA_TITLE = '현재 데이터';
-const DATA_INTRO = 'stocks.html이 읽는 데이터 파일의 값을 그대로 옮겼고, 여기서 계산한 값은 추천 종목의 1년 변동률뿐입니다. 값이 없으면 "데이터 없음", 파일을 읽을 수 없으면 "(자료 없음)"으로 적었고, 추정하거나 만든 값은 없습니다. 시각은 한국 시간(KST)입니다.';
+const DATA_INTRO = '페이지가 읽는 데이터 파일의 값 그대로이며, 계산한 값은 추천 종목의 1년 변동률과 실적의 증감뿐입니다. 모르는 값은 "데이터 없음", 읽지 못한 파일은 "(자료 없음)"으로 적었고, 추정하거나 만든 값은 없습니다. 시각은 한국 시간(KST)입니다.';
 
 // Character budget per reference section. The current data and 용어 come first in the file, so when
 // everything together is over MAX_CHARS, the last sections are cut before them.
-const BUDGET = { terms: 2800, caveats: 900, schedule: 600, site: 600 };
+const BUDGET = { terms: 3200, caveats: 900, schedule: 600, site: 600 };
+
+// How much is written of the results and the filings of the picks, from everything that the page shows down to
+// nothing. The first step that fits into MAX_CHARS is used. They are the first to give way: the score, the rules of
+// the lists and the warnings of the exchange must never be cut, and the results are on the page as well. `figures`
+// are the revenue (US companies), the profit and the debt ratio (Korean companies).
+export const DETAIL_STEPS = [
+  { figures: ['revenue', 'profit', 'debt'], filings: 2 },
+  { figures: ['revenue', 'profit', 'debt'], filings: 1 },
+  { figures: ['profit', 'debt'], filings: 1 },
+  { figures: ['profit'], filings: 1 },
+  { figures: ['profit'], filings: 0 },
+  { figures: [], filings: 0 },
+];
 
 // Used when README.md exists but its page map table cannot be read.
 const FALLBACK_PAGES = [
@@ -69,10 +85,7 @@ const FALLBACK_PAGES = [
 // weights, the scale, the limits and the order in which they are given up) and src/data/marketTable.js (how
 // each figure is measured). The bot's prompt sends it here for the exact formula, so every weight and limit
 // is stated. [term, text]
-// The first line is for a bot that still runs with the prompt of before version 2, which states the old formula
-// as fact (workers/singaseong-chat/README.md): it names the old statements, so that this file wins over them.
 const SCORE_TERMS = [
-  ['바뀐 점(2026년 12월)', '매력점수 계산식과 두 목록을 고르는 규칙이 2026년 12월에 바뀌었고, 이 자료의 설명이 지금 방식입니다. 네이버 검색이 점수의 절반이고, 검색 인기와 뉴스로 종목을 고르고, 변동성은 보지 않고, 아주 큰 회사는 공격주에서 빼고, 시가총액 자료는 없다는 설명은 이전 방식이라 지금은 맞지 않습니다. AI 선정 목록을 만든 방법은 그 목록의 첫 줄에 있습니다.'],
   ['매력점수', '같은 지수의 종목끼리 지금 상태를 비교한 점수로 80~100점입니다. 지수 종목의 절반쯤이 90점 이상이므로 90점은 중간 수준입니다. 종합점수(0~1) = 추세 45% + 가치 15% + 안정성 20% + 관심도 20%이고, 매력점수 = 80 + 20 × (종합점수 - 0.2) ÷ 0.6을 반올림한 값입니다(종합점수 0.2 이하는 80점, 0.8 이상은 100점). 추세나 안정성을 알 수 없으면 점수가 없습니다. 지난 자료로 확인했을 때 이후 수익률을 예측하지 못했으므로, 전망이 아니라 현재 상태의 설명입니다.'],
   ['네 항목(추세·가치·안정성·관심도)', '각 0~100입니다. 재료마다 같은 지수 안의 순위(가장 낮으면 0, 가장 높으면 100)를 매겨 아래 비중으로 평균합니다. 모르는 재료는 0으로 보지 않고 빼고 계산합니다. 다만 배당 정보만 없으면 배당이 없는 회사로 봅니다.'],
   ['추세', '60일 수익률 30%, 20일 수익률 20%, 52주 최고가 대비 20%, 같은 업종의 20일 수익률 중간값 20%(지수 종목이 3개 이상인 업종만), 외국인·기관의 최근 5일 순매수 10%(국내만). 20일 수익률이 급등 기준(국내 30%, 미국 20%)을 넘으면 정도에 따라 최대 절반까지 깎습니다. 최근 20일 변동성이 5%보다 작아 가격이 거의 멈춘 종목(인수 가격에 묶인 종목 등)은 추세를 계산하지 않아 점수도 없습니다.'],
@@ -90,9 +103,31 @@ const LIST_TERMS = [
   ['변동성', '최근 60거래일 하루 등락의 표준편차를 1년 기준으로 바꾼 값입니다. 클수록 가격이 크게 오르내립니다.'],
 ];
 
+// What each designation of the Korea Exchange that the page shows means, in the order in which
+// fetchCompanyFacts.js lists them. stocks/rationale.html explains them in the same words. A halt is no warning in
+// itself: the exchange also stops a stock for a split, a bonus issue or a merger.
+export const EXCHANGE_MARKS = new Map([
+  ['정리매매', '상장폐지가 정해져 마지막으로 거래하는 종목'],
+  ['거래정지', '거래소가 매매를 멈춘 종목(주식 분할이나 회사 합병이 이유일 때도 있음)'],
+  ['관리종목', '상장폐지 기준에 해당할 우려가 있어 거래소가 따로 관리하는 종목'],
+  ['투자주의환기종목', '경영 상태나 투명성에 주의가 필요하다고 거래소가 알리는 코스닥 종목'],
+  ['투자위험종목', '주가가 비정상적으로 급등해 거래소가 경고한 종목(투자경고종목보다 위험이 더 높은 단계)'],
+  ['투자경고종목', '주가가 비정상적으로 급등해 거래소가 경고한 종목'],
+  ['불성실공시법인', '공시 의무를 지키지 않아 지정된 회사'],
+  ['단기과열종목', '단기간에 과열돼 며칠 동안 30분마다 한 번씩만 거래되는 종목'],
+]);
+// The terms of data/company-facts.json. Each is written only when the current data has such an entry, and 거래소 지정
+// explains only the names that are in it.
+const MARKS_TERM = '한국거래소가 국내 종목에 내린 경고 지정이나 거래정지이며(출처: 한국투자증권 종목정보), 페이지에는 ⚠와 함께 나옵니다. 매력점수와 순위에 반영하지 않고, 이 때문에 목록에서 빼지도 않습니다.';
+const RESULTS_TERM = '가장 최근 보고서의 값이며(국내는 금융감독원 OpenDART, 미국은 SEC EDGAR), 괄호는 1년 전 같은 기간과 비교한 것입니다. 부채비율은 부채총계 ÷ 자본총계입니다. 매력점수 계산에는 쓰지 않습니다.';
+const FILINGS_TERM = '최근 주요 공시의 날짜와 제목입니다. 좋고 나쁨은 사이트가 판단하지 않으며, 매력점수 계산에도 쓰지 않습니다.';
+// The file has no heading of its own, so this line stands above the lists when it is missing or invalid.
+const FACTS_MISSING = `거래소 지정, 실적, 공시: ${MISSING}`;
+
 // The pick lists in the current data. The page shows at most LIST_LIMIT picks of a list, highest 매력점수
 // first (src/template.html, TOP_LIMIT). The rules that choose the picks are in LIST_TERMS.
-const PICK_FORMAT = '형식: 이름 (티커) | 섹터 | 매력점수 (네 항목, 각 0~100) | 최근가격 | 1년 전 가격 (1년 변동률, 페이지에는 없는 값) | 수익률과 52주 최고가 대비 | 연환산 변동성, 시가총액, PER(적자인 회사는 "적자"), PBR, 배당수익률 | 단기 급등·거래 자료 1년 미만 표시. 적지 않은 값은 모르는 값입니다. 최근가격의 기준일이나 받은 시각은 목록 제목에 한 번 적었고, 그와 다른 종목만 가격 옆에 적었습니다.';
+// The bot's prompt explains the parts of a row. Here is only what else a reader of the rows must know.
+const PICK_FORMAT = '적지 않은 값은 모르는 값이고, 1년 변동률은 페이지에 없는 값입니다. 가격의 기준일이나 받은 시각은 목록 제목에 한 번 적었고, 그와 다른 종목만 가격 옆에 적었습니다.';
 const PICK_RULES = '아래 용어의 안전주·공격주 규칙으로 골랐습니다.';
 const PICK_ORDER = '목록 안에서는 페이지처럼 매력점수가 높은 순서로 적었습니다.';
 // Said of a list that these rules did not choose in the last update, as on the page (notByRules in
@@ -125,14 +160,14 @@ const US_OPEN_STAMP = /T1[34]:30:00(?:\.0+)?Z$/;
 //   src/data/leaderReasons.js).
 // - no basis (files up to December 2026): the model was asked through plain chat/completions, with no web
 //   search, prices, news or scores, for "currently trendy" companies.
-const aiMemoryIntro = (model) => `출처: aiselected.json. 갱신 때마다 AI 모델${model}에게 인터넷 검색이나 시세 없이 '요즘 화제인 종목'을 물어 받은 목록입니다. 이름과 이유는 모델의 학습 지식이라 지금 상황과 다를 수 있고(옛 회사명이 나오기도 함), 갱신마다 크게 바뀝니다. 사이트의 시세·뉴스·매력점수로 고른 것이 아닙니다.`;
-const aiMarketIntro = (model, updatedAt) => `출처: aiselected.json, 갱신 ${stampText(updatedAt)}. 사이트가 잰 추세 상위 종목 가운데 AI 모델${model}이 고른 목록입니다(AI가 고른 종목이 10개보다 적으면 나머지는 추세 순서로 채움). 이유는 AI가 쓴 글이 아니라 사이트가 잰 수치입니다. 안전주·공격주 규칙으로 고른 것이 아니며, 단기 급등한 종목이 있을 수 있습니다.`;
+const aiMemoryIntro = (model) => `갱신 때마다 AI 모델${model}에게 인터넷 검색이나 시세 없이 '요즘 화제인 종목'을 물어 받은 목록입니다. 이름과 이유는 모델의 학습 지식이라 지금 상황과 다를 수 있고(옛 회사명이 나오기도 함), 갱신마다 크게 바뀝니다. 사이트의 시세·뉴스·매력점수로 고른 것이 아닙니다.`;
+const aiMarketIntro = (model, updatedAt) => `갱신 ${stampText(updatedAt)}. 사이트가 잰 추세 상위 종목 가운데 AI 모델${model}이 고른 목록입니다(AI가 고른 종목이 10개보다 적으면 나머지는 추세 순서로 채움). 이유는 AI가 쓴 글이 아니라 사이트가 잰 수치입니다. 안전주·공격주 규칙으로 고른 것이 아니며, 단기 급등한 종목이 있을 수 있습니다.`;
 
 // The keywords, checked against src/news/marketKeywords.cjs and src/keywordCloud.js: an AI model writes
 // theme phrases from recent headlines (the newest run's first) and stores them without weights, so the
 // cloud weighs each phrase by its place in the list: 30, 29, ... 1. Said only when keyword.json has those
 // weights; a hand-made data/tags.json (stocks/stockKeywords.cjs) carries scores of its own instead.
-const KEYWORD_TEXT = 'AI 모델이 최근 뉴스 제목을 보고 쓴 테마 문구이며, 순서는 모델이 정했습니다(새로 쓴 문구가 앞). 페이지의 글자 크기(가중치)는 이 순서로 매긴 값이라, 단어가 뉴스에 나온 횟수와는 관계가 없습니다.';
+const KEYWORD_TEXT = 'AI 모델이 최근 뉴스 제목을 보고 쓴 테마 문구이며, 페이지의 글자 크기는 모델이 정한 순서일 뿐 뉴스에 나온 횟수와는 관계가 없습니다.';
 const KEYWORD_OTHER_TEXT = '페이지의 글자 크기는 파일에 적힌 가중치를 따릅니다.';
 
 // Hand-written facts about where the figures of the picks, BTC history and FX rates come from. Each fact
@@ -162,7 +197,8 @@ const MARKET_ORDER = ['KOSPI', 'KOSDAQ', 'S&P 500', 'NASDAQ 100'];
 const BUCKETS = [['safe', '안전주'], ['aggressive', '공격주']];
 const LIST_LIMIT = 10;
 const PAGE_KEYWORD_LIMIT = 30;
-const AI_CATEGORY_LABELS = new Map([['korean_market', '국내 증시'], ['new_york_market', '미국 증시']]);
+const AI_KOREAN_CATEGORY = 'korean_market';
+const AI_CATEGORY_LABELS = new Map([[AI_KOREAN_CATEGORY, '국내 증시'], ['new_york_market', '미국 증시']]);
 const FX_INDEX_CODES = new Set(['SP500', 'KOSPI', 'KOSDAQ', 'NASDAQ100']);
 const HANGUL = /[가-힣]/;
 // Limits of this file.
@@ -170,6 +206,8 @@ const NEWS_LIMIT = 8;
 const KEYWORD_LIMIT = 10;
 const INDEX_LIMIT = 10;
 const SECTOR_LIMIT = 3; // sectors on each side of a 업종 흐름 line, as on the page
+const FILINGS_LIMIT = 2; // filings of a pick, as on the page
+const RATE_SOURCES = new Map([['ecos', '한국은행 ECOS'], ['treasury', '미국 재무부'], ['nyfed', '뉴욕 연방준비은행']]);
 const FX_LIMIT = 20;
 const TEXT_LIMIT = 200; // longest data text (a name, title or reason) kept on one line
 
@@ -232,12 +270,6 @@ function tableRows(markdown, heading) {
     rows.push(cells);
   }
   return rows.slice(1); // the first row is the header
-}
-
-// The string value of a key in the page's translation table, for example staleValue: '...'.
-function templateString(template, key) {
-  const match = new RegExp(`\\b${key}:\\s*'([^']*)'`).exec(template);
-  return match ? match[1] : null;
 }
 
 // The page's Korean names of the US sectors (SECTOR_NAMES in src/template.html), as a Map.
@@ -309,14 +341,17 @@ function formatNumber(value, maxDigits, minDigits = maxDigits) {
   }).format(value);
 }
 
-// Signed percent with `digits` decimals (two by default, as on the page): "+1.23%", "-0.06%", "0.00%".
+// Signed number with `digits` decimals and its unit: "+4.3원", "-0.01%p", "0.00%".
 // A rise always shows its "+"; a value that rounds to zero shows no sign.
-function signedPercent(value, digits = 2) {
+function signedNumber(value, digits, unit) {
   const factor = 10 ** digits;
   // "|| 0" turns -0 into 0, so a tiny fall never shows as "-0.00%".
   const rounded = Math.round(value * factor) / factor || 0;
-  return `${rounded > 0 ? '+' : ''}${formatNumber(rounded, digits)}%`;
+  return `${rounded > 0 ? '+' : ''}${formatNumber(rounded, digits)}${unit}`;
 }
+
+// Signed percent, with two decimals by default as on the page: "+1.23%", "-0.06%", "0.00%".
+const signedPercent = (value, digits = 2) => signedNumber(value, digits, '%');
 
 // Milliseconds since the epoch of a date string, or null when it is not a valid date.
 function timeOf(value) {
@@ -437,6 +472,175 @@ function factorsText(factors) {
   return known.length ? ` (${known.join(', ')})` : '';
 }
 
+// ---- Facts of the companies (data/company-facts.json), as the page shows them. The texts are shorter than the
+// page's, and tests/chat_context.test.js compares the figures of the two.
+
+const isDay = (value) => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && timeOf(value) !== null;
+// The particle that follows a Korean word: "은" after a final consonant, "는" after a vowel.
+const topicParticle = (word) => ((word.charCodeAt(word.length - 1) - 0xac00) % 28 > 0 ? '은' : '는');
+const isKorean = (key) => /\.K[QS]$/i.test(key);
+const TICKER_SUFFIXES = new Map([['KOSPI', '.KS'], ['KOSDAQ', '.KQ']]);
+const MARKS_UNKNOWN = '거래소 지정 확인 못 함';
+
+// The file with a function that gives the entry of a company, or null when it is missing or invalid.
+function readFacts(root) {
+  const data = readJson(root, path.join('data', 'company-facts.json'));
+  if (!isPlainObject(data) || !isPlainObject(data.companies)) return null;
+  const companyOf = (key) => (Object.hasOwn(data.companies, key) && isPlainObject(data.companies[key]) ? data.companies[key] : {});
+  // The exchange's designations of a Korean stock: [] for none, and null when they are not known.
+  const marksOf = (key) => {
+    const { marks } = isKorean(key) ? companyOf(key) : {};
+    return Array.isArray(marks) && marks.every(mark => oneLine(mark)) ? marks.map(mark => oneLine(mark)) : null;
+  };
+  return { marksDate: isDay(data.marksDate) ? data.marksDate : null, companyOf, marksOf };
+}
+
+// The key of a pick of the AI list, which has the code and the market apart.
+function aiFactsKey(item) {
+  const ticker = typeof item.ticker === 'number' ? String(item.ticker) : oneLine(item.ticker);
+  return `${ticker}${TICKER_SUFFIXES.get(oneLine(item.exchange)) ?? ''}`;
+}
+
+// What is known of the designations of the Korean picks in the two lists: whether any is known, whether any is not,
+// and the names that occur, in the order of EXCHANGE_MARKS. null without the file or without a Korean pick.
+function marksOverview(root) {
+  const facts = readFacts(root);
+  if (!facts) return null;
+  const recs = readJson(root, 'recommendations.json');
+  const ai = readJson(root, 'aiselected.json');
+  const keys = new Set([
+    ...(isPlainObject(recs) ? Object.values(recs).filter(isPlainObject) : [])
+      .flatMap(market => BUCKETS.flatMap(([bucket]) => shownPicks(market[bucket]).shown.map(item => oneLine(item.ticker))))
+      .filter(isKorean),
+    ...shownAiPicks(isPlainObject(ai) ? ai[AI_KOREAN_CATEGORY] : null).map(aiFactsKey),
+  ]);
+  if (!keys.size) return null;
+  const marks = [...keys].map(facts.marksOf);
+  const names = new Set(marks.flatMap(list => list ?? []));
+  return {
+    date: facts.marksDate,
+    known: marks.some(Boolean),
+    unknown: marks.includes(null),
+    names: [...[...EXCHANGE_MARKS.keys()].filter(name => names.has(name)), ...[...names].filter(name => !EXCHANGE_MARKS.has(name))],
+  };
+}
+
+// What a row says of a Korean stock's designations (marksOf): "거래소 지정: 투자주의환기종목", that they are not known, or ''
+// for none. When they are known of no stock at all, the line above the lists says so, and the rows do not.
+function marksText(marks, overview) {
+  if (!overview?.known) return '';
+  if (marks === null) return MARKS_UNKNOWN;
+  return marks.length ? `거래소 지정: ${marks.join(', ')}` : '';
+}
+
+// The line above the lists on the designations, or ''. That no pick has one is said only when all of them are known.
+function marksIntro(overview) {
+  if (!overview) return '';
+  if (!overview.known) return '이번에는 한국거래소의 경고 지정을 확인하지 못했습니다.';
+  const day = overview.date ? `${overview.date} 기준` : '기준일 정보 없음';
+  const marked = `거래소 지정(${day})은 지정된 종목에만 섹터 다음에 적었습니다(AI 선정 목록은 코드 뒤).`;
+  if (overview.unknown) {
+    const text = overview.names.length ? marked : `거래소 지정(${day}) 여부를 확인한 종목 가운데 지정된 종목은 없습니다.`;
+    return `${text} "${MARKS_UNKNOWN}"은 지정 여부를 모르는 종목입니다.`;
+  }
+  return overview.names.length ? marked : `거래소 지정(${day})을 받은 종목은 추천 목록과 AI 선정 목록에 없습니다.`;
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+// The time that a result covers, as { text, last }, or null for anything but a quarter or a year: "7~9월",
+// "2026년 9월까지 1년" or "2026년 한 해", and the month in which it ends. The days half a month inside the period name its
+// months, as on the page (resultMonths).
+function resultPeriod({ start, end, months }) {
+  if (!isDay(start) || !isDay(end) || timeOf(start) >= timeOf(end) || ![3, 12].includes(months)) return null;
+  const from = new Date(timeOf(start) + 15 * DAY_MS).getUTCMonth() + 1;
+  const to = new Date(timeOf(end) - 15 * DAY_MS);
+  const last = to.getUTCMonth() + 1;
+  if (months === 3) return { text: `${from}~${last}월`, last };
+  return { text: `${to.getUTCFullYear()}년 ${last === 12 ? '한 해' : `${last}월까지 1년`}`, last };
+}
+
+// An amount of 0 or more in 조, 억 or 만, chosen for the rounded amount as on the page (formatAmount): "1.8조원",
+// "1,158억달러", "3.2억원".
+function amountText(value, currency) {
+  const unit = { KRW: '원', USD: '달러' }[currency] ?? ` ${currency}`;
+  if (Math.round(value / 1e8) >= 10000) return `${formatNumber(value / 1e12, 1)}조${unit}`;
+  if (Math.round(value / 1e7) >= 100) return `${formatNumber(value / 1e8, 0)}억${unit}`;
+  if (Math.round(value / 1e4) >= 10000) return `${formatNumber(value / 1e8, 1)}억${unit}`;
+  return value >= 1e4 ? `${formatNumber(value / 1e4, 0)}만${unit}` : `${formatNumber(value, 0)}${unit}`;
+}
+
+// "(+24.3%)", "(12.3배)", or the turn between a profit and a loss, since the same time a year before. '' when the
+// amount of then is not known.
+function yearChangeText(now, before, canLose) {
+  if (!isNumber(before)) return '';
+  if (before > 0 && now >= 0) return now / before > 11 ? `(${formatNumber(now / before, 1)}배)` : `(${signedPercent((now / before - 1) * 100, 1)})`;
+  if (!canLose) return '';
+  if (before > 0) return '(적자 전환)';
+  if (before < 0 && now !== 0) return now > 0 ? '(흑자 전환)' : '(적자 지속)';
+  return '';
+}
+
+// One amount of a result with its change, "영업이익 1.8조원(+24.3%)" or "영업손실 32억원(적자 지속)", or '' when it is not known.
+function resultText(results, field, name, lossName) {
+  const now = results[field];
+  if (!isNumber(now)) return '';
+  const isLoss = now < 0 && Boolean(lossName);
+  const sign = now < 0 && !isLoss ? '-' : '';
+  return `${isLoss ? lossName : name} ${sign}${amountText(Math.abs(now), results.currency)}${yearChangeText(now, results[`${field}YearAgo`], Boolean(lossName))}`;
+}
+
+// The known figures of a result as [name in DETAIL_STEPS, text]. The profit of a Korean company is its operating
+// income, or its net income when that is all there is.
+function resultFigures(results, korean) {
+  const net = resultText(results, 'netIncome', '순이익', '순손실');
+  const { debtRatio } = results;
+  const figures = korean
+    ? [
+      ['profit', resultText(results, 'operatingIncome', '영업이익', '영업손실') || net],
+      ['debt', isNumber(debtRatio) && debtRatio >= 0 ? `부채비율 ${formatNumber(debtRatio, debtRatio < 10 ? 1 : 0)}%` : ''],
+    ]
+    : [['revenue', resultText(results, 'revenue', '매출')], ['profit', net]];
+  return figures.filter(([, text]) => text);
+}
+
+// What the page shows and a step of DETAIL_STEPS leaves out, in the order in which it is said.
+const LEFT_OUT = [['results', '실적'], ['debt', '부채비율'], ['revenue', '미국 종목의 매출'], ['second', '종목별 두 번째 공시'], ['filings', '공시']];
+
+// The results and the filings of a pick at a step of DETAIL_STEPS, as { texts, left }, with the keys of LEFT_OUT for
+// what is left out.
+function factTexts(company, korean, step) {
+  const texts = [];
+  const left = [];
+  const { results, filings } = company;
+  const period = isPlainObject(results) && /^[A-Z]{3}$/.test(results.currency) ? resultPeriod(results) : null;
+  const figures = period ? resultFigures(results, korean) : [];
+  // A company with one figure only keeps it as long as any result is written.
+  const kept = figures.filter(([name]) => step.figures.includes(name) || (figures.length === 1 && step.figures.length > 0));
+  if (kept.length) {
+    // The debt ratio alone is a figure of the last day of the period, not of its months.
+    const when = kept[0][0] === 'debt' ? `${period.last}월 말` : period.text;
+    texts.push(`실적 ${when} ${kept.map(([, text]) => text).join(', ')}`);
+    left.push(...figures.filter(figure => !kept.includes(figure)).map(([name]) => name));
+  } else if (figures.length) {
+    left.push('results');
+  }
+  const titles = (Array.isArray(filings) ? filings : [])
+    .filter(filing => isPlainObject(filing) && oneLine(filing.title))
+    .slice(0, FILINGS_LIMIT)
+    .map(({ date, title }) => `${isDay(date) ? `${Number(date.slice(5, 7))}/${Number(date.slice(8))} ` : ''}${oneLine(title)}`);
+  if (step.filings && titles.length) texts.push(`공시 ${titles.slice(0, step.filings).join(', ')}`);
+  if (titles.length > step.filings) left.push(step.filings ? 'second' : 'filings');
+  return { texts, left };
+}
+
+// Says what the rows leave out for the length, or ''.
+function leftOutText(left) {
+  const names = LEFT_OUT.filter(([key]) => left.has(key)).map(([, name]) => name);
+  if (!names.length) return '';
+  return `분량 때문에 ${names.join(', ')}${topicParticle(names.at(-1))} 여기에 적지 못했고, 페이지의 종목 아래에 있습니다.`;
+}
+
 // The note that says when the prices of a list are from: the one that most of its priced picks have, when at
 // least two share it, or ''. It is given once in the list's heading.
 function sharedPriceNote(items, updatedAt) {
@@ -453,8 +657,9 @@ function sharedPriceNote(items, updatedAt) {
 // there, with one decimal and its sign: "1년 전 106,300원 (1년 +67.5%)". A price that is not a positive number
 // counts as missing. `sharedNote` is the price note of the list's heading: a pick with another note carries it
 // next to its price, and one whose price has no time says so. The figures after the 20-day return are given
-// only when they are known.
-function pickLine(item, { updatedAt, sharedNote = '', sectors = new Map() }) {
+// only when they are known. `marks` is the text on the exchange's designations, and `details` are the results and
+// the filings.
+function pickLine(item, { updatedAt, sharedNote = '', sectors = new Map(), marks = '', details = [] }) {
   const ticker = oneLine(item.ticker);
   const currency = pickCurrency(item);
   const sector = oneLine(item.sector);
@@ -491,12 +696,14 @@ function pickLine(item, { updatedAt, sharedNote = '', sectors = new Map() }) {
   return [
     `- ${oneLine(item.name)} (${ticker || '티커 없음'})`,
     sectors.get(sector) ?? (sector || '섹터 정보 없음'),
+    marks,
     `${isNumber(item.score) ? `매력점수 ${item.score}` : '점수 없음'}${factorsText(item.factors)}`,
     price,
     pastPrice,
     returns.join(', '),
     measures.join(', '),
     labels.join(', '),
+    ...details,
   ].filter(Boolean).join(' | ');
 }
 
@@ -514,8 +721,6 @@ function shownPicks(items) {
   return { total: named.length, shown: sorted.slice(0, LIST_LIMIT) };
 }
 
-const isDay = (value) => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value);
-
 // The session date of the returns of a market's picks, or '' when it is not known. recommendations.json does
 // not give it, but data/market-trends.json does: the same run measures both and stamps them with one time.
 function returnsDay(trends, market, updatedAt) {
@@ -524,7 +729,7 @@ function returnsDay(trends, market, updatedAt) {
   return isPlainObject(entry) && entry.stale !== true && isDay(entry.session) ? entry.session : '';
 }
 
-function recommendationLines(root) {
+function recommendationLines(root, step) {
   const data = readJson(root, 'recommendations.json');
   if (!isPlainObject(data)) return null;
   const isMarket = (key) => key !== 'lastUpdated' && isPlainObject(data[key]);
@@ -541,6 +746,16 @@ function recommendationLines(root) {
   }));
   const others = lists.filter(({ shown, byRules }) => shown.length && !byRules);
   const allOthers = others.length > 0 && !lists.some(({ byRules }) => byRules);
+  const facts = readFacts(root);
+  const overview = marksOverview(root);
+  const left = new Set();
+  const factsFor = (item) => {
+    const key = oneLine(item.ticker);
+    if (!facts) return {};
+    const { texts, left: names } = factTexts(facts.companyOf(key), isKorean(key), step);
+    names.forEach(name => left.add(name));
+    return { marks: isKorean(key) ? marksText(facts.marksOf(key), overview) : '', details: texts };
+  };
   const lines = [];
   for (const market of [...MARKET_ORDER, ...extraMarkets]) {
     // The page shows nothing for a market the file does not have. The bot is told so.
@@ -557,7 +772,7 @@ function recommendationLines(root) {
       lines.push(`#### ${oneLine(market)} ${label}${sharedNote ? ` | 최근가격${sharedNote}` : ''}${returnsNote}`);
       if (!shown.length) lines.push('- 추천 종목이 없습니다');
       if (others.includes(list) && !allOthers) lines.push(`이 목록은 ${NOT_BY_RULES}`);
-      lines.push(...shown.map(item => pickLine(item, { updatedAt: data.lastUpdated, sharedNote, sectors })));
+      lines.push(...shown.map(item => pickLine(item, { updatedAt: data.lastUpdated, sharedNote, sectors, ...factsFor(item) })));
       if (total > shown.length) lines.push(`- (전체 ${total}개 중 상위 ${shown.length}개)`);
     }
   }
@@ -569,9 +784,10 @@ function recommendationLines(root) {
     : `페이지는 목록마다 최대 ${LIST_LIMIT}개를 보여 줍니다.`;
   const rules = allOthers ? `이번 목록은 모두 ${NOT_BY_RULES}` : `종목은 ${others.length ? '따로 적은 목록을 빼고 ' : ''}${PICK_RULES}`;
   return [
-    `출처: recommendations.json, 갱신 ${stampText(data.lastUpdated)}.`,
+    `갱신 ${stampText(data.lastUpdated)}.`,
     PICK_FORMAT,
     `${size} ${rules} ${PICK_ORDER}`,
+    ...[facts ? marksIntro(overview) : FACTS_MISSING, leftOutText(left)].filter(Boolean),
     ...lines,
   ];
 }
@@ -595,8 +811,7 @@ function indexLines(root) {
   if (!isPlainObject(data) || !Array.isArray(data.items) || data.sample === true) return null;
   const items = data.items.filter(isPlainObject).slice(0, INDEX_LIMIT);
   const basis = data.prevCloseBasis === 'previous-session' ? ' 전일 대비는 전 거래일 종가와 비교한 등락률입니다.' : '';
-  const trend = items.some(item => indexTrend(item)) ? ' 20일·60일 등락률과 52주 최고가는 일별 종가로 계산한 값입니다.' : '';
-  const lines = [`출처: data/market-indexes.json, 갱신 ${stampText(data.lastUpdated)}.${basis}${trend}`];
+  const lines = [`갱신 ${stampText(data.lastUpdated)}.${basis}`];
   if (!items.length) lines.push('- 지수 데이터가 없습니다.');
   for (const item of items) {
     const label = oneLine(item.label) || oneLine(item.key) || '이름 없음';
@@ -612,6 +827,46 @@ function indexLines(root) {
     lines.push(`- ${label}: ${value}, ${change}${asOf ? ` (시세 시각 ${asOf})` : ''}${real ? indexTrend(item) : ''}`);
   }
   return lines;
+}
+
+// 금리·환율·수출: every known item of the block under the index table, with its full date. A policy rate has the day
+// since which it holds and the rate before it. The digits are those of the page.
+function rateLines(root) {
+  const data = readJson(root, path.join('data', 'market-rates.json'));
+  if (!isPlainObject(data) || !isPlainObject(data.rates)) return null;
+  const percent = (value) => `${formatNumber(value, 2)}%`;
+  const range = ({ low, high }) => `${formatNumber(low, 2)}~${percent(high)}`;
+  const isRange = (item) => isPlainObject(item) && isNumber(item.low) && isNumber(item.high);
+  const isValue = (item) => isPlainObject(item) && isNumber(item.value);
+  const inBrackets = (...parts) => ` (${parts.filter(Boolean).join(', ')})`;
+  const policy = (item, text, before) => isDay(item.date)
+    && `${text}${inBrackets(`${item.date} 기준`, isDay(item.since) && `${item.since}부터`, before && `그전 ${before}`)}`;
+  const daily = (item, digits, unit, changeUnit) => isValue(item) && isDay(item.date)
+    && `${formatNumber(item.value, digits)}${unit}${inBrackets(item.date, isNumber(item.change) && signedNumber(item.change, digits, changeUnit))}`;
+  const yieldText = (item) => daily(item, 2, '%', '%p');
+  const chips = (item) => isPlainObject(item) && isNumber(item.changePct) && /^\d{4}-\d{2}$/.test(item.month)
+    && `1년 전보다 ${signedPercent(item.changePct, 1)}${inBrackets(item.month)}`;
+  const { krBase, kr3y, kr10y, usdkrw, chipExports, usTarget, us2y, us10y } = data.rates;
+  const items = [
+    ['한국 기준금리', isValue(krBase) && policy(krBase, percent(krBase.value), isNumber(krBase.before) && percent(krBase.before)), krBase],
+    ['국고채 3년', yieldText(kr3y), kr3y],
+    ['국고채 10년', yieldText(kr10y), kr10y],
+    // With its time of day, because 환율 has another won rate: one of them can be known without the other.
+    ['원/달러 15:30 종가', daily(usdkrw, 1, '원', '원'), usdkrw],
+    ['반도체 수출', chips(chipExports), chipExports],
+    ['미국 기준금리', isRange(usTarget) && policy(usTarget, range(usTarget), isRange(usTarget.before) && range(usTarget.before)), usTarget],
+    ['미국 국채 2년', yieldText(us2y), us2y],
+    ['미국 국채 10년', yieldText(us10y), us10y],
+  ];
+  const known = items.filter(([, text]) => text);
+  if (!known.length) return null;
+  const missing = items.filter(([, text]) => !text).map(([name]) => name);
+  const sources = [...RATE_SOURCES].filter(([source]) => known.some(([, , item]) => item.source === source)).map(([, name]) => name);
+  return [
+    `갱신 ${stampText(data.lastUpdated)}.${sources.length ? ` ${sources.join(', ')} 자료이고,` : ''} 페이지의 주요 지수 표 아래에 나옵니다. 괄호 안의 변동은 전 거래일과의 차이입니다.`,
+    ...known.map(([name, text]) => `- ${name} ${text}`),
+    ...(missing.length ? [`- ${NO_DATA}: ${missing.join(', ')}`] : []),
+  ];
 }
 
 // 업종 흐름: for each market of the page, its session date, how many members rose over 20 days, and the
@@ -639,7 +894,7 @@ function sectorLines(root) {
   }
   if (!lines.length) return null;
   return [
-    `출처: data/market-trends.json, 갱신 ${stampText(data.lastUpdated)}. 업종별 지수 종목의 20거래일 등락률 중간값(3종목 이상인 업종만)이며, 시장마다 높은 업종과 낮은 업종을 ${SECTOR_LIMIT}개씩 적었습니다.`,
+    `갱신 ${stampText(data.lastUpdated)}. 업종별 지수 종목의 20거래일 등락률 중간값(3종목 이상인 업종만)이며, 시장마다 높은 업종과 낮은 업종을 ${SECTOR_LIMIT}개씩 적었습니다.`,
     ...lines,
   ];
 }
@@ -652,8 +907,7 @@ function fxLines(root) {
   // The file has its own values of some indexes, which can be of another session than 주요 지수. They are left out,
   // so that the bot never has two values for one index. The page's ticker shows the ones of 주요 지수 too.
   const items = all.filter(item => !FX_INDEX_CODES.has(codeOf(item))).slice(0, FX_LIMIT);
-  const lines = [`출처: stocks/fx_rates/fx_rates.json, 갱신 ${stampText(data.lastUpdated)}. 페이지 아래쪽 환율 띠에 나오는 값입니다.`
-    + (all.some(item => FX_INDEX_CODES.has(codeOf(item))) ? ' 띠에 함께 나오는 지수는 위 주요 지수의 값입니다.' : '')];
+  const lines = [`갱신 ${stampText(data.lastUpdated)}. 페이지 아래쪽 환율 띠에 나오는 값입니다.`];
   if (!items.length) lines.push('- 환율 데이터가 없습니다.');
   for (const item of items) {
     const label = oneLine(item.label) || codeOf(item) || '이름 없음';
@@ -674,22 +928,30 @@ function aiListModel(root) {
   return (script && /\bprocess\.env\.GPT_MODEL\s*\|\|\s*'([\w.:-]+)'/.exec(script)?.[1]) || null;
 }
 
+// The picks of an AI list that the page shows.
+function shownAiPicks(items) {
+  return (Array.isArray(items) ? items : []).filter(item => isPlainObject(item) && oneLine(item.company_name)).slice(0, LIST_LIMIT);
+}
+
 function aiSelectedLines(root) {
   const data = readJson(root, 'aiselected.json');
   const groups = isPlainObject(data) ? Object.entries(data).filter(([, items]) => Array.isArray(items)) : [];
   if (!groups.length) return null;
+  const facts = readFacts(root);
+  const overview = marksOverview(root);
   const model = aiListModel(root);
   const named = model ? `(${model})` : '';
   const lines = [data.basis === 'market-data' ? aiMarketIntro(named, data.lastUpdated) : aiMemoryIntro(named)];
   for (const [category, items] of groups) {
     lines.push(`#### ${AI_CATEGORY_LABELS.get(category) ?? oneLine(category)}`);
-    const shown = items.filter(item => isPlainObject(item) && oneLine(item.company_name)).slice(0, LIST_LIMIT);
+    const shown = shownAiPicks(items);
     if (!shown.length) lines.push('- 추천 종목이 없습니다');
     shown.forEach((item, index) => {
       const rankValue = Number(item.rank);
       const rank = Number.isInteger(rankValue) && rankValue > 0 ? rankValue : index + 1;
       const ticker = typeof item.ticker === 'number' ? String(item.ticker) : oneLine(item.ticker);
-      const codes = [ticker, oneLine(item.exchange)].filter(Boolean).join(', ');
+      const marks = facts && category === AI_KOREAN_CATEGORY ? marksText(facts.marksOf(aiFactsKey(item)), overview) : '';
+      const codes = [ticker, oneLine(item.exchange), marks].filter(Boolean).join(', ');
       const reason = oneLine(item.reason_trendy) || '이유 없음';
       lines.push(`${rank}. ${oneLine(item.company_name)}${codes ? ` (${codes})` : ''}: ${reason}`);
     });
@@ -717,7 +979,7 @@ function newsLines(root) {
   const shown = items.slice(0, NEWS_LIMIT);
   const stamp = stampText(isPlainObject(data) ? data.lastUpdated : null);
   const count = items.length > shown.length ? `전체 ${items.length}개 중 앞의 ${shown.length}개` : `${shown.length}개`;
-  const lines = [`출처: data/market-news.json, 수집 ${stamp}. 페이지에 나오는 순서대로 ${count}입니다. 기사별 발행 시각은 파일에 없고, 괄호 안은 기사 링크의 도메인입니다. 제목은 외부 기사 제목을 그대로 옮긴 것입니다.`];
+  const lines = [`수집 ${stamp}. 페이지에 나오는 순서대로 ${count}입니다. 기사별 발행 시각은 알 수 없고, 괄호 안은 기사가 있는 사이트입니다. 제목은 외부 기사 제목 그대로입니다.`];
   if (!shown.length) lines.push('- 표시할 뉴스가 없습니다.');
   shown.forEach((item, index) => {
     lines.push(`${index + 1}. ${item.title} (${linkHost(item.link) || '출처 정보 없음'})`);
@@ -743,14 +1005,17 @@ function keywordLines(root) {
     .slice(0, PAGE_KEYWORD_LIMIT)
     .every((entry, index) => isPlainObject(entry) && entry.weight === Math.max(1, PAGE_KEYWORD_LIMIT - index));
   return [
-    `출처: keyword.json, 생성 ${stampText(data.generatedAt)}. ${byPlace ? KEYWORD_TEXT : KEYWORD_OTHER_TEXT} 아래는 페이지 "오늘의 키워드"에서 글자가 큰 순서로 ${top.length}개입니다.`,
+    `생성 ${stampText(data.generatedAt)}. ${byPlace ? KEYWORD_TEXT : KEYWORD_OTHER_TEXT} 아래는 글자가 큰 순서로 ${top.length}개입니다.`,
     top.length ? `- ${top.map(entry => entry.term).join(', ')}` : '- 표시할 키워드가 없습니다.',
   ];
 }
 
+// The budget of the picks is for their rows without results and filings. These have the steps of DETAIL_STEPS
+// instead, so that they can never push a pick out.
 const DATA_PARTS = [
-  { title: '포트폴리오 추천', budget: 12600, lines: recommendationLines },
+  { title: '포트폴리오 추천', budget: 12600, details: true, lines: recommendationLines },
   { title: '주요 지수', budget: 1300, lines: indexLines },
+  { title: '금리·환율·수출', budget: 900, lines: rateLines },
   { title: '업종 흐름', budget: 1300, lines: sectorLines },
   { title: '환율', budget: 1500, lines: fxLines },
   { title: 'AI 선정 트렌드 추천', budget: 2600, lines: aiSelectedLines },
@@ -790,19 +1055,33 @@ function scheduleLines(root) {
     return `- 실행 일정 ${code(expr)} (UTC)`;
   });
   // Checked against stock-recs.yml: each run runs every generator of the page's data, then src/build.js.
-  lines.push(`- 실행마다 "${DATA_TITLE}"의 모든 항목을 다시 만듭니다. 실행이 예약 시각보다 늦어지거나 일부 값을 새로 받지 못할 수 있으니, 실제 시각은 항목마다 적힌 출처 줄을 따릅니다.`);
+  lines.push(`- 실행마다 "${DATA_TITLE}"의 모든 항목을 다시 만듭니다. 실행이 예약 시각보다 늦어지거나 일부 값을 새로 받지 못할 수 있으니, 실제 시각은 항목마다 적힌 시각을 따릅니다.`);
   return lines;
 }
 
-function termLines(root) {
+function termLines(root, step) {
   // The formula and the list rules describe what fetchStockInfo.js writes; without it they show MISSING.
-  // The page's stale marker is quoted from the template.
   const scored = readSource(root, 'fetchStockInfo.js') !== null;
-  const staleValue = templateString(readSource(root, path.join('src', 'template.html')) ?? '', 'staleValue') ?? '(이전 값)';
   return [
     ...[...SCORE_TERMS, ...LIST_TERMS].map(([term, text]) => `- ${term}: ${scored ? text : MISSING}`),
-    `- 최근가격: 가장 최근에 가져온 가격입니다. 페이지에서 지수 값 뒤에 붙는 '${staleValue}'은 이번 갱신에서 새 값을 얻지 못해 마지막으로 얻은 값이라는 뜻입니다.`,
+    ...factTermLines(root, step),
   ];
+}
+
+// The terms of data/company-facts.json that the current data uses.
+function factTermLines(root, step) {
+  const lines = [];
+  const overview = marksOverview(root);
+  if (overview) {
+    const meanings = overview.names
+      .filter(name => EXCHANGE_MARKS.has(name))
+      .map(name => ` ${name}${topicParticle(name)} ${EXCHANGE_MARKS.get(name)}입니다.`);
+    lines.push(`- 거래소 지정: ${MARKS_TERM}${meanings.join('')}`);
+  }
+  const rows = (recommendationLines(root, step) ?? []).filter(line => line.startsWith('- '));
+  if (rows.some(line => line.includes(' | 실적 '))) lines.push(`- 실적: ${RESULTS_TERM}`);
+  if (rows.some(line => line.includes(' | 공시 '))) lines.push(`- 공시: ${FILINGS_TERM}`);
+  return lines;
 }
 
 function caveatLines(root) {
@@ -848,19 +1127,27 @@ function fitLines(lines, budget) {
 
 // The body of a section or part: its lines fitted to the budget, or MISSING when its source is
 // missing or invalid. A builder that throws counts as a missing source.
-function bodyOf(part, root) {
+function bodyOf(part, root, step) {
   let lines = null;
   try {
-    lines = part.lines(root);
+    lines = part.lines(root, step);
   } catch {
     lines = null;
   }
-  return Array.isArray(lines) && lines.length ? fitLines(lines, part.budget) : MISSING;
+  const budget = part.details && step.figures.length ? Infinity : part.budget;
+  return Array.isArray(lines) && lines.length ? fitLines(lines, budget) : MISSING;
 }
 
-function currentDataBlock(root) {
-  const parts = DATA_PARTS.map(part => `### ${part.title}\n${bodyOf(part, root)}`);
+function currentDataBlock(root, step) {
+  const parts = DATA_PARTS.map(part => `### ${part.title}\n${bodyOf(part, root, step)}`);
   return [`## ${DATA_TITLE}\n${DATA_INTRO}`, ...parts].join('\n\n');
+}
+
+// The whole file at a step of DETAIL_STEPS, whatever its length.
+function compose(root, step) {
+  const blocks = [HEADER, currentDataBlock(root, step)];
+  for (const section of SECTIONS) blocks.push(`## ${section.title}\n${bodyOf(section, root, step)}`);
+  return `${blocks.join('\n\n')}\n`;
 }
 
 // A pick's line without the spaces after the commas of its figures. Its name and its sector stay as they are.
@@ -869,19 +1156,28 @@ function tightPickLine(line) {
   return [...parts.slice(0, 2), ...parts.slice(2).map(part => part.replaceAll(', ', ','))].join('|');
 }
 
-// Makes the text fit MAX_CHARS. Spaces that carry nothing go first: those around the "|" marks (more than 500
-// characters with 40 picks), then those between the figures of a pick (about 400). If that is not enough, whole
-// lines are kept from the start while they fit, and TOTAL_CUT_NOTE follows after a blank line.
-function fitTotal(text) {
+// The rows of the AI list, and one of them as its name with the code and the market, then its reason.
+const AI_ROWS = /(?<=\n### AI 선정 트렌드 추천\n)[\s\S]*?(?=\n### )/;
+const AI_ROW = /^(\d+\. .*?\): )(.*)$/gm;
+
+// Takes out spaces that carry nothing while the text is too long: first those around the "|" marks (more than 500
+// characters with 40 picks), then those between the figures of a pick (about 400) and of a reason of the AI list
+// (about 80).
+function tighten(text) {
   if (text.length <= MAX_CHARS) return text;
-  let tight = text.replaceAll(' | ', '|');
+  const tight = text.replaceAll(' | ', '|');
   if (tight.length <= MAX_CHARS) return tight;
-  tight = tight.replace(/^- .*\|(?:매력점수|점수 없음).*$/gm, tightPickLine);
-  if (tight.length <= MAX_CHARS) return tight;
+  return tight
+    .replace(/^- .*\|(?:매력점수|점수 없음).*$/gm, tightPickLine)
+    .replace(AI_ROWS, rows => rows.replace(AI_ROW, (row, pick, reason) => pick + reason.replaceAll(', ', ',')));
+}
+
+// Whole lines from the start while they fit into MAX_CHARS, then TOTAL_CUT_NOTE after a blank line.
+function cutToFit(text) {
   const room = MAX_CHARS - TOTAL_CUT_NOTE.length - 2; // the note and the newlines around it
   const kept = [];
   let used = 0;
-  for (const line of tight.split('\n')) {
+  for (const line of text.split('\n')) {
     if (used + line.length + 1 > room) break;
     kept.push(line);
     used += line.length + 1;
@@ -892,15 +1188,19 @@ function fitTotal(text) {
 /**
  * Markdown for data/chat-context.md, at most MAX_CHARS characters. Never throws.
  * The current data comes first, then the reference sections. A part over its budget is cut to its first
- * lines, and the text says so with CUT_NOTE. A missing or invalid source shows "(자료 없음)".
+ * lines, and the text says so with CUT_NOTE. A missing or invalid source shows "(자료 없음)". The results and the
+ * filings of the picks give way first when the text is too long (DETAIL_STEPS).
  * @param {string} [root] repository root (defaults to this checkout)
  * @returns {string}
  */
 export function buildChatContext(root = ROOT) {
   try {
-    const blocks = [HEADER, currentDataBlock(root)];
-    for (const section of SECTIONS) blocks.push(`## ${section.title}\n${bodyOf(section, root)}`);
-    return fitTotal(`${blocks.join('\n\n')}\n`);
+    let text = '';
+    for (const step of DETAIL_STEPS) {
+      text = tighten(compose(root, step));
+      if (text.length <= MAX_CHARS) return text;
+    }
+    return cutToFit(text);
   } catch {
     const titles = [DATA_TITLE, ...SECTIONS.map(section => section.title)];
     return `${HEADER}\n\n${titles.map(title => `## ${title}\n${MISSING}`).join('\n\n')}\n`;
