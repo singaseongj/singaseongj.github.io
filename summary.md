@@ -1,6 +1,6 @@
 # Stock News Summary (no-LLM)
 
-- Generated: **2026-12-24T13:56:55+09:00 (KST)**
+- Generated: **2026-12-24T18:56:16+09:00 (KST)**
 - Sources: recommendations.json, pools-metrics.json, data/news-features.json
 
 ## KOSDAQ
@@ -10,7 +10,7 @@
 **레인보우로보틱스** (277810.KQ)
 
 - News (7d): **0**  — momentum: **none**, sentiment: **slightly positive (0.00)**
-- Returns: 5d **-4.0%**, 20d **11.0%**; volatility (20d): **unknown**
+- Returns: 5d **-3.6%**, 20d **11.4%**; volatility (20d): **unknown**
 - Earnings window (±10d): **No**
 - Sector: **기계**
 - News search: https://www.google.com/search?q=%EB%A0%88%EC%9D%B8%EB%B3%B4%EC%9A%B0%EB%A1%9C%EB%B3%B4%ED%8B%B1%EC%8A%A4
@@ -18,7 +18,7 @@
 **메지온** (140410.KQ)
 
 - News (7d): **0**  — momentum: **none**, sentiment: **slightly positive (0.00)**
-- Returns: 5d **10.6%**, 20d **18.7%**; volatility (20d): **unknown**
+- Returns: 5d **10.1%**, 20d **18.2%**; volatility (20d): **unknown**
 - Earnings window (±10d): **No**
 - Sector: **식품**
 - News search: https://www.google.com/search?q=%EB%A9%94%EC%A7%80%EC%98%A8
@@ -34,7 +34,7 @@
 **펄어비스** (263750.KQ)
 
 - News (7d): **0**  — momentum: **none**, sentiment: **slightly positive (0.00)**
-- Returns: 5d **2.1%**, 20d **3.9%**; volatility (20d): **unknown**
+- Returns: 5d **1.9%**, 20d **3.8%**; volatility (20d): **unknown**
 - Earnings window (±10d): **No**
 - Sector: **게임 엔터테인먼트**
 - News search: https://www.google.com/search?q=%ED%8E%84%EC%96%B4%EB%B9%84%EC%8A%A4
@@ -42,7 +42,7 @@
 **휴젤** (145020.KQ)
 
 - News (7d): **0**  — momentum: **none**, sentiment: **slightly positive (0.00)**
-- Returns: 5d **-3.1%**, 20d **-6.1%**; volatility (20d): **unknown**
+- Returns: 5d **-2.8%**, 20d **-5.8%**; volatility (20d): **unknown**
 - Earnings window (±10d): **No**
 - Sector: **생물공학**
 - News search: https://www.google.com/search?q=%ED%9C%B4%EC%A0%A4
@@ -52,7 +52,7 @@
 **삼현** (437730.KQ)
 
 - News (7d): **0**  — momentum: **none**, sentiment: **slightly positive (0.00)**
-- Returns: 5d **-6.1%**, 20d **25.7%**; volatility (20d): **unknown**
+- Returns: 5d **-5.2%**, 20d **26.8%**; volatility (20d): **unknown**
 - Earnings window (±10d): **No**
 - Sector: **자동차부품**
 - News search: https://www.google.com/search?q=%EC%82%BC%ED%98%84
@@ -60,7 +60,7 @@
 **스피어** (347700.KQ)
 
 - News (7d): **0**  — momentum: **none**, sentiment: **slightly positive (0.00)**
-- Returns: 5d **2.0%**, 20d **17.6%**; volatility (20d): **unknown**
+- Returns: 5d **1.1%**, 20d **16.5%**; volatility (20d): **unknown**
 - Earnings window (±10d): **No**
 - Sector: **우주항공과 국방**
 - News search: https://www.google.com/search?q=%EC%8A%A4%ED%94%BC%EC%96%B4
@@ -68,7 +68,7 @@
 **와이씨** (232140.KQ)
 
 - News (7d): **0**  — momentum: **none**, sentiment: **slightly positive (0.00)**
-- Returns: 5d **-4.9%**, 20d **17.7%**; volatility (20d): **unknown**
+- Returns: 5d **-4.2%**, 20d **18.6%**; volatility (20d): **unknown**
 - Earnings window (±10d): **No**
 - Sector: **반도체와 반도체장비**
 - News search: https://www.google.com/search?q=%EC%99%80%EC%9D%B4%EC%94%A8
@@ -76,7 +76,7 @@
 **프로티나** (468530.KQ)
 
 - News (7d): **0**  — momentum: **none**, sentiment: **slightly positive (0.00)**
-- Returns: 5d **21.1%**, 20d **33.4%**; volatility (20d): **unknown**
+- Returns: 5d **22.4%**, 20d **34.8%**; volatility (20d): **unknown**
 - Earnings window (±10d): **No**
 - Sector: **생물공학**
 - News search: https://www.google.com/search?q=%ED%94%84%EB%A1%9C%ED%8B%B0%EB%82%98
@@ -84,7 +84,7 @@
 **피에스케이홀딩스** (031980.KQ)
 
 - News (7d): **0**  — momentum: **none**, sentiment: **slightly positive (0.00)**
-- Returns: 5d **10.6%**, 20d **34.2%**; volatility (20d): **unknown**
+- Returns: 5d **11.1%**, 20d **34.8%**; volatility (20d): **unknown**
 - Earnings window (±10d): **No**
 - Sector: **반도체와 반도체장비**
 - News search: https://www.google.com/search?q=%ED%94%BC%EC%97%90%EC%8A%A4%EC%BC%80%EC%9D%B4%ED%99%80%EB%94%A9%EC%8A%A4
@@ -96,7 +96,7 @@
 **HMM** (011200.KS)
 
 - News (7d): **0**  — momentum: **none**, sentiment: **slightly positive (0.00)**
-- Returns: 5d **3.9%**, 20d **7.9%**; volatility (20d): **unknown**
+- Returns: 5d **3.7%**, 20d **7.7%**; volatility (20d): **unknown**
 - Earnings window (±10d): **No**
 - Sector: **해운사**
 - News search: https://www.google.com/search?q=HMM
@@ -104,7 +104,7 @@
 **LG** (003550.KS)
 
 - News (7d): **2** (blogs: 10) — momentum: **low**, sentiment: **positive (+1.00)**
-- Returns: 5d **5.3%**, 20d **19.8%**; volatility (20d): **unknown**
+- Returns: 5d **5.2%**, 20d **19.6%**; volatility (20d): **unknown**
 - Earnings window (±10d): **No**
 - Sector: **복합기업**
 - News search: https://www.google.com/search?q=LG
@@ -112,7 +112,7 @@
 **기아** (000270.KS)
 
 - News (7d): **20** (blogs: 10) — momentum: **very high**, sentiment: **slightly positive (0.10)**
-- Returns: 5d **17.9%**, 20d **19.9%**; volatility (20d): **unknown**
+- Returns: 5d **16.7%**, 20d **18.7%**; volatility (20d): **unknown**
 - Earnings window (±10d): **No**
 - Sector: **자동차**
 - News search: https://www.google.com/search?q=%EA%B8%B0%EC%95%84
@@ -120,7 +120,7 @@
 **메리츠금융지주** (138040.KS)
 
 - News (7d): **0**  — momentum: **none**, sentiment: **slightly positive (0.00)**
-- Returns: 5d **8.4%**, 20d **9.3%**; volatility (20d): **unknown**
+- Returns: 5d **7.5%**, 20d **8.4%**; volatility (20d): **unknown**
 - Earnings window (±10d): **No**
 - Sector: **증권**
 - News search: https://www.google.com/search?q=%EB%A9%94%EB%A6%AC%EC%B8%A0%EA%B8%88%EC%9C%B5%EC%A7%80%EC%A3%BC
@@ -128,7 +128,7 @@
 **현대글로비스** (086280.KS)
 
 - News (7d): **0**  — momentum: **none**, sentiment: **slightly positive (0.00)**
-- Returns: 5d **8.1%**, 20d **18.8%**; volatility (20d): **unknown**
+- Returns: 5d **7.6%**, 20d **18.3%**; volatility (20d): **unknown**
 - Earnings window (±10d): **No**
 - Sector: **항공화물운송과 물류**
 - News search: https://www.google.com/search?q=%ED%98%84%EB%8C%80%EA%B8%80%EB%A1%9C%EB%B9%84%EC%8A%A4
@@ -146,7 +146,7 @@
 **에스엘** (005850.KS)
 
 - News (7d): **11** (blogs: 10) — momentum: **high**, sentiment: **slightly negative (-0.18)**
-- Returns: 5d **1.7%**, 20d **39.0%**; volatility (20d): **unknown**
+- Returns: 5d **2.3%**, 20d **39.8%**; volatility (20d): **unknown**
 - Earnings window (±10d): **No**
 - Sector: **자동차부품**
 - News search: https://www.google.com/search?q=%EC%97%90%EC%8A%A4%EC%97%98
@@ -154,7 +154,7 @@
 **포스코인터내셔널** (047050.KS)
 
 - News (7d): **0**  — momentum: **none**, sentiment: **slightly positive (0.00)**
-- Returns: 5d **7.1%**, 20d **14.6%**; volatility (20d): **unknown**
+- Returns: 5d **7.3%**, 20d **14.8%**; volatility (20d): **unknown**
 - Earnings window (±10d): **No**
 - Sector: **무역회사와 판매업체**
 - News search: https://www.google.com/search?q=%ED%8F%AC%EC%8A%A4%EC%BD%94%EC%9D%B8%ED%84%B0%EB%82%B4%EC%85%94%EB%84%90
@@ -162,7 +162,7 @@
 **한온시스템** (018880.KS)
 
 - News (7d): **0**  — momentum: **none**, sentiment: **slightly positive (0.00)**
-- Returns: 5d **7.8%**, 20d **25.9%**; volatility (20d): **unknown**
+- Returns: 5d **8.1%**, 20d **26.2%**; volatility (20d): **unknown**
 - Earnings window (±10d): **No**
 - Sector: **자동차부품**
 - News search: https://www.google.com/search?q=%ED%95%9C%EC%98%A8%EC%8B%9C%EC%8A%A4%ED%85%9C
@@ -170,7 +170,7 @@
 **현대해상** (001450.KS)
 
 - News (7d): **20** (blogs: 10) — momentum: **very high**, sentiment: **slightly positive (0.24)**
-- Returns: 5d **1.8%**, 20d **34.1%**; volatility (20d): **unknown**
+- Returns: 5d **1.9%**, 20d **34.2%**; volatility (20d): **unknown**
 - Earnings window (±10d): **No**
 - Sector: **손해보험**
 - News search: https://www.google.com/search?q=%ED%98%84%EB%8C%80%ED%95%B4%EC%83%81
