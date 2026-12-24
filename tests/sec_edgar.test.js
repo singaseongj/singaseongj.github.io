@@ -58,6 +58,26 @@ test('a revenue that is not certain is null, and the net income stays', () => {
   assert.deepEqual([results('BRK.B').revenue, results('BRK.B').revenueYearAgo, millions(results('BRK.B').netIncome)], [null, null, 22112]);
 });
 
+test('banks, brokers, insurers and investment companies have no revenue, a REIT and others do', () => {
+  const { submissions, facts } = REAL.NVDA;
+  const revenueOf = sic => secResults({ ...submissions, sic }, facts, TODAY).revenue;
+  for (const sic of ['6021', '6000', '6199', '6211', '6282', '6311', '6331', '6411', '6770', '6799']) assert.equal(revenueOf(sic), null, sic);
+  for (const sic of ['3674', '5912', '6500', '6512', '6798', '7389', '', null]) assert.equal(revenueOf(sic), 115844000000, String(sic));
+});
+
+test('a quarter has 12 to 14 weeks, and a year 52 or 53', () => {
+  // A real report whose newest period begins on another day.
+  const startOf = (ticker, from, start) => {
+    const { submissions, facts } = copy(REAL[ticker]);
+    for (const { units } of Object.values(facts.facts['us-gaap'])) for (const entry of units.USD ?? []) if (entry.start === from) entry.start = start;
+    return secResults(submissions, facts, TODAY)?.start ?? null;
+  };
+  for (const start of ['2026-08-03', '2026-07-20']) assert.equal(startOf('NVDA', '2026-07-27', start), start); // 12 and 14 weeks
+  for (const start of ['2026-07-06', '2026-08-24']) assert.equal(startOf('NVDA', '2026-07-27', start), null); // 16 and 9 weeks
+  assert.equal(startOf('AVGO', '2025-11-03', '2025-10-27'), '2025-10-27'); // 53 weeks
+  for (const start of ['2025-09-01', '2026-01-05']) assert.equal(startOf('AVGO', '2025-11-03', start), null); // 61 and 43 weeks
+});
+
 test('an old period does not stand in for the newest report', () => {
   // The facts of the Southern Company end with March, and its report for September is known.
   const { submissions, facts } = REAL.SO;
@@ -318,6 +338,15 @@ test('a company fails by itself, and what could not be asked is missing from the
   assert.equal(logs.length, 1);
   assert.match(logs[0], /^\[SEC\] 5 companies, 1 with results, 4 filings; /);
   for (const part of ['no company number (NEW)', 'the answer is about another company (SYY)', 'data.sec.gov: HTTP 0 (BRK.B)']) assert.ok(logs[0].includes(part), logs[0]);
+});
+
+test('a list of company numbers or filings that is not complete is no answer', async () => {
+  const short = await run(url => (url.endsWith('company_tickers.json') ? { 0: { cik_str: 1045810, ticker: 'NVDA', title: 'NVIDIA CORP' } } : secAnswer(url)));
+  assert.deepEqual([short.result, short.stored], [{}, null]);
+  assert.deepEqual(short.logs, ['[SEC] left out: the list of company numbers is not complete']);
+  const { result, logs } = await run(url => { const answer = secAnswer(url); return url.includes('/submissions/CIK0001045810') ? { ...answer, filings: {} } : answer; });
+  assert.deepEqual(Object.keys(result), ['BRK.B']);
+  assert.match(logs[0], /; the answer has no filings \(NVDA\)$/);
 });
 
 test('after a refusal nothing more is asked', async () => {
