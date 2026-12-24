@@ -871,7 +871,7 @@ test('금리·환율·수출: every known value with its full date, the policy r
     '- 한국 기준금리 3.25% (2026-12-18 기준, 2026-10-16부터, 그전 3.00%)',
     '- 국고채 3년 3.46% (2026-12-18, -0.01%p)',
     '- 국고채 10년 3.66% (2026-12-18, +0.01%p)',
-    '- 원/달러 1,338.9원 (2026-12-18 15:30 종가, +4.3원)',
+    '- 원/달러 15:30 종가 1,338.9원 (2026-12-18, +4.3원)',
     '- 반도체 수출 1년 전보다 +270.5% (2026-11)',
     '- 미국 기준금리 4.00~4.25% (2026-12-17 기준, 2026-10-29부터, 그전 4.25~4.50%)',
     '- 미국 국채 2년 4.86% (2026-12-18, +0.01%p)',
@@ -882,7 +882,7 @@ test('금리·환율·수출: every known value with its full date, the policy r
   const { usTarget, us2y } = RATES_FIXTURE.rates;
   const some = await linesOf({ usTarget: { ...usTarget, since: null, before: null }, us2y: { ...us2y, change: null }, krBase: null, kr3y: { value: '3.4', date: '2026-12-18' } });
   assert.ok(some[0].includes(' 미국 재무부, 뉴욕 연방준비은행 자료이고,') && !some[0].includes('한국은행'), some[0]);
-  assert.deepEqual(some.slice(1), ['- 미국 기준금리 4.00~4.25% (2026-12-17 기준)', '- 미국 국채 2년 4.86% (2026-12-18)', '- 데이터 없음: 한국 기준금리, 국고채 3년, 국고채 10년, 원/달러, 반도체 수출, 미국 국채 10년']);
+  assert.deepEqual(some.slice(1), ['- 미국 기준금리 4.00~4.25% (2026-12-17 기준)', '- 미국 국채 2년 4.86% (2026-12-18)', '- 데이터 없음: 한국 기준금리, 국고채 3년, 국고채 10년, 원/달러 15:30 종가, 반도체 수출, 미국 국채 10년']);
   for (const rates of [{}, { us2y: null }, []]) assert.deepEqual(await linesOf(rates), [MISSING], JSON.stringify(rates));
 });
 
@@ -906,18 +906,23 @@ test('the designations of the exchange are right after the sector, with their da
   const aiRows = partOf(text, 'AI 선정 트렌드 추천').split('\n').filter(line => /^\d/.test(line));
   assert.deepEqual(aiRows, ['1. 라 (000004, KOSDAQ, 거래소 지정: 관리종목): 20일 +1.0%', '1. NVIDIA (NVDA, NASDAQ 100): 20일 +2.0%']);
   // Checked, and nothing found.
-  const none = await build(Object.fromEntries(Object.keys(known).map(key => [key, company()])));
-  assert.equal(intro(none), '거래소 지정(2026-12-18 기준)을 받은 종목은 추천 목록과 AI 선정 목록에 없습니다.');
+  const clean = Object.fromEntries(Object.keys(known).map(key => [key, company()]));
+  assert.equal(intro(await build(clean)), '거래소 지정(2026-12-18 기준)을 받은 종목은 추천 목록과 AI 선정 목록에 없습니다.');
+  // Nothing found among those that were checked, as when the file of one market could not be read: whether a pick of the
+  // other market has a designation is not known, so the text must not say that none has.
+  assert.equal(intro(await build({ ...clean, '000003.KQ': company({ marks: null }) })), '거래소 지정(2026-12-18 기준) 여부를 확인한 종목 가운데 지정된 종목은 없습니다. "거래소 지정 확인 못 함"은 지정 여부를 모르는 종목입니다.');
   // Nothing known at all: said once above the lists, not in every row. The same for a file without these companies.
   for (const companies of [Object.fromEntries(Object.keys(known).map(key => [key, company({ marks: null })])), { NVDA: company({ marks: null }) }]) {
     const unknown = await build(companies, null);
     assert.equal(intro(unknown), '이번에는 한국거래소의 경고 지정을 확인하지 못했습니다.');
     assert.ok(!unknown.includes('확인 못 함'), unknown);
   }
-  // Without the file nothing is said, and the terms do not speak of it either.
-  const without = await contextFor({ ...recs, [DATA_FILES.ai]: ai });
-  assert.equal(intro(without), '');
-  assert.ok(!without.includes('거래소 지정'), without);
+  // Without the file, or with a broken one, this is said once as for every other file, and the terms do not speak of it.
+  for (const file of [{}, { [DATA_FILES.facts]: '{ not json' }, { [DATA_FILES.facts]: JSON.stringify({ companies: [] }) }]) {
+    const without = await contextFor({ ...recs, [DATA_FILES.ai]: ai, ...file });
+    assert.equal(intro(without), `거래소 지정, 실적, 공시: ${MISSING}`);
+    assert.equal(without.split('거래소 지정').length, 2, without);
+  }
 });
 
 test('용어 explains the designations that occur and no other, and the page can show no name without a meaning', async () => {

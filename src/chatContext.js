@@ -120,6 +120,8 @@ export const EXCHANGE_MARKS = new Map([
 const MARKS_TERM = '한국거래소가 국내 종목에 한 경고 지정이며(출처: 한국투자증권 종목정보), 페이지에는 ⚠와 함께 나옵니다. 매력점수와 순위에 반영하지 않고, 지정됐다고 목록에서 빼지도 않습니다.';
 const RESULTS_TERM = '가장 최근 보고서의 값이며(국내는 금융감독원 OpenDART, 미국은 SEC EDGAR), 괄호는 1년 전 같은 기간과 비교한 것입니다. 부채비율은 부채총계 ÷ 자본총계입니다. 매력점수 계산에는 쓰지 않습니다.';
 const FILINGS_TERM = '최근 주요 공시의 날짜와 제목입니다. 좋고 나쁨은 사이트가 판단하지 않으며, 매력점수 계산에도 쓰지 않습니다.';
+// The file has no heading of its own, so this line stands above the lists when it is missing or invalid.
+const FACTS_MISSING = `거래소 지정, 실적, 공시: ${MISSING}`;
 
 // The pick lists in the current data. The page shows at most LIST_LIMIT picks of a list, highest 매력점수
 // first (src/template.html, TOP_LIMIT). The rules that choose the picks are in LIST_TERMS.
@@ -530,15 +532,17 @@ function marksText(marks, overview) {
   return marks.length ? `거래소 지정: ${marks.join(', ')}` : '';
 }
 
-// The line above the lists on the designations, or ''.
+// The line above the lists on the designations, or ''. That no pick has one is said only when all of them are known.
 function marksIntro(overview) {
   if (!overview) return '';
   if (!overview.known) return '이번에는 한국거래소의 경고 지정을 확인하지 못했습니다.';
   const day = overview.date ? `${overview.date} 기준` : '기준일 정보 없음';
-  const text = overview.names.length
-    ? `거래소 지정(${day})은 지정된 종목에만 섹터 다음에 적었습니다(AI 선정 목록은 코드 뒤).`
-    : `거래소 지정(${day})을 받은 종목은 추천 목록과 AI 선정 목록에 없습니다.`;
-  return overview.unknown ? `${text} "${MARKS_UNKNOWN}"은 지정 여부를 모르는 종목입니다.` : text;
+  const marked = `거래소 지정(${day})은 지정된 종목에만 섹터 다음에 적었습니다(AI 선정 목록은 코드 뒤).`;
+  if (overview.unknown) {
+    const text = overview.names.length ? marked : `거래소 지정(${day}) 여부를 확인한 종목 가운데 지정된 종목은 없습니다.`;
+    return `${text} "${MARKS_UNKNOWN}"은 지정 여부를 모르는 종목입니다.`;
+  }
+  return overview.names.length ? marked : `거래소 지정(${day})을 받은 종목은 추천 목록과 AI 선정 목록에 없습니다.`;
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -782,7 +786,7 @@ function recommendationLines(root, step) {
     `갱신 ${stampText(data.lastUpdated)}.`,
     PICK_FORMAT,
     `${size} ${rules} ${PICK_ORDER}`,
-    ...[marksIntro(overview), leftOutText(left)].filter(Boolean),
+    ...[facts ? marksIntro(overview) : FACTS_MISSING, leftOutText(left)].filter(Boolean),
     ...lines,
   ];
 }
@@ -836,10 +840,9 @@ function rateLines(root) {
   const inBrackets = (...parts) => ` (${parts.filter(Boolean).join(', ')})`;
   const policy = (item, text, before) => isDay(item.date)
     && `${text}${inBrackets(`${item.date} 기준`, isDay(item.since) && `${item.since}부터`, before && `그전 ${before}`)}`;
-  const yieldText = (item) => isValue(item) && isDay(item.date)
-    && `${percent(item.value)}${inBrackets(item.date, isNumber(item.change) && signedNumber(item.change, 2, '%p'))}`;
-  const won = (item) => isValue(item) && isDay(item.date)
-    && `${formatNumber(item.value, 1)}원${inBrackets(`${item.date} 15:30 종가`, isNumber(item.change) && signedNumber(item.change, 1, '원'))}`;
+  const daily = (item, digits, unit, changeUnit) => isValue(item) && isDay(item.date)
+    && `${formatNumber(item.value, digits)}${unit}${inBrackets(item.date, isNumber(item.change) && signedNumber(item.change, digits, changeUnit))}`;
+  const yieldText = (item) => daily(item, 2, '%', '%p');
   const chips = (item) => isPlainObject(item) && isNumber(item.changePct) && /^\d{4}-\d{2}$/.test(item.month)
     && `1년 전보다 ${signedPercent(item.changePct, 1)}${inBrackets(item.month)}`;
   const { krBase, kr3y, kr10y, usdkrw, chipExports, usTarget, us2y, us10y } = data.rates;
@@ -847,7 +850,8 @@ function rateLines(root) {
     ['한국 기준금리', isValue(krBase) && policy(krBase, percent(krBase.value), isNumber(krBase.before) && percent(krBase.before)), krBase],
     ['국고채 3년', yieldText(kr3y), kr3y],
     ['국고채 10년', yieldText(kr10y), kr10y],
-    ['원/달러', won(usdkrw), usdkrw],
+    // With its time of day, because 환율 has another won rate: one of them can be known without the other.
+    ['원/달러 15:30 종가', daily(usdkrw, 1, '원', '원'), usdkrw],
     ['반도체 수출', chips(chipExports), chipExports],
     ['미국 기준금리', isRange(usTarget) && policy(usTarget, range(usTarget), isRange(usTarget.before) && range(usTarget.before)), usTarget],
     ['미국 국채 2년', yieldText(us2y), us2y],
