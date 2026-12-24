@@ -23,7 +23,7 @@ const API = 'https://opendart.fss.or.kr/api/';
 export const DART_CODES_FILE = path.join('data', 'indexes', 'dart-codes.json');
 // Filings are asked for and shown for this many days.
 export const DART_WINDOW_DAYS = 30;
-// For the results and for the filings each. More than 1,000 requests a minute would block the address for an hour.
+// For the results and for the filings each. OpenDART names only a limit for a day, about 20,000 requests.
 const MAX_AT_A_TIME = 4;
 // The accounts of one company are about 13 KB, and OpenDART does not pack its answers. At 15 KB a second (see
 // DART_CODES_FILE) a request for the 100 companies that it allows would take a minute and a half.
@@ -47,7 +47,7 @@ const REFUSALS = Object.freeze({
   '012': 'OpenDART does not accept requests from this server (접근할 수 없는 IP)',
   '020': 'the limit of requests for today is used up (요청 제한 초과)',
   '800': 'OpenDART is closed for maintenance (시스템 점검)',
-  901: 'the key has expired, because the consent to keep the account data ran out (개인정보 보유기간 만료). Renew it at opendart.fss.or.kr',
+  901: 'the key has expired, because the consent to keep the account data ran out (개인정보 보유기간 만료). OpenDART asks for a mail to opendart@fss.or.kr',
 });
 
 // An error for a status that is not 000. `refused` marks one that holds for the whole run.
@@ -75,14 +75,15 @@ export function parseCorpCodes(xml) {
     ? Object.fromEntries([...found].map(([stockCode, { corpCode }]) => [stockCode, corpCode])) : null;
 }
 
-/** The numbers from the answer of corpCode.xml. Throws the error of its status when it is not an archive. */
+/** The numbers from the answer of corpCode.xml. An error comes as XML or JSON with a status instead of an archive. */
 export function readCorpCodeAnswer(buffer) {
   let files;
   try {
     files = unzip(buffer);
-  } catch {
+  } catch (err) {
     const text = buffer.subarray(0, 2000).toString('utf8');
-    throw statusError(/<status>\s*(\d{3})\s*<\/status>|"status"\s*:\s*"(\d{3})"/.exec(text)?.slice(1).find(Boolean));
+    const status = /<status>\s*(\d{3})\s*<\/status>|"status"\s*:\s*"(\d{3})"/.exec(text)?.slice(1).find(Boolean);
+    throw status ? statusError(status) : new Error(`the list of company numbers: ${err.message}`);
   }
   const file = files.find(({ name }) => /\.xml$/i.test(name));
   const codes = file ? parseCorpCodes(file.data.toString('utf8')) : null;
@@ -266,7 +267,7 @@ const NO_INCOME = Object.freeze({ revenue: null, operatingIncome: null, netIncom
  *
  * In a quarterly report _amount is the quarter and _add_amount the time since the start of the business year. The dates of
  * the rows are those of the longer time (2026.01.01 ~ 2026.09.30), so they do not say that the amount is the quarter. The
- * amounts have to: each one comes with the longer one, the revenue is not larger than that, and the two are not the same.
+ * amounts have to: each one comes with the longer one, the two are not the same, and the revenue is not larger than that.
  * An annual report has no _add_amount, and in a first quarter both are equal.
  */
 function readIncome(rows, term, { end, months, toDate }) {
@@ -286,8 +287,10 @@ function readIncome(rows, term, { end, months, toDate }) {
   }
   const revenue = both.find(({ name }) => name === 'revenue');
   if (revenue && !(revenue.now >= 0 && revenue.now <= revenue.toDate)) return { problem: 'the quarter contradicts the amount since the start of the year' };
-  if (both.some(cell => cell.now !== 0) && both.every(cell => cell.now === cell.toDate)) return { problem: 'the quarter is not given by itself' };
-  return { income: { ...NO_INCOME, ...Object.fromEntries(both.map(({ name, now }) => [name, now])) } };
+  // The same amount twice is the longer time in both columns, unless nothing was earned at all. The other accounts can be right.
+  const quarters = both.filter(cell => cell.now !== cell.toDate || cell.now === 0);
+  if (both.length && !quarters.length) return { problem: 'the quarter is not given by itself' };
+  return { income: { ...NO_INCOME, ...Object.fromEntries(quarters.map(({ name, now }) => [name, now])) } };
 }
 
 // Naver's industries of banks, insurers and other financial companies.
@@ -421,8 +424,11 @@ export async function readDart({
           }
         }
       });
+      // The day has to stand in the report of this round. When a business year ends in September, the report of the first
+      // round ends on the day of the second one, and there can be a newer report.
+      const isOfRound = row => reports.some(({ year, code }) => row.bsns_year === year && row.reprt_code === code);
       const isSettled = ticker => {
-        const ends = rowsFor(ticker).filter(row => row.sj_div === 'BS').map(row => sheetDay(String(row.thstrm_dt ?? '').trim()));
+        const ends = rowsFor(ticker).filter(row => row.sj_div === 'BS' && isOfRound(row)).map(row => sheetDay(String(row.thstrm_dt ?? '').trim()));
         return !end || ends.includes(newestEnd) || ends.includes(end);
       };
       open = open.filter(ticker => !failed.has(ticker));
