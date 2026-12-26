@@ -1,6 +1,6 @@
 # Stock News Summary (no-LLM)
 
-- Generated: **2026-12-26T13:40:34+09:00 (KST)**
+- Generated: **2026-12-26T21:30:19+09:00 (KST)**
 - Sources: recommendations.json, pools-metrics.json, data/news-features.json
 
 ## KOSDAQ
@@ -103,7 +103,7 @@
 
 **LG** (003550.KS)
 
-- News (7d): **2** (blogs: 10) — momentum: **low**, sentiment: **positive (+1.00)**
+- News (7d): **0**  — momentum: **none**, sentiment: **slightly positive (0.00)**
 - Returns: 5d **5.0%**, 20d **19.4%**; volatility (20d): **unknown**
 - Earnings window (±10d): **No**
 - Sector: **복합기업**
@@ -145,7 +145,7 @@
 
 **에스엘** (005850.KS)
 
-- News (7d): **11** (blogs: 10) — momentum: **high**, sentiment: **slightly negative (-0.18)**
+- News (7d): **0**  — momentum: **none**, sentiment: **slightly positive (0.00)**
 - Returns: 5d **2.1%**, 20d **39.5%**; volatility (20d): **unknown**
 - Earnings window (±10d): **No**
 - Sector: **자동차부품**
