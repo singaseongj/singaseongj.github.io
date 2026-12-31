@@ -1,6 +1,6 @@
 # Stock News Summary (no-LLM)
 
-- Generated: **2026-12-31T08:21:46+09:00 (KST)**
+- Generated: **2026-12-31T12:54:47+09:00 (KST)**
 - Sources: recommendations.json, pools-metrics.json, data/news-features.json
 
 ## KOSDAQ
@@ -137,7 +137,7 @@
 
 **KCC** (002380.KS)
 
-- News (7d): **1**  — momentum: **low**, sentiment: **slightly positive (0.00)**
+- News (7d): **10** (blogs: 10) — momentum: **high**, sentiment: **slightly positive (0.00)**
 - Returns: 5d **-0.3%**, 20d **20.7%**; volatility (20d): **unknown**
 - Earnings window (±10d): **No**
 - Sector: **건축자재**
@@ -145,7 +145,7 @@
 
 **에스엘** (005850.KS)
 
-- News (7d): **0**  — momentum: **none**, sentiment: **slightly positive (0.00)**
+- News (7d): **11** (blogs: 10) — momentum: **high**, sentiment: **slightly negative (-0.18)**
 - Returns: 5d **-1.9%**, 20d **27.8%**; volatility (20d): **unknown**
 - Earnings window (±10d): **No**
 - Sector: **자동차부품**
