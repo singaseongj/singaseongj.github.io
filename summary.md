@@ -1,6 +1,6 @@
 # Stock News Summary (no-LLM)
 
-- Generated: **2027-01-01T14:29:10+09:00 (KST)**
+- Generated: **2027-01-01T23:35:01+09:00 (KST)**
 - Sources: recommendations.json, pools-metrics.json, data/news-features.json
 
 ## KOSDAQ
