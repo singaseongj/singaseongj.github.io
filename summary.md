@@ -1,6 +1,6 @@
 # Stock News Summary (no-LLM)
 
-- Generated: **2027-01-01T08:14:25+09:00 (KST)**
+- Generated: **2027-01-01T13:02:54+09:00 (KST)**
 - Sources: recommendations.json, pools-metrics.json, data/news-features.json
 
 ## KOSDAQ
@@ -137,7 +137,7 @@
 
 **KCC** (002380.KS)
 
-- News (7d): **1**  — momentum: **low**, sentiment: **slightly positive (0.00)**
+- News (7d): **10** (blogs: 10) — momentum: **high**, sentiment: **slightly positive (0.00)**
 - Returns: 5d **-0.3%**, 20d **20.7%**; volatility (20d): **unknown**
 - Earnings window (±10d): **No**
 - Sector: **건축자재**
@@ -145,7 +145,7 @@
 
 **에스엘** (005850.KS)
 
-- News (7d): **0**  — momentum: **none**, sentiment: **slightly positive (0.00)**
+- News (7d): **11** (blogs: 10) — momentum: **high**, sentiment: **slightly negative (-0.18)**
 - Returns: 5d **-1.9%**, 20d **27.8%**; volatility (20d): **unknown**
 - Earnings window (±10d): **No**
 - Sector: **자동차부품**
@@ -203,13 +203,13 @@
 - Sector: **Industrials**
 - News search: https://www.google.com/search?q=Automatic%20Data%20Processing
 
-**Linde plc** (LIN)
+**Regeneron Pharmaceuticals** (REGN)
 
 - News (7d): **0**  — momentum: **none**, sentiment: **slightly positive (0.00)**
-- Returns: 5d **-1.1%**, 20d **-4.6%**; volatility (20d): **unknown**
+- Returns: 5d **-1.6%**, 20d **2.8%**; volatility (20d): **unknown**
 - Earnings window (±10d): **No**
-- Sector: **Materials**
-- News search: https://www.google.com/search?q=Linde%20plc
+- Sector: **Health Care**
+- News search: https://www.google.com/search?q=Regeneron%20Pharmaceuticals
 
 **Walmart** (WMT)
 
