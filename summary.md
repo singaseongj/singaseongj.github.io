@@ -1,6 +1,6 @@
 # Stock News Summary (no-LLM)
 
-- Generated: **2027-01-02T12:44:45+09:00 (KST)**
+- Generated: **2027-01-02T13:53:07+09:00 (KST)**
 - Sources: recommendations.json, pools-metrics.json, data/news-features.json
 
 ## KOSDAQ
@@ -95,7 +95,7 @@
 
 **HMM** (011200.KS)
 
-- News (7d): **0**  — momentum: **none**, sentiment: **slightly positive (0.00)**
+- News (7d): **2** (blogs: 10) — momentum: **low**, sentiment: **negative (-0.50)**
 - Returns: 5d **3.8%**, 20d **7.0%**; volatility (20d): **unknown**
 - Earnings window (±10d): **No**
 - Sector: **해운사**
